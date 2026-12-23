@@ -75,7 +75,19 @@ static void OnLayoutDone(uint32_t token, bool ok) {
     }
 
     InvalidateReaderPagePrefetch();
-    st.reader.session->CommitLiveRelayout(st.reader.layout_anchor);
+    BookSession::LayoutAnchor anchor = st.reader.layout_anchor;
+    if (st.reader.session->StructurePending()) {
+        const auto current = st.reader.session->CaptureLayoutAnchor();
+        if (current.valid) {
+            anchor = current;
+        }
+    }
+    if (!st.reader.session->CommitLiveRelayout(anchor)) {
+        // 结构已扫描但预览已翻到其他章节：保留预览，再按其位置分页一次后提交。
+        st.reader.layout_anchor = anchor;
+        StartLayoutWorker();
+        return;
+    }
     const bool keep_sheet = (st.reader.read_chrome == BookUiState::ReadChrome::kSettings);
     RequestRenderReaderPage();
     if (keep_sheet) {

@@ -1,5 +1,9 @@
 #include <new>
+#include <esp_log.h>
+#include <esp_timer.h>
 #include "book_session.h"
+
+static constexpr const char* kNavTag = "ReaderWork";
 
 std::unique_ptr<BookSession> BookSession::CreateNavigationCursor(NavigationKind kind, int& value) const try {
     if (!open_) {
@@ -77,6 +81,8 @@ bool BookSession::PrepareNavigation(NavigationKind kind, int value, const std::a
     const auto interrupted = [&]() {
         return !navigation_source_ || navigation_source_->background_paused_.load() || (cancelled && cancelled->load());
     };
+    int64_t t_clone = 0, t_move = 0, t_page = 0;
+    const int64_t t_nav = esp_timer_get_time();
     const auto prepare = [&]() -> bool {
         if (interrupted()) {
             error_ = BookReadError::kCancelled;
@@ -119,6 +125,7 @@ bool BookSession::PrepareNavigation(NavigationKind kind, int value, const std::a
             error_ = pages_.Error();
             return false;
         }
+        t_clone = esp_timer_get_time();
         bool ok = true;
         switch (kind) {
             case NavigationKind::kRefresh:
@@ -158,6 +165,7 @@ bool BookSession::PrepareNavigation(NavigationKind kind, int value, const std::a
                 ok = GoToBookmarkPosition(navigation_bookmark_);
                 break;
         }
+        t_move = esp_timer_get_time();
         if (interrupted()) {
             error_ = BookReadError::kCancelled;
             return false;
@@ -171,6 +179,7 @@ bool BookSession::PrepareNavigation(NavigationKind kind, int value, const std::a
             }
             return false;
         }
+        t_page = esp_timer_get_time();
         navigation_anchor_ = CaptureLayoutAnchor();
         return true;
     };
@@ -181,7 +190,17 @@ bool BookSession::PrepareNavigation(NavigationKind kind, int value, const std::a
         error_ = BookReadError::kNoMemory;
     }
     // 仅保留已物化页面；延迟回收游标不能持续占用 SD 的有限文件句柄。
+    const int64_t t_closing = esp_timer_get_time();
     const bool closed = CloseSdHandles();
+    const int64_t t_closed = esp_timer_get_time();
+    const auto span = [](int64_t a, int64_t b) { return b > a && a > 0 ? (b - a) / 1000 : 0; };
+    if (kind == NavigationKind::kDelta && prepared) {
+        ESP_LOGI(kNavTag, "[TURN] nav sp=%d lp=%d txt=%d clone=%lld move=%lld page=%lld close=%lld total=%lld",
+                 structure_pending_ ? 1 : 0, live_preview_active_ ? 1 : 0, txt_mode_ ? 1 : 0,
+                 static_cast<long long>(span(t_nav, t_clone)), static_cast<long long>(span(t_clone, t_move)),
+                 static_cast<long long>(span(t_move, t_page)), static_cast<long long>(span(t_closing, t_closed)),
+                 static_cast<long long>((t_closed - t_nav) / 1000));
+    }
     navigation_cancelled_ = nullptr;
     navigation_loading_chapter_ = nullptr;
     if (loading_chapter) {
@@ -193,6 +212,36 @@ bool BookSession::PrepareNavigation(NavigationKind kind, int value, const std::a
 bool BookSession::CommitNavigation(BookSession& cursor) {
     if (cursor.navigation_source_ != this) {
         return false;
+    }
+    if (cursor.structure_pending_ != structure_pending_) {
+        // 结构分页提交与预览游标并发：结构已就绪时把游标目标源位置映射到新分页。
+        if (structure_pending_ || txt_mode_ || !cursor.live_preview_active_ || pages_.empty()) {
+            return false;
+        }
+        const auto& anchor = cursor.navigation_anchor_.valid ? cursor.navigation_anchor_ : cursor.source_preview_anchor_;
+        if (!anchor.valid || anchor.source_block == UINT32_MAX) {
+            return false;
+        }
+        const BookSourcePosition position{anchor.source_chapter, anchor.source_block, anchor.source_offset};
+        int landing = -1;
+        for (size_t p = 0; p < pages_.size() && landing < 0; ++p) {
+            for (const auto& item : pages_[p].items) {
+                if (item.source_block == UINT32_MAX) {
+                    continue;
+                }
+                if (SourceBefore(position, {item.source_chapter, item.source_block, item.source_end})) {
+                    landing = static_cast<int>(p);
+                    break;
+                }
+            }
+        }
+        if (landing < 0 || landing >= PageCount()) {
+            return false;
+        }
+        page_index_ = landing;
+        navigation_anchor_ = cursor.navigation_anchor_;
+        error_ = BookReadError::kNone;
+        return true;
     }
     if (cursor.navigation_replaced_pages_) {
         pages_.swap(cursor.pages_);

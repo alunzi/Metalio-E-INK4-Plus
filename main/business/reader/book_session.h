@@ -410,12 +410,19 @@ public:
      */
     bool FinishLiveRelayout(const LayoutAnchor& anchor, uint32_t generation);
 
-    /** @brief 在 UI 任务发布已完成的排版结果，避免后台替换正在显示的页。 */
-    void CommitLiveRelayout(const LayoutAnchor& anchor);
+    /** @brief 在 UI 任务发布已完成的排版结果，避免后台替换正在显示的页；当前位置不在待提交章节内时返回 false */
+    bool CommitLiveRelayout(const LayoutAnchor& anchor);
 
     /** @brief 查询当前章节页数是否仍待重排完成。 */
     bool PageCountsEstimated() const {
         return LiveRelayoutPending();
+    }
+
+    /** @brief 查询结构扫描是否可用独立 EPUB 句柄，与源预览翻页并行。 */
+    bool CanPreviewDuringStructure() const {
+        // EPUB 的后台结构排版总是使用第二个独立句柄，因此开书起即具备并发预览能力。
+        return info_.format == BookFormat::kEpub ||
+               structure_preview_concurrent_.load(std::memory_order_acquire);
     }
 
 private:
@@ -517,6 +524,10 @@ private:
     // 本地日历日 YYYYMMDD；时钟不可信返回 0。
     static uint32_t LocalCalendarDayId();
     uint32_t FontFingerprint() const;
+    uint32_t PageCacheFingerprint() const;
+    std::string ChapterPageCacheBase(int chapter) const;
+    bool LoadChapterPageCache(int chapter, BookPageStore& out) const;
+    bool CommitChapterPageCache(int chapter, BookPageStore& store) const;
     bool TryLoadLegacyTxtIndex(const char* txt_path, size_t file_size);
     void FoldReadingClock();
     void EnsureDailyBucket();
@@ -529,6 +540,7 @@ private:
     bool SeekTxtPreview(uint32_t byte_off);
 
     std::atomic<bool> background_paused_{false}; // 待机期间持续阻止正文准备
+    std::atomic<bool> structure_preview_concurrent_{false}; // 后台结构排版使用独立 EPUB 句柄，可同时预览翻页
     mutable std::atomic<BookReadError> error_{BookReadError::kNone};  // 打开及正文加载错误
     bool open_ = false;
     bool close_progress_queued_ = false;  // UI 已提交退出快照，后台析构不再保存

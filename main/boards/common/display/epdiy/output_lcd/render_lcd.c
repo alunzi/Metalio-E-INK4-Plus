@@ -296,7 +296,7 @@ finished:
         __atomic_store_n(&last_phase_average,(int)(period_total/periods),__ATOMIC_RELAXED);
         __atomic_store_n(&last_phase_minimum,period_min,__ATOMIC_RELAXED);
         __atomic_store_n(&last_phase_maximum,period_max,__ATOMIC_RELAXED);
-        ESP_LOGD("EpdTiming","phase cadence us: avg=%d min=%d max=%d frames=%d completed=%d cycle=%dms "
+        ESP_LOGI("EpdTiming","[TURN] cadence avg=%d min=%d max=%d frames=%d completed=%d cycle=%dms "
         "scan_us=%d/%d/%d eof_gap_max=%d eof_work_max=%d",
         (int)(period_total/periods),period_min,period_max,ctx->cycle_frames,
         completed_frames,(int)((esp_timer_get_time()-cycle_start)/1000),

@@ -36,6 +36,12 @@ std::string SdDataWallpaperMetaPath(const char* wallpaper);
 /** @brief 创建阅读应用的独占工作文件路径。 */
 std::string SdDataBookWorkPath(const char* kind, unsigned id);
 
+/** @brief 生成按书+版式+章节划分的持久化分页缓存基路径（不含扩展名）；失败返回空。 */
+std::string SdDataBookChapterPageCachePath(const char* book, uint32_t chapter, uint32_t layout_hash);
+
+/** @brief 按最旧文件裁剪单书持久化分页缓存，避免长期占用 SD 空间。 */
+uint64_t SdDataPruneBookPageCache(const char* book, uint64_t max_bytes);
+
 /** @brief 挂载后补齐目录、清理分页工作文件并恢复壁纸保存备份，不扫描书库。 */
 void SdDataPrepare();
 

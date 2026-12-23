@@ -577,7 +577,7 @@ void RenderReaderPage() {
             SetReadStatusVisible(true);
             SetReadSettingsSheetVisible(true);
         }
-        ESP_LOGD(TAG, "RenderReaderPage ok %dx%d cost=%lldms", col_w, ink_h,
+        ESP_LOGI(TAG, "[TURN] render layout=%dx%d cost=%lldms", col_w, ink_h,
                  static_cast<long long>((esp_timer_get_time() - t0) / 1000));
         return;
     }

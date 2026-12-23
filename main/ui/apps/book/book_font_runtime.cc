@@ -32,6 +32,9 @@
 
 epdfont_t* s_epdfont = nullptr;
 static TtfRuntime* s_ttf_font = nullptr;                       // 直接加载的正文矢量字体
+static char s_ttf_path[SD_FILE_PATH_CAPACITY] = {};            // 当前正文字体运行时的源路径
+static int s_ttf_size = 0;                                     // 当前正文字体运行时的像素字号
+static unsigned s_ttf_generation = 0;                          // 打开正文运行时记录的 SD 挂载代次
 static TtfRuntime* s_retired_ttf = nullptr;                    // 新正文接入前保留旧标签引用的字体
 static epdfont_t* s_retired_ef = nullptr;                      // 新正文接入前保留旧标签引用的字库
 static char s_prepared_file[SD_FILE_NAME_CAPACITY] = {};       // 等待旧编排退出后应用的源文件名
@@ -124,16 +127,43 @@ const lv_font_t* BookLayoutFont() {
     return s_ttf_font ? TtfRuntimeLayoutFont(s_ttf_font) : BookFont();
 }
 
+// 记录正文 TTF 运行时身份：离开阅读器后它会被 ParkBookFont 保留下来，重开时按路径/字号/挂载代次校验复用。
+static void BindReaderTtf(TtfRuntime* ttf, const char* path, int size) {
+    s_ttf_font = ttf;
+    s_ttf_path[0] = '\0';
+    s_ttf_size = 0;
+    s_ttf_generation = 0;
+    if (ttf != nullptr && path != nullptr && size > 0) {
+        std::snprintf(s_ttf_path, sizeof(s_ttf_path), "%s", path);
+        s_ttf_size = size;
+        s_ttf_generation = SdAccessMountGeneration();
+    }
+}
+
 void EnsureBookFont() {
     BookReaderPrefsEnsureLoaded();
-    if (s_epdfont != nullptr || s_ttf_font != nullptr) {
+    char path[SD_FILE_PATH_CAPACITY];
+    const int size = BookReaderPrefsFontSize();
+    if (s_ttf_font != nullptr) {
+        // 复用热身过的正文运行时：字形位图缓存随运行时存活，重开同一字体无需再次栅格化。
+        const bool reusable = size > 0 && size == s_ttf_size && s_ttf_generation == SdAccessMountGeneration() &&
+                              BookReaderPrefsFontFullPath(path, sizeof(path)) != nullptr &&
+                              std::strcmp(path, s_ttf_path) == 0;
+        if (reusable) {
+            return;
+        }
+        TtfRuntime* stale = s_ttf_font;
+        BindReaderTtf(nullptr, nullptr, 0);
+        TtfRuntimeClose(stale);
+    }
+    if (s_epdfont != nullptr) {
         return;
     }
-    char path[SD_FILE_PATH_CAPACITY];
     if (BookReaderPrefsFontFullPath(path, sizeof(path)) != nullptr) {
-        if (BookReaderPrefsFontSize() > 0) {
-            s_ttf_font = TtfRuntimeOpen(path, BookReaderPrefsFontSize());
-            if (s_ttf_font) {
+        if (size > 0) {
+            TtfRuntime* ttf = TtfRuntimeOpen(path, size);
+            if (ttf) {
+                BindReaderTtf(ttf, path, size);
                 return;
             }
         } else {
@@ -179,6 +209,8 @@ bool PrepareBookFont(const char* filename, int size_px) {
 bool ReloadBookFont() {
     TtfRuntime* prepared = nullptr;
     epdfont_t* prepared_ef = nullptr;
+    char prepared_path[SD_FILE_PATH_CAPACITY] = {};
+    int prepared_size = 0;
     if (s_prepared_file[0] != '\0' && (s_prepared_base_size != BookReaderPrefsFontSize() ||
                                        std::strcmp(s_prepared_base_file, BookReaderPrefsFontFile()) != 0)) {
         ClearPreparedFont();
@@ -189,6 +221,10 @@ bool ReloadBookFont() {
                       s_prepared_file);
         if (s_prepared_size > 0) {
             prepared = TtfRuntimeOpen(path, s_prepared_size);
+            if (prepared) {
+                std::snprintf(prepared_path, sizeof(prepared_path), "%s", path);
+                prepared_size = s_prepared_size;
+            }
         } else {
             prepared_ef = epdfont_open(path);
         }
@@ -215,7 +251,7 @@ bool ReloadBookFont() {
     }
     ReleaseBookFont();
     if (prepared) {
-        s_ttf_font = prepared;
+        BindReaderTtf(prepared, prepared_path, prepared_size);
     } else if (prepared_ef) {
         s_epdfont = prepared_ef;
     } else {
@@ -285,7 +321,7 @@ BookFontReloadResult PollBookFontReload(bool apply) {
             s_retired_ttf = s_ttf_font;
             s_retired_ef = s_epdfont;
         }
-        s_ttf_font = job->ttf;
+        BindReaderTtf(job->ttf, job->path, job->size);
         s_epdfont = job->ef;
         job->ttf = nullptr;
         job->ef = nullptr;
@@ -312,12 +348,24 @@ void ReleaseBookFont(bool cancel_prepared) {
     }
     ReleaseRetiredBookFont();
     TtfRuntimeClose(s_ttf_font);
-    s_ttf_font = nullptr;
+    BindReaderTtf(nullptr, nullptr, 0);
     if (s_epdfont == nullptr) {
         return;
     }
     epdfont_close(s_epdfont);
     s_epdfont = nullptr;
+}
+
+void ParkBookFont(bool cancel_prepared) {
+    if (cancel_prepared) {
+        ClearPreparedFont();
+    }
+    ReleaseRetiredBookFont();
+    // 正文 TTF 运行时连同 A8 字形位图缓存留在内存里，Shelf 期间不拆；重开同一字体直接复用。
+    if (s_epdfont != nullptr) {
+        epdfont_close(s_epdfont);
+        s_epdfont = nullptr;
+    }
 }
 
 bool PrewarmPageFont(const Page* page, const std::atomic<bool>* cancelled) {

@@ -46,6 +46,9 @@ void ReleaseRetiredBookFont();
 /** @brief 释放正文动态字体资源；待机时可保留尚未执行的字体选择。 */
 void ReleaseBookFont(bool cancel_prepared = true);
 
+/** @brief 离开阅读器时保留正文 TTF 运行时及其字形缓存（位图字体照常关闭），供重开同字体复用。 */
+void ParkBookFont(bool cancel_prepared = true);
+
 /** @brief 预热当前页用到的字形 */
 bool PrewarmPageFont(const Page* page, const std::atomic<bool>* cancelled = nullptr);
 

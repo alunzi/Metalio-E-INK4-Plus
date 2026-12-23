@@ -77,6 +77,11 @@ static std::recursive_mutex prefetch_mutex; // 保护回收回调与 UI 缓存�
 static std::atomic<bool> prefetch_reclaim_pending{false};
 static bool prefetching = false, discard_prefetch = false;           // 单个在途页面任务的预取状态
 static int prefetch_value = 0;                                       // 在途预取距当前页的距离
+static int queued_turn = 0;                                          // 忙碌期间收到的翻页步数，空闲后补发
+static int64_t queued_turn_us = 0;
+static constexpr int kQueuedTurnSteps = 4;                           // 忙碌期间最多累计四页，空闲后一次跳到目标页
+static constexpr int64_t kQueuedTurnLifetimeUs = 2000000;
+static constexpr int64_t kLayoutIdleDelayUs = 1500000; // 停止翻页后再启动后台整章排版，避免与开书初段抢 CPU
 
 static lv_obj_t* chapter_loading_hint = nullptr;
 static int64_t chapter_loading_since_us = 0;
@@ -396,7 +401,7 @@ void FinishDeferredCleanup() {
         return;
     }
     st.reader.deferred_cleanup = false;
-    ReleaseBookFont();
+    ParkBookFont();
 }
 
 bool RetireReaderSession() {
@@ -559,7 +564,7 @@ lv_obj_t* ResumeReaderScreen() {
         if (!RetireReaderSession()) {
             return BookScreen::Create();
         }
-        ReleaseBookFont();
+        ParkBookFont();
     }
     if (st.shelf.selected < 0 || st.shelf.selected >= static_cast<int>(st.shelf.books.size())) {
         return BookScreen::Create();
@@ -678,13 +683,32 @@ bool RequestReaderNavigation(BookNavKind kind, int value) {
         st.reader.standby_paused) {
         return false;
     }
+    if (kind == BookNavKind::kDelta) {
+        ESP_LOGI(kTag, "[TURN] req delta=%d pending=%d ready=%d busy=%d prefetch=%d queued=%d paint_idle=%d wait=%s",
+                 value, pending ? 1 : 0, ready ? 1 : 0, page_work_busy ? 1 : 0, prefetching ? 1 : 0, queued_turn,
+                 s_reader_paint.seq.load() == s_reader_paint.done.load() ? 1 : 0, navigation_wait);
+    }
+    if (kind != BookNavKind::kDelta && kind != BookNavKind::kRefresh) {
+        queued_turn = 0;
+        queued_turn_us = 0;
+    }
     const bool relative = kind == BookNavKind::kDelta || kind == BookNavKind::kChapterDelta;
+    // 结构排版使用独立 EPUB 句柄时，预览翻页可与后台章节分页并行。
+    const bool structure_preview =
+        st.reader.session && st.reader.session->StructurePending() && st.reader.session->CanPreviewDuringStructure();
     if (relative && (pending || ready || (page_work_busy && !prefetching) ||
-                     (st.reader.layout_busy.load() && !st.reader.session->StructurePending()) ||
+                     (st.reader.layout_busy.load() && !structure_preview) ||
                      BookFontReloadBusy() || st.reader.layout_again ||
                      st.reader.prefs_reopen_pending ||
                      s_reader_paint.seq.load() != s_reader_paint.done.load())) {
-        // 忙碌时消费输入，不能返回边界失败，否则上一页按键会退出阅读。
+        // 忙碌时不阻塞按键；Delta 最多记两页，当前页完成后由轮询补发，其余仍消费掉。
+        if (kind == BookNavKind::kDelta && value != 0 &&
+            (value > 0 ? st.reader.session->HasNextPage() : st.reader.session->HasPrevPage())) {
+            queued_turn = std::clamp(queued_turn + (value > 0 ? 1 : -1), -kQueuedTurnSteps, kQueuedTurnSteps);
+            if (queued_turn != 0) {
+                queued_turn_us = esp_timer_get_time();
+            }
+        }
         return true;
     }
     if (kind == BookNavKind::kDelta &&
@@ -709,12 +733,18 @@ bool RequestReaderNavigation(BookNavKind kind, int value) {
     navigation_wait = "none";
     navigation_wait_stage = ReaderPageStage::kIdle;
     if (kind != BookNavKind::kRefresh || idle_after_us == 0 || st.reader.layout_busy.load()) {
-        idle_after_us = requested_us + 1500000;
+        // EPUB 开书初段源预览可独立翻页；等用户停手后再跑整章结构排版，
+        // 避免 6 秒级后台分页抢占 CPU 造成前几页卡顿与按键堆积。
+        const int64_t delay = st.reader.session->StructurePending() &&
+                              !st.reader.session->CanPreviewDuringStructure() ? 0 : kLayoutIdleDelayUs;
+        idle_after_us = requested_us + delay;
     }
     const bool waits_for_structure = kind == BookNavKind::kProgress && value != 0 &&
                                      st.reader.session->StructurePending() && st.reader.session->LiveRelayoutPending() &&
                                      st.reader.session->Info().format != BookFormat::kTxt;
-    if ((st.reader.layout_busy.load() && !waits_for_structure) ||
+    // 结构扫描并行预览时翻页不取消后台排版；否则仍是旧行为，先作废旧锚点结果继续预览。
+    const bool keep_structure_layout = relative && st.reader.layout_busy.load() && structure_preview;
+    if ((st.reader.layout_busy.load() && !waits_for_structure && !keep_structure_layout) ||
         (page_work_busy && !relative && kind != BookNavKind::kRefresh)) {
         if (relative && st.reader.layout_busy.load()) {
             // 先保留翻页，再作废旧锚点结果；等待任务退出后使用现有预览继续阅读。
@@ -731,6 +761,33 @@ bool RequestReaderNavigation(BookNavKind kind, int value) {
     }
     CancelPageImageLoad();
     return true;
+}
+
+static void FlushQueuedReaderTurn() {
+    if (queued_turn == 0) {
+        return;
+    }
+    auto& st = Book_State();
+    const auto now = esp_timer_get_time();
+    if (!st.reader.session || !st.reader.session->IsOpen() || st.reader.opening.load() ||
+        st.reader.deferred_cleanup || st.reader.standby_paused ||
+        (queued_turn_us != 0 && now - queued_turn_us > kQueuedTurnLifetimeUs)) {
+        queued_turn = 0;
+        queued_turn_us = 0;
+        return;
+    }
+    if (pending || ready || (page_work_busy && !prefetching) ||
+        (st.reader.layout_busy.load() && !(st.reader.session->StructurePending() &&
+                                           st.reader.session->CanPreviewDuringStructure())) ||
+        BookFontReloadBusy() || st.reader.layout_again || st.reader.prefs_reopen_pending ||
+        s_reader_paint.seq.load() != s_reader_paint.done.load()) {
+        return;
+    }
+    // 积压的按键直接合并成一步跳转：少画中间页，避免逐页补发造成长时间延迟。
+    const int steps = queued_turn;
+    queued_turn = 0;
+    queued_turn_us = 0;
+    RequestReaderNavigation(BookNavKind::kDelta, steps);
 }
 
 static void PublishReaderPage(std::unique_ptr<ReaderPageResult> output) {
@@ -806,28 +863,20 @@ static void PublishReaderPage(std::unique_ptr<ReaderPageResult> output) {
         }
     }
     const auto now = esp_timer_get_time();
-    if (ready && now - ready->started_us > 500000) {
-        static int64_t last_log = 0;
-        static unsigned suppressed = 0;
-        if (last_log == 0 || now - last_log >= 5000000) {
-            ESP_LOGW(
-                kTag,
-                "page preparation kind=%d queue=%lldms navigation=%lldms raster=%lldms total=%lldms wait=%s stage=%d suppressed=%u",
-                static_cast<int>(ready->kind), static_cast<long long>(ready->queue_us / 1000),
-                static_cast<long long>(ready->navigation_us / 1000),
-                static_cast<long long>(ready->raster_us / 1000),
-                static_cast<long long>((now - ready->started_us) / 1000), navigation_wait,
-                static_cast<int>(navigation_wait_stage), suppressed);
-            last_log = now;
-            suppressed = 0;
-        } else {
-            ++suppressed;
-        }
+    if (ready) {
+        ESP_LOGI(kTag,
+                 "[TURN] prep kind=%d queue=%lldms navigation=%lldms raster=%lldms total=%lldms wait=%s stage=%d",
+                 static_cast<int>(ready->kind), static_cast<long long>(ready->queue_us / 1000),
+                 static_cast<long long>(ready->navigation_us / 1000),
+                 static_cast<long long>(ready->raster_us / 1000),
+                 static_cast<long long>((now - ready->started_us) / 1000), navigation_wait,
+                 static_cast<int>(navigation_wait_stage));
     }
 }
 
 void PollReaderPageWork() {
     BookAudiobookPoll();
+    FlushQueuedReaderTurn();
     PollReaderAutoTurn();
     static FirmwareCacheReclaimer reclaimer(ReclaimReaderPrefetch, nullptr);
     std::lock_guard<std::recursive_mutex> cache_lock(prefetch_mutex);
@@ -1006,7 +1055,8 @@ void PollReaderPageWork() {
         (!pending || waits_for_structure || st.reader.session->HasCurrentPagePreview()) && st.reader.session->IsOpen() &&
         !st.reader.standby_paused && !st.reader.prefs_reopen_pending && !ReaderWorkersBusy() &&
         s_reader_paint.seq.load() == s_reader_paint.done.load() &&
-        (esp_timer_get_time() >= idle_after_us || st.reader.session->HasCurrentPagePreview())) {
+        (esp_timer_get_time() >= idle_after_us ||
+         (st.reader.session->HasCurrentPagePreview() && !st.reader.session->StructurePending()))) {
         if (st.reader.session->LiveRelayoutPending()) {
             st.reader.layout_anchor = st.reader.session->CaptureLayoutAnchor();
             StartLayoutWorker();
@@ -1052,7 +1102,8 @@ void PollReaderPageWork() {
                           : st.reader.page_image_busy.load() ? "image" : "open_or_layout";
         return;
     }
-    if (st.reader.layout_busy.load()) {
+    if (st.reader.layout_busy.load() &&
+        !(st.reader.session->StructurePending() && st.reader.session->CanPreviewDuringStructure())) {
         navigation_wait = "layout";
         return;
     }
@@ -1120,6 +1171,8 @@ void CancelReaderPageWork() {
     ++generation;
     pending = false;
     pending_direction = 0;
+    queued_turn = 0;
+    queued_turn_us = 0;
     ready.reset();
     CancelReaderPagePreparation();
     InvalidateReaderPagePrefetch();

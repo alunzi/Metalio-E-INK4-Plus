@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cerrno>
+#include <cinttypes>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -722,6 +723,93 @@ std::string SdDataBookWorkPath(const char* kind, unsigned id) {
     return std::string(SD_PATH_BOOK_WORK) + "/" + kind + "-" + std::to_string(id) + ".tmp";
 }
 
+static std::string SdDataBookPageCacheDir(const std::string& key) {
+    return key.empty() ? std::string{} : std::string(SD_PATH_BOOK_CACHE) + "/" + key.substr(0, 1) + "/" + key + "/pages";
+}
+
+static bool SdDataEnsureNestedDir(const std::string& path) {
+    if (path.empty()) {
+        return false;
+    }
+    const auto slash = path.find_last_of('/');
+    if (slash != std::string::npos && slash > 0 && !SdDataEnsureNestedDir(path.substr(0, slash))) {
+        return false;
+    }
+    return SdEnsureDir(path.c_str()) == 1;
+}
+
+std::string SdDataBookChapterPageCachePath(const char* book, uint32_t chapter, uint32_t layout_hash) {
+    std::string relative;
+    if (!book || !SdDataRelative(book, SD_PATH_BOOKS, relative)) {
+        return {};
+    }
+    const auto dir = SdDataBookPageCacheDir(SdDataKey(relative));
+    if (dir.empty() || !SdDataEnsureNestedDir(dir)) {
+        ESP_LOGW(SdData_TAG, "page cache dir unavailable errno=%d", errno);
+        return {};
+    }
+    char name[48];
+    std::snprintf(name, sizeof(name), "/c%" PRIu32 "-%08" PRIx32, chapter, layout_hash);
+    return dir + name;
+}
+
+uint64_t SdDataPruneBookPageCache(const char* book, uint64_t max_bytes) {
+    std::string relative;
+    if (!book || !SdDataRelative(book, SD_PATH_BOOKS, relative)) {
+        return 0;
+    }
+    const auto dir = SdDataBookPageCacheDir(SdDataKey(relative));
+    if (dir.empty()) {
+        return 0;
+    }
+    struct Entry {
+        std::string path;
+        uint64_t bytes;
+        int64_t mtime;
+    };
+    std::vector<Entry> entries;
+    DIR* handle = opendir(dir.c_str());
+    if (!handle) {
+        return 0;
+    }
+    while (const dirent* ent = readdir(handle)) {
+        const std::string name = ent->d_name;
+        if (name.size() < 4 || (name.compare(name.size() - 4, 4, ".bin") != 0 &&
+                                name.compare(name.size() - 4, 4, ".idx") != 0)) {
+            continue;
+        }
+        const auto path = dir + "/" + name;
+        struct stat st{};
+        if (stat(path.c_str(), &st) != 0) {
+            continue;
+        }
+        entries.push_back({path, static_cast<uint64_t>(st.st_size), static_cast<int64_t>(st.st_mtime)});
+    }
+    closedir(handle);
+    uint64_t total = 0;
+    for (const auto& e : entries) {
+        total += e.bytes;
+    }
+    if (total <= max_bytes) {
+        return 0;
+    }
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        return a.mtime != b.mtime ? a.mtime < b.mtime : a.path < b.path;
+    });
+    uint64_t removed = 0;
+    // 同一章的 .bin 与 .idx 时间戳接近，按最旧文件逐个删除直到回到预算内。
+    for (const auto& e : entries) {
+        if (total <= max_bytes) {
+            break;
+        }
+        if (std::remove(e.path.c_str()) == 0) {
+            total -= std::min(total, e.bytes);
+            removed += e.bytes;
+        }
+    }
+    return removed;
+}
+
 void SdDataPrepare() try {
     SdDataCounts counts;
     if (!SdEnsureAppLayout()) {
@@ -807,6 +895,11 @@ bool SdDataDeleteBookData(const char* book) {
                 SdDataRemove(legacy + tail, counts);
             }
         }
+    }
+    const auto pages_dir = SdDataBookPageCacheDir(key);
+    if (!pages_dir.empty()) {
+        SdDataWalk(pages_dir.c_str(), [&](const std::string& path) { SdDataRemove(path, counts); }, counts, false);
+        rmdir(pages_dir.c_str());
     }
     SdDataRemove(std::string(book) + ".tmp", counts);
     const auto cover = SdDataLegacyBookPath(book, ".a2l8");
@@ -989,6 +1082,17 @@ bool SdDataRelocate(const char* from, const char* to, bool rollback) try {
                 }
                 SdDataRelocateFile(SdDataLegacyBookPath(original.c_str(), suffix),
                                    SdDataLegacyBookPath(destination.c_str(), suffix), counts);
+            }
+            const auto src_pages = SdDataBookPageCacheDir(source_key);
+            const auto dst_pages = SdDataBookPageCacheDir(target_key);
+            if (!src_pages.empty() && !dst_pages.empty() && SdDataEnsureNestedDir(dst_pages)) {
+                SdDataWalk(src_pages.c_str(),
+                           [&](const std::string& path) {
+                               const auto name = path.substr(path.find_last_of('/') + 1);
+                               SdDataRelocateFile(path, dst_pages + "/" + name, counts);
+                           },
+                           counts, false);
+                rmdir(src_pages.c_str());
             }
         } else {
             for (const bool sharded : {true, false}) {

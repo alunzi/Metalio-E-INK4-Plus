@@ -1404,6 +1404,53 @@ uint32_t BookSession::FontFingerprint() const {
     return h;
 }
 
+uint32_t BookSession::PageCacheFingerprint() const {
+    // 与 FontFingerprint 叠加所有影响分页结果的版式参数；变化时旧缓存自动失效。
+    uint32_t h = FontFingerprint();
+    h = h * 131u + static_cast<uint32_t>(line_spacing_percent_ + 1);
+    h = h * 131u + static_cast<uint32_t>(para_gap_ + 1);
+    h = h * 131u + (page_images_mode_ ? 1u : 0u);
+    h = h * 131u + (txt_as_gb18030_ ? 1u : 0u);
+    h = h * 131u + static_cast<uint32_t>(source_chapter_count_);
+    h = h * 131u + static_cast<uint32_t>(info_.format);
+    h = h * 131u + 0x50434731u; // "PCG1" 分页缓存序列化版本
+    return h;
+}
+
+std::string BookSession::ChapterPageCacheBase(int chapter) const {
+    if (chapter < 0) {
+        return {};
+    }
+    return SdDataBookChapterPageCachePath(info_.path.c_str(), static_cast<uint32_t>(chapter),
+                                          PageCacheFingerprint());
+}
+
+bool BookSession::LoadChapterPageCache(int chapter, BookPageStore& out) const {
+    const auto base = ChapterPageCacheBase(chapter);
+    if (base.empty()) {
+        return false;
+    }
+    BookPageStore::CacheMeta meta{};
+    meta.layout_hash = PageCacheFingerprint();
+    meta.chapter = static_cast<uint32_t>(chapter);
+    meta.file_size = info_.file_size;
+    meta.mtime = info_.mtime;
+    return out.OpenCached(base, meta);
+}
+
+bool BookSession::CommitChapterPageCache(int chapter, BookPageStore& store) const {
+    const auto base = ChapterPageCacheBase(chapter);
+    if (base.empty()) {
+        return false;
+    }
+    BookPageStore::CacheMeta meta{};
+    meta.layout_hash = PageCacheFingerprint();
+    meta.chapter = static_cast<uint32_t>(chapter);
+    meta.file_size = info_.file_size;
+    meta.mtime = info_.mtime;
+    return store.CommitCached(info_.path, base, meta);
+}
+
 bool BookSession::TryLoadLegacyTxtIndex(const char* txt_path, size_t file_size) {
     const std::string idx_path = TxtIndexPath(txt_path);
     FILE* ifp = std::fopen(idx_path.c_str(), "rb");
@@ -2491,7 +2538,7 @@ int BookSession::ReadingChapterForPosition(const BookSourcePosition& position) c
 
 bool BookSession::BuildReadingChapters(uint32_t generation) {
     const auto* owner = navigation_source_ ? navigation_source_ : this;
-    auto* epub = owner->epub_.get();
+    auto* epub = epub_ ? epub_.get() : owner->epub_.get();
     auto* ebook = owner->ebook_.get();
     const size_t chapter_capacity = std::max(toc_.size() + 1, static_cast<size_t>(chapter_count_));
     const size_t metadata_bytes = chapter_capacity * (sizeof(ReadingChapter) + sizeof(BookSourcePosition) +
@@ -2626,7 +2673,7 @@ bool BookSession::BuildReadingChapters(uint32_t generation) {
             BookReadError stream_error = BookReadError::kNone;
             {
                 // 共享流按正文文件串行读取，避免整书持锁延长继承的高优先级。
-                std::lock_guard<std::mutex> lock(owner->chapter_io_mu_);
+                std::unique_lock<std::mutex> lock(epub_ || this == owner ? chapter_io_mu_ : owner->chapter_io_mu_);
                 if (StructureScanInterrupted(generation)) {
                     return false;
                 }
@@ -2817,14 +2864,19 @@ bool BookSession::LoadChapter(int chapter) {
     const auto* source = navigation_source_ ? navigation_source_ : this;
     std::lock_guard<std::mutex> lock(source->chapter_io_mu_);
     BookPageStore built;
-    if (!built.Open(info_.path)) {
-        error_ = built.Error();
-        return false;
-    }
-    if (!source->PaginateChapter(chapter, built, source->chapter_layout_generation_.load(), nullptr, navigation_cancelled_) ||
-        !built.Finish()) {
-        error_ = built.Good() ? source->Error() : built.Error();
-        return false;
+    const bool cached = LoadChapterPageCache(chapter, built);
+    if (!cached) {
+        if (!built.OpenWork(info_.path)) {
+            error_ = built.Error();
+            return false;
+        }
+        if (!source->PaginateChapter(chapter, built, source->chapter_layout_generation_.load(), nullptr,
+                                     navigation_cancelled_) ||
+            !built.Finish()) {
+            error_ = built.Good() ? source->Error() : built.Error();
+            return false;
+        }
+        CommitChapterPageCache(chapter, built);
     }
     pages_.swap(built);
     navigation_replaced_pages_ = navigation_source_ != nullptr;
@@ -2838,7 +2890,7 @@ bool BookSession::LoadChapter(int chapter) {
 bool BookSession::PaginateSourceChapter(int chapter, BookPageStore& built, uint32_t generation, const LayoutAnchor* preview,
                                   const std::atomic<bool>* cancelled, const ReadingChapter* range, bool* preview_has_more, size_t page_limit) const {
     const auto* owner = navigation_source_ ? navigation_source_ : this;
-    auto* epub = owner->epub_.get();
+    auto* epub = epub_ ? epub_.get() : owner->epub_.get();
     auto* ebook = owner->ebook_.get();
     if (preview_has_more) {
         *preview_has_more = false;
@@ -2865,9 +2917,14 @@ bool BookSession::PaginateSourceChapter(int chapter, BookPageStore& built, uint3
     size_t glyphs = 0;
     bool page_limit_reached = false;
     ZipReader image_source;
+    size_t staging_lines = 0;
     auto flush_line = [&](bool title, bool justify = false, bool hyphenated = false) {
         if (line.empty()) {
             return true;
+        }
+        // 后台结构排版与源预览翻页并发时周期性让出 CPU，避免开书初段连续翻页被拖慢。
+        if (structure_staging_ && owner->CanPreviewDuringStructure() && (++staging_lines % 32 == 0)) {
+            vTaskDelay(1);
         }
         const bool indent = first_line && !title;
         if (indent) {
@@ -4121,8 +4178,17 @@ bool BookSession::FinishStructureLayout(const LayoutAnchor& anchor, uint32_t gen
         staged.page_images_mode_ = page_images_mode_;
         staged.txt_mode_ = info_.format == BookFormat::kTxt;
         staged.txt_as_gb18030_ = txt_as_gb18030_;
+        if (info_.format == BookFormat::kEpub && epub_) {
+            // 后台排版独占第二个 EPUB 句柄，源预览翻页可并行继续读当前正文。
+            auto private_doc = std::make_unique<EpubDocument>();
+            if (private_doc->Open(info_.path.c_str())) {
+                staged.epub_ = std::move(private_doc);
+                structure_preview_concurrent_.store(true, std::memory_order_release);
+            }
+        }
         pending_structure_ = std::move(pending);
     }
+    const int64_t t_layout_start = esp_timer_get_time();
     auto& staged = *pending_structure_;
     staged.error_ = BookReadError::kNone;
     staged.SetFont(font_, glyph_font_);
@@ -4166,6 +4232,7 @@ bool BookSession::FinishStructureLayout(const LayoutAnchor& anchor, uint32_t gen
             }
         }
     }
+    const int64_t t_struct = esp_timer_get_time();
     if (StructureScanInterrupted(generation)) {
         return false;
     }
@@ -4175,22 +4242,28 @@ bool BookSession::FinishStructureLayout(const LayoutAnchor& anchor, uint32_t gen
     const BookSourcePosition position = anchor.txt ? BookSourcePosition{0, 0, anchor.txt_byte_off} :
         BookSourcePosition{anchor.source_chapter, anchor.source_block, anchor.source_offset};
     const int chapter = staged.ReadingChapterForPosition(position);
-    std::lock_guard<std::mutex> lock(chapter_io_mu_);
+    std::unique_lock<std::mutex> lock(staged.epub_ ? staged.chapter_io_mu_ : chapter_io_mu_);
     if (StructureScanInterrupted(generation)) {
         return false;
     }
     pending_pages_.clear();
-    if (chapter < 0 || !pending_pages_.Open(info_.path) ||
-        !staged.PaginateChapter(chapter, pending_pages_, generation) || !pending_pages_.Finish()) {
-        error_ = pending_pages_.Good() ? staged.Error() : pending_pages_.Error();
-        if (error_ == BookReadError::kNone) {
-            error_ = BookReadError::kInvalidData;
+    const bool paged_cached = chapter >= 0 && LoadChapterPageCache(chapter, pending_pages_);
+    if (!paged_cached) {
+        if (chapter < 0 || !pending_pages_.OpenWork(info_.path) ||
+            !staged.PaginateChapter(chapter, pending_pages_, generation) || !pending_pages_.Finish()) {
+            error_ = pending_pages_.Good() ? staged.Error() : pending_pages_.Error();
+            if (error_ == BookReadError::kNone) {
+                error_ = BookReadError::kInvalidData;
+            }
+            pending_pages_.clear();
+            return false;
         }
-        pending_pages_.clear();
-        return false;
+        CommitChapterPageCache(chapter, pending_pages_);
     }
+    const int64_t t_paged = esp_timer_get_time();
     staged.chapter_index_ = chapter;
     pending_chapter_anchor_page_ = 0;
+    bool anchor_found = false;
     for (size_t page = 0; page < pending_pages_.size(); ++page) {
         if (StructureScanInterrupted(generation)) {
             return false;
@@ -4199,9 +4272,22 @@ bool BookSession::FinishStructureLayout(const LayoutAnchor& anchor, uint32_t gen
             if (item.source_block != UINT32_MAX &&
                 SourceBefore(position, {item.source_chapter, item.source_block, item.source_end})) {
                 pending_chapter_anchor_page_ = static_cast<int>(page);
-                return pending_pages_.Good();
+                anchor_found = true;
+                break;
             }
         }
+        if (anchor_found) {
+            break;
+        }
+    }
+    const int64_t t_located = esp_timer_get_time();
+    ESP_LOGI(TAG, "[TURN] layout struct=%lldms paginate=%lldms pages=%zu locate=%lldms total=%lldms",
+             static_cast<long long>((t_struct - t_layout_start) / 1000),
+             static_cast<long long>((t_paged - t_struct) / 1000), pending_pages_.size(),
+             static_cast<long long>((t_located - t_paged) / 1000),
+             static_cast<long long>((t_located - t_layout_start) / 1000));
+    if (anchor_found) {
+        return pending_pages_.Good();
     }
     error_ = pending_pages_.Good() ? BookReadError::kInvalidData : pending_pages_.Error();
     return false;
@@ -4221,12 +4307,18 @@ bool BookSession::FinishLiveRelayout(const LayoutAnchor& anchor, uint32_t genera
     if (IsChapteredBook()) {
         std::lock_guard<std::mutex> lock(chapter_io_mu_);
         pending_pages_.clear();
-        if (!pending_pages_.Open(info_.path)) {
-            error_ = pending_pages_.Error();
-            return false;
-        }
         const int chapter = anchor.valid ? anchor.chapter : chapter_index_;
-        const bool ok = PaginateChapter(chapter, pending_pages_, generation) && pending_pages_.Finish();
+        bool ok = LoadChapterPageCache(chapter, pending_pages_);
+        if (!ok) {
+            if (!pending_pages_.OpenWork(info_.path)) {
+                error_ = pending_pages_.Error();
+                return false;
+            }
+            ok = PaginateChapter(chapter, pending_pages_, generation) && pending_pages_.Finish();
+            if (ok) {
+                CommitChapterPageCache(chapter, pending_pages_);
+            }
+        }
         if (ok) {
             pending_chapter_anchor_page_ =
                 std::clamp(static_cast<int>(static_cast<int64_t>(anchor.page) * pending_pages_.size() /
@@ -4279,10 +4371,35 @@ bool BookSession::FinishLiveRelayout(const LayoutAnchor& anchor, uint32_t genera
     return false;
 }
 
-void BookSession::CommitLiveRelayout(const LayoutAnchor& anchor) {
+bool BookSession::CommitLiveRelayout(const LayoutAnchor& anchor) {
     navigation_anchor_ = {};
     if (structure_pending_ && pending_structure_ && pending_structure_->source_sizes_) {
         auto& staged = *pending_structure_;
+        int landing = pending_chapter_anchor_page_;
+        if (!staged.txt_mode_) {
+            landing = std::clamp(landing, 0, std::max(0, static_cast<int>(pending_pages_.size()) - 1));
+            if (anchor.valid && anchor.source_block != UINT32_MAX) {
+                // 结构扫描期间翻页后以当前预览位置落页，不能跳回扫描开始时的页。
+                const BookSourcePosition position{anchor.source_chapter, anchor.source_block, anchor.source_offset};
+                bool found = false;
+                for (size_t p = 0; p < pending_pages_.size() && !found; ++p) {
+                    for (const auto& item : pending_pages_[p].items) {
+                        if (item.source_block == UINT32_MAX) {
+                            continue;
+                        }
+                        if (SourceBefore(position, {item.source_chapter, item.source_block, item.source_end})) {
+                            landing = static_cast<int>(p);
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (!found) {
+                    // 预览已跨到其他章节：保留预览与已扫描结构，待新位置重新分页后再提交。
+                    return false;
+                }
+            }
+        }
         toc_.swap(staged.toc_);
         epub_toc_positions_.swap(staged.epub_toc_positions_);
         reading_chapters_ = std::move(staged.reading_chapters_);
@@ -4296,16 +4413,17 @@ void BookSession::CommitLiveRelayout(const LayoutAnchor& anchor) {
         if (!txt_mode_) {
             ClearLivePreview();
             pages_.swap(pending_pages_);
-            page_index_ = pending_chapter_anchor_page_;
+            page_index_ = landing;
         }
+        structure_preview_concurrent_.store(false, std::memory_order_release);
         pending_structure_.reset();
         error_ = BookReadError::kNone;
-        return;
+        return true;
     }
 
     if (IsChapteredBook()) {
         if (pending_pages_.empty()) {
-            return;
+            return true;
         }
         ClearLivePreview();
         pages_.swap(pending_pages_);
@@ -4313,9 +4431,9 @@ void BookSession::CommitLiveRelayout(const LayoutAnchor& anchor) {
         const int count = std::max(1, PageCount());
         page_index_ = std::clamp(pending_chapter_anchor_page_, 0, count - 1);
         chapter_relayout_pending_ = false;
-        return;
+        return true;
     }
-
+    return true;
 }
 
 bool BookSession::SeekTxtPreview(uint32_t target) {

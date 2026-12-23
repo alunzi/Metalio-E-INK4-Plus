@@ -30,6 +30,7 @@ static void SetPreparationStage(ReaderPageStage next) {
 
 static void RenderPreparedPage(ReaderPageJob& work) {
     auto& result = *work.result;
+    const int64_t t_render = esp_timer_get_time();
     SetPreparationStage(ReaderPageStage::kBackground);
     if (result.ok && result.background_mode && work.height > 0) {
         result.background = work.background_image;
@@ -71,10 +72,13 @@ static void RenderPreparedPage(ReaderPageJob& work) {
         }
         result.ok = !cancelled.load();
     }
+    const int64_t t_bg = esp_timer_get_time();
+    int64_t t_warm = t_bg, t_raster = t_bg, t_blend = t_bg;
     if (result.ok) {
         SetPreparationStage(ReaderPageStage::kFont);
         const auto* page = result.cursor->CurrentPageData();
         const bool warmed = !work.prewarm || work.prewarm(page, &cancelled);
+        t_warm = esp_timer_get_time();
         result.ok = !cancelled.load();
         const bool has_text = page && std::any_of(page->items.begin(), page->items.end(), [](const PageItem& item) {
                                   return item.kind == ContentKind::kText && !item.text.empty();
@@ -102,6 +106,7 @@ static void RenderPreparedPage(ReaderPageJob& work) {
             if (raster_ok) {
                 result.ink_height = result.raster.height;
             }
+            t_raster = esp_timer_get_time();
             if (raster_ok && result.background) {
                 const int left = work.text_left + (work.width - result.column_width) / 2;
                 for (int y = 0; y < result.raster.height; ++y) {
@@ -124,6 +129,13 @@ static void RenderPreparedPage(ReaderPageJob& work) {
                 ESP_LOGW(kTag, "text raster failed; retaining page for label rendering");
             }
         }
+        t_blend = esp_timer_get_time();
+    }
+    if (result.ok && !result.prefetch && !cancelled.load()) {
+        ESP_LOGI(kTag, "[TURN] rast bg=%lld warm=%lld raster=%lld blend=%lld total=%lld",
+                 static_cast<long long>((t_bg - t_render) / 1000), static_cast<long long>((t_warm - t_bg) / 1000),
+                 static_cast<long long>((t_raster - t_warm) / 1000), static_cast<long long>((t_blend - t_raster) / 1000),
+                 static_cast<long long>((t_blend - t_render) / 1000));
     }
 }
 

@@ -27,8 +27,8 @@ static constexpr size_t kMetricCount = 2048;
 static constexpr size_t kAdvanceCount = 65536;               // BMP 码点的准确步进缓存
 static constexpr uint16_t kAdvanceUnknown = UINT16_MAX;      // 尚未测量，回退完整字形度量
 static constexpr uint16_t kAdvanceMissing = UINT16_MAX - 1;  // 字体缺字，保留 LVGL 回退行为
-static constexpr size_t kBitmapCount = 1024;
-static constexpr size_t kBitmapBudget = 1024 * 1024;
+static constexpr size_t kBitmapCount = 4096;
+static constexpr size_t kBitmapBudget = 4 * 1024 * 1024;
 static constexpr size_t kBitmapMinimum = 384 * 1024;
 static constexpr size_t kUiBitmapBudget = 128 * 1024; // 系统字体按字号保留的位图缓存
 static constexpr size_t kCacheWays = 4;
@@ -685,16 +685,23 @@ TtfRuntime* TtfRuntimeOpen(const char* path, int size_px, TtfRuntimeUse use, int
     }
     {
         std::lock_guard<std::mutex> budget_lock(firmware_psram_budget_mutex);
-        font->bitmap_budget = system_ui ? kUiBitmapBudget : kBitmapMinimum;
-        if (!system_ui && FirmwarePsramCanAllocate(kBitmapBudget)) {
-            font->bitmap_budget = kBitmapBudget;
+        // 正文字形缓存保留 A8 精度，只按 PSRAM 余量逐档扩容；大档拿不到就退到小档，不降灰度。
+        size_t budget = system_ui ? kUiBitmapBudget : kBitmapMinimum;
+        if (!system_ui) {
+            for (const size_t candidate : {kBitmapBudget, size_t{2} * 1024 * 1024, size_t{1} * 1024 * 1024}) {
+                if (FirmwarePsramCanAllocate(candidate)) {
+                    budget = candidate;
+                    break;
+                }
+            }
         }
-        if (FirmwarePsramCanAllocate(font->bitmap_budget)) {
-            font->pixels = static_cast<uint8_t*>(
-                heap_caps_malloc(font->bitmap_budget, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (FirmwarePsramCanAllocate(budget)) {
+            font->pixels = static_cast<uint8_t*>(heap_caps_malloc(budget, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         }
-        if (!font->pixels) {
-            font->bitmap_budget = 0;
+        font->bitmap_budget = font->pixels ? budget : 0;
+        if (!system_ui) {
+            ESP_LOGI(TAG, "bitmap cache budget=%u KiB entries=%u",
+                     static_cast<unsigned>(font->bitmap_budget / 1024), static_cast<unsigned>(kBitmapCount));
         }
         if (!system_ui && FirmwarePsramCanAllocate(kAdvanceCount * sizeof(uint16_t))) {
             font->advances = static_cast<uint16_t*>(

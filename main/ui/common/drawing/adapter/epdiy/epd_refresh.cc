@@ -234,7 +234,8 @@ static void Pattern(uint8_t* fb, int selected, int phase = 0) {
 }
 
 static const EpdWaveform* ProfileWaveform(int profile, int mode = MODE_DU, bool reader_aa = false) {
-    if (mode == MODE_GL16 && reader_aa && profile >= 1) {
+    // 阅读抗锯齿文字统一走 30 相 8 灰表：清晰档也避免每页 48 相 GL16（约 700ms）。
+    if (mode == MODE_GL16 && reader_aa) {
         return my_waveform_gray8();
     }
     if (profile >= 1 && my_waveform_fast()) {
@@ -245,7 +246,7 @@ static const EpdWaveform* ProfileWaveform(int profile, int mode = MODE_DU, bool 
 
 static EpdDrawError Draw(EpdiyHighlevelState* hl, int mode, bool full, bool clean, bool keep_power = false,
                          EpdRefreshPageDraw page = EpdRefreshPageDraw::None, int orient = 0,
-                         EpdRefreshGrayRefresh gray = {}) {
+                         EpdRefreshGrayRefresh gray = {}, bool page_turn = false) {
     const bool cleanup = full || clean || state_unknown;
     // 未执行中间刷新时沿用 Worker 的分析；动画推进物理基准后重新检查。
     // DU 可从灰阶推至黑白，只有写入中间灰阶才需要 GL16。
@@ -272,10 +273,18 @@ static EpdDrawError Draw(EpdiyHighlevelState* hl, int mode, bool full, bool clea
     const EpdWaveform* ordinary = (profile >= 2 || ota_progress) && mode == MODE_DU
                                       ? (profile == 2 && !ota_progress ? my_waveform_fast_du() : my_waveform_short_du())
                                       : ProfileWaveform(profile, mode, gray.reader_aa && !cleanup);
+    // 阅读纯文字翻页走短 DU（8 相，约 94 ms），其余刷新仍保留原表以维持残影基线。
+    const bool fast_turn = page_turn && mode == MODE_DU && !complete_waveform && !cleanup && !spatial;
+    if (fast_turn) {
+        if (const auto* short_du = my_waveform_short_du()) {
+            ordinary = short_du;
+        }
+    }
     const EpdWaveform* waveform = complete_waveform ? &MY_WAVEFORM : (spatial ? spatial : ordinary);
     const char* path = complete_waveform ? "full"
                                          : (spatial ? (gray_reveal ? "wipe-gray" : "wipe-bw")
-                                                    : (ota_progress && mode == MODE_DU ? "ota-du" : "normal"));
+                                                    : (ota_progress && mode == MODE_DU ? "ota-du"
+                                                       : (fast_turn ? "turn-du" : "normal")));
     int phases = 0;
     for (int i = 0; i < waveform->num_modes; ++i) {
         if (waveform->mode_data[i]->type == mode) {
@@ -327,10 +336,12 @@ static EpdDrawError Draw(EpdiyHighlevelState* hl, int mode, bool full, bool clea
     }
     Display::SetPanelBusy(true);
     touch_input_set_feed_paused(true);
+    const int64_t t_power = esp_timer_get_time();
     if (!panel_powered) {
         epd_poweron();
         panel_powered = true;
     }
+    const int64_t t_powered = esp_timer_get_time();
     if (startup_frame) {
         assert(epd_lcd_white_border_pixels() == DISPLAY_WHITE_BORDER_PIXELS);
         epd_lcd_prime_white_border(true);
@@ -374,6 +385,7 @@ static EpdDrawError Draw(EpdiyHighlevelState* hl, int mode, bool full, bool clea
         }
     }
     const auto initial_result = result;
+    const int64_t t_updated = esp_timer_get_time();
     const bool recovered = (result & EPD_DRAW_EMPTY_LINE_QUEUE) && epd_board_adapter_pmic_ok();
     if (recovered) {
         // An interrupted waveform leaves the optical state unknown. Recover
@@ -411,6 +423,13 @@ static EpdDrawError Draw(EpdiyHighlevelState* hl, int mode, bool full, bool clea
         epd_poweroff();
         panel_powered = false;
     }
+    const int64_t t_powered_off = esp_timer_get_time();
+    if (page_turn) {
+        ESP_LOGI(TAG, "[TURN] sub poweron=%lld update=%lld off=%lld total=%lld", static_cast<long long>((t_powered - t_power) / 1000),
+                 static_cast<long long>((t_updated - t_powered) / 1000),
+                 static_cast<long long>((t_powered_off - t_updated) / 1000),
+                 static_cast<long long>((t_powered_off - start) / 1000));
+    }
     touch_input_set_feed_paused(false);
     Display::SetPanelBusy(panel_powered);
     state_unknown = result != EPD_DRAW_SUCCESS;
@@ -426,8 +445,8 @@ static EpdDrawError Draw(EpdiyHighlevelState* hl, int mode, bool full, bool clea
         ESP_LOGE(TAG, "refresh failed seq=%u result=0x%x", static_cast<unsigned>(drawing_sequence),
                  static_cast<unsigned>(result));
     }
-    ESP_LOGD(TAG,
-             "seq=%u profile=%d/%d path=%s phases=%d orient=%d aa=%d "
+    ESP_LOGI(TAG,
+             "[TURN] draw seq=%u profile=%d/%d path=%s phases=%d orient=%d aa=%d "
              "mode=%d full=%d clean=%d recover=%d first_err=0x%x cost=%ums err=0x%x",
              (unsigned)drawing_sequence, profile, refresh_profile.load(), path, phases, orient, gray.reader_aa, mode,
              full, clean, recovered, (unsigned)initial_result, (unsigned)last_ms.load(), (unsigned)result);
@@ -540,6 +559,7 @@ static void Worker(void*) {
         bool details = false;
         bool scrolling = false, scroll_settle = false, reader_aa = false, full_gc = false, equalize_black = false;
         int turn = 0, orient = 0;
+        int64_t deq_submit_at = 0, deq_at = 0;
         uint32_t sequence = consumed;
         int frame_error = 0;
         EpdRefreshTestJob job{};
@@ -575,6 +595,7 @@ static void Worker(void*) {
             pending_screen_change = 0;
             pending_full = pending_light = false;
             pending_turn = 0;
+            deq_submit_at = pending_at;
             frame = true;
         }
         if (test_pending) {
@@ -586,6 +607,7 @@ static void Worker(void*) {
             busy.store(true);
         }
         xSemaphoreGive(mailbox);
+        deq_at = esp_timer_get_time();
         drawing_sequence = sequence;
         const bool persist_screen_settings = save_screen_settings.exchange(false);
         const int selected_profile = refresh_profile.load();
@@ -672,6 +694,7 @@ static void Worker(void*) {
             tests_completed.store(job.sequence);
         }
         if (frame) {
+            const int64_t t_frame_start = esp_timer_get_time();
             if (pattern >= 0) {
                 Pattern(hl->front_fb, pattern, pattern_phase);
             }
@@ -682,6 +705,12 @@ static void Worker(void*) {
             const auto analysis = EpdAnalyzeChanges(hl->back_fb, hl->front_fb, fb_bytes);
             const int changed = analysis.changed;
             const bool binary_pages = analysis.binary;
+            if (turn != 0) {
+                ESP_LOGI(TAG, "[TURN] deq turn=%d wait_submit=%lldms pre=%lldms analysis=%lldms", turn,
+                         static_cast<long long>((deq_at - deq_submit_at) / 1000),
+                         static_cast<long long>((t_frame_start - deq_at) / 1000),
+                         static_cast<long long>((esp_timer_get_time() - t_frame_start) / 1000));
+            }
             const int partials_before = partials.load();
             // 推白模式先清理再显现；直接模式将开关机及待机目标一次上屏。
             // 小范围状态更新同样累计局刷次数，避免长期刷新却无法触发清屏。
@@ -736,7 +765,8 @@ static void Worker(void*) {
                                                      scroll_settle || equalize_black)
                                            ? Draw(hl, mode, promote, reset_gray, false, EpdRefreshPageDraw::None,
                                                   orient, {reader_aa, updates.load() == draws_before,
-                                                           can_defer ? &deferred : nullptr, navigation_at_dequeue})
+                                                           can_defer ? &deferred : nullptr, navigation_at_dequeue},
+                                                  turn != 0)
                                            : EPD_DRAW_SUCCESS);
             if (deferred) {
                 // 保留序号与目标缓冲供切页提交覆盖；导航若被撤销则仍可处理旧页补充帧。
@@ -750,8 +780,8 @@ static void Worker(void*) {
             }
             // 每个实际上屏的目标帧只记录一次，扫描期间不打印或遍历额外像素。
             if (updates.load() != draws_before || result != EPD_DRAW_SUCCESS) {
-                ESP_LOGD(TAG,
-                         "route seq=%u merged=%u screen=%d full_gc=%d turn=%d stream=%d scroll=%d settle=%d "
+                ESP_LOGI(TAG,
+                         "[TURN] route seq=%u merged=%u screen=%d full_gc=%d turn=%d stream=%d scroll=%d settle=%d "
                          "changed=%d binary=%d writes_gray=%d promote=%d combined=%d equalize=%d partials=%d",
                          (unsigned)sequence, (unsigned)(sequence - consumed - 1), screen_change, full_gc, turn, stream,
                          scrolling, scroll_settle, changed, binary_pages, analysis.writes_gray, promote, combined,
@@ -936,6 +966,9 @@ uint32_t EpdSubmit(bool full, bool stream, bool restore_light, bool details) {
     uint32_t seq = ++submitted;
     xSemaphoreGive(mailbox);
     xTaskNotifyGive(worker);
+    if (turn != 0) {
+        ESP_LOGI(TAG, "[TURN] submit seq=%u turn=%d", static_cast<unsigned>(seq), turn);
+    }
     return seq;
 }
 

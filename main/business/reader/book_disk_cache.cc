@@ -1,10 +1,31 @@
 #include <atomic>
+#include <cerrno>
 #include <climits>
+#include <cstdio>
+#include <cstring>
+#include <memory>
 #include <new>
+#include <esp_log.h>
 #include "book_disk_cache.h"
 #include "infra/storage/sd_data_layout.h"
 
+static constexpr const char* kCacheTag = "BookPageCache";
 static std::atomic<uint32_t> s_cache_id{0};
+
+#pragma pack(push, 1)
+struct BookPageCacheHeader {
+    char magic[4];       // "BPC1"
+    uint32_t version;    // 序列化格式版本
+    uint32_t layout_hash;
+    uint32_t chapter;
+    uint32_t page_count;
+    uint64_t file_size;
+    int64_t mtime;
+};
+#pragma pack(pop)
+
+static constexpr uint32_t kPageCacheVersion = 1;
+static constexpr uint64_t kMaxBookPageCacheBytes = 32 * 1024 * 1024; // 单书分页缓存上限
 
 struct BookDiskCacheItemRecord {
     uint32_t source_chapter; // 原始正文编号
@@ -16,14 +37,15 @@ struct BookDiskCacheItemRecord {
 };
 
 const Page& BookPageStore::operator[](size_t index) const {
-    const size_t slot = index % 2;
+    const size_t slot = index % kCacheSlots;
     if (cached_[slot] == index) {
         return cache_[slot];
     }
     auto& page = cache_[slot];
     page.items.clear();
     cached_[slot] = SIZE_MAX;
-    if (!Good() || index >= count_ || !EnsureFile() || std::fseek(fp_, offsets_[index], SEEK_SET) != 0) {
+    if (!Good() || index >= count_ || !EnsureFile() ||
+        std::fseek(fp_, static_cast<long>(offsets_[index]), SEEK_SET) != 0) {
         good_ = false;
         return page;
     }
@@ -94,6 +116,14 @@ bool BookPageStore::CloneReadOnly(BookPageStore& out) const {
 bool BookPageStore::EnsureFile() const {
     if (!fp_ && !path_.empty()) {
         fp_ = std::fopen(path_.c_str(), read_only_ || finished_ ? "rb" : "r+b");
+        if (fp_ != nullptr && io_buf_ == nullptr) {
+            // 页记录常为多次小 fread，指向 PSRAM 的较大缓冲可减少 SD 小块读事务。
+            io_buf_ = static_cast<char*>(heap_caps_malloc(kIoBufferBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (io_buf_ != nullptr && std::setvbuf(fp_, io_buf_, _IOFBF, kIoBufferBytes) != 0) {
+                heap_caps_free(io_buf_);
+                io_buf_ = nullptr;
+            }
+        }
     }
     return fp_ != nullptr;
 }
@@ -106,6 +136,10 @@ bool BookPageStore::Detach() const {
         }
         fp_ = nullptr;
     }
+    if (io_buf_) {
+        heap_caps_free(io_buf_);
+        io_buf_ = nullptr;
+    }
     if (!ok) {
         good_ = false;
     }
@@ -117,6 +151,10 @@ void BookPageStore::clear() {
         std::fclose(fp_);
     }
     fp_ = nullptr;
+    if (io_buf_) {
+        heap_caps_free(io_buf_);
+        io_buf_ = nullptr;
+    }
     if (!read_only_ && !path_.empty()) {
         std::remove(path_.c_str());
     }
@@ -128,7 +166,7 @@ void BookPageStore::clear() {
     count_only_ = false;
     read_only_ = false;
     finished_ = false;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < kCacheSlots; ++i) {
         cache_[i] = Page{};
         cached_[i] = SIZE_MAX;
     }
@@ -137,6 +175,7 @@ void BookPageStore::clear() {
 void BookPageStore::swap(BookPageStore& other) noexcept {
     using std::swap;
     swap(fp_, other.fp_);
+    swap(io_buf_, other.io_buf_);
     swap(path_, other.path_);
     offsets_.Swap(other.offsets_);
     swap(count_, other.count_);
@@ -145,7 +184,7 @@ void BookPageStore::swap(BookPageStore& other) noexcept {
     swap(count_only_, other.count_only_);
     swap(read_only_, other.read_only_);
     swap(finished_, other.finished_);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < kCacheSlots; ++i) {
         swap(cache_[i], other.cache_[i]);
         swap(cached_[i], other.cached_[i]);
     }
@@ -162,8 +201,113 @@ bool BookPageStore::Open(const std::string& book_path, bool count_only) {
         return good_ = false;
     }
     fp_ = std::fopen(path_.c_str(), "w+b");
+    if (fp_) {
+        // 预留持久化缓存文件头，使页数据偏移从一开始就是最终文件内的绝对偏移。
+        const BookPageCacheHeader placeholder{};
+        if (std::fwrite(&placeholder, sizeof(placeholder), 1, fp_) != 1) {
+            std::fclose(fp_);
+            fp_ = nullptr;
+            std::remove(path_.c_str());
+            return good_ = false;
+        }
+    }
     good_ = fp_ && offsets_.Reserve(path_ + ".idx", 1);
     return good_;
+}
+
+bool BookPageStore::OpenCached(const std::string& base_path, const CacheMeta& expected) {
+    clear();
+    if (base_path.empty()) {
+        return false;
+    }
+    const std::string data_path = base_path + ".bin";
+    const std::string idx_path = base_path + ".idx";
+    std::unique_ptr<FILE, decltype(&std::fclose)> file(std::fopen(data_path.c_str(), "rb"), &std::fclose);
+    if (!file) {
+        return false;
+    }
+    BookPageCacheHeader hdr{};
+    const bool valid = std::fread(&hdr, sizeof(hdr), 1, file.get()) == 1 &&
+                       std::memcmp(hdr.magic, "BPC1", 4) == 0 && hdr.version == kPageCacheVersion &&
+                       hdr.layout_hash == expected.layout_hash && hdr.chapter == expected.chapter &&
+                       hdr.file_size == expected.file_size && hdr.mtime == expected.mtime &&
+                       hdr.page_count > 0 && hdr.page_count < 100000;
+    file.reset();
+    if (!valid || !offsets_.OpenReadOnly(idx_path, 0, hdr.page_count) || !offsets_.Good()) {
+        offsets_.Reset();
+        ESP_LOGI(kCacheTag, "[TURN] pgcache open miss chapter=%u hash=%08x valid=%d",
+                 static_cast<unsigned>(expected.chapter), static_cast<unsigned>(expected.layout_hash),
+                 valid ? 1 : 0);
+        return false;
+    }
+    path_ = data_path;
+    count_ = hdr.page_count;
+    read_only_ = true;
+    finished_ = true;
+    good_ = EnsureFile() && offsets_.Good();
+    ESP_LOGI(kCacheTag, "[TURN] pgcache open hit chapter=%u pages=%u hash=%08x",
+             static_cast<unsigned>(hdr.chapter), static_cast<unsigned>(hdr.page_count),
+             static_cast<unsigned>(hdr.layout_hash));
+    return good_;
+}
+
+bool BookPageStore::CommitCached(const std::string& book_path, const std::string& base_path, const CacheMeta& meta) {
+    if (base_path.empty() || count_only_ || read_only_ || !Good() || path_.empty()) {
+        return false;
+    }
+    if (!finished_ && !Finish()) {
+        return false;
+    }
+    if (!Detach()) {
+        return false;
+    }
+    const std::string tmp_data = path_;
+    const std::string tmp_idx = offsets_.Path();
+    if (tmp_idx.empty() || count_ == 0 || count_ > UINT32_MAX) {
+        return false;
+    }
+    std::unique_ptr<FILE, decltype(&std::fclose)> file(std::fopen(tmp_data.c_str(), "r+b"), &std::fclose);
+    if (!file) {
+        return false;
+    }
+    BookPageCacheHeader hdr{};
+    std::memcpy(hdr.magic, "BPC1", 4);
+    hdr.version = kPageCacheVersion;
+    hdr.layout_hash = meta.layout_hash;
+    hdr.chapter = meta.chapter;
+    hdr.page_count = static_cast<uint32_t>(count_);
+    hdr.file_size = meta.file_size;
+    hdr.mtime = meta.mtime;
+    const bool wrote = std::fseek(file.get(), 0, SEEK_SET) == 0 &&
+                       std::fwrite(&hdr, sizeof(hdr), 1, file.get()) == 1 && std::fflush(file.get()) == 0;
+    file.reset();
+    if (!wrote) {
+        return false;
+    }
+    const std::string data_path = base_path + ".bin";
+    const std::string idx_path = base_path + ".idx";
+    // 旧缓存可能正被其它导航游标只读打开：先 unlink 再发布新版本，不影响已有句柄。
+    std::remove(data_path.c_str());
+    std::remove(idx_path.c_str());
+    if (std::rename(tmp_data.c_str(), data_path.c_str()) != 0) {
+        ESP_LOGW(kCacheTag, "[TURN] pgcache commit fail stage=data chapter=%u errno=%d",
+                 static_cast<unsigned>(meta.chapter), errno);
+        return false;
+    }
+    if (std::rename(tmp_idx.c_str(), idx_path.c_str()) != 0) {
+        std::remove(data_path.c_str());
+        ESP_LOGW(kCacheTag, "[TURN] pgcache commit fail stage=index chapter=%u errno=%d",
+                 static_cast<unsigned>(meta.chapter), errno);
+        return false;
+    }
+    path_ = data_path;
+    offsets_.AdoptReadOnly(idx_path);
+    read_only_ = true;
+    SdDataPruneBookPageCache(book_path.c_str(), kMaxBookPageCacheBytes);
+    ESP_LOGI(kCacheTag, "[TURN] pgcache commit ok chapter=%u pages=%u hash=%08x",
+             static_cast<unsigned>(meta.chapter), static_cast<unsigned>(count_),
+             static_cast<unsigned>(meta.layout_hash));
+    return true;
 }
 
 bool BookPageStore::Push(Page&& page) {
@@ -230,7 +374,7 @@ bool BookPageStore::TakeReadCache(BookPageStore& other) {
     if (path_ != other.path_ || count_ != other.count_ || !other.Good()) {
         return false;
     }
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < kCacheSlots; ++i) {
         cache_[i].items.swap(other.cache_[i].items);
         std::swap(cached_[i], other.cached_[i]);
     }

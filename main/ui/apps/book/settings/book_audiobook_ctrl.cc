@@ -167,7 +167,12 @@ static void MaybeToastAudiobookNetworkError() {
         return;
     }
     s_error_toasted = true;
-    if (!AudiobookErrorLooksLikeNetwork(AudiobookSessionLastError())) {
+    const char* error = AudiobookSessionLastError();
+    if (std::strcmp(error, "network not ready") == 0) {
+        // 开书时 Wi-Fi 尚未就绪属常态，自动续播失败静默收尾，不弹提示也不触发额外刷屏。
+        return;
+    }
+    if (!AudiobookErrorLooksLikeNetwork(error)) {
         return;
     }
     ScreenShowToast(LangString_OTA_CHECK_FAILED);

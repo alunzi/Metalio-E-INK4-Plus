@@ -136,6 +136,23 @@ public:
         return true;
     }
 
+    /** @brief 文件已发布为永久缓存：之后析构不再删除。 */
+    void MarkReadOnly() {
+        read_only_ = true;
+    }
+
+    /** @brief 获取已关联的文件路径。 */
+    const std::string& Path() const {
+        return path_;
+    }
+
+    /** @brief 工作文件已重命名为永久索引，切换为只读且不再删除。 */
+    void AdoptReadOnly(const std::string& path) {
+        path_ = path;
+        read_only_ = true;
+        finished_ = true;
+    }
+
     /** @brief 将脏窗口同步到 SD。 */
     bool Flush() const {
         if (!dirty_) {
@@ -277,8 +294,27 @@ public:
         return *this;
     }
 
+    /** @brief 分页缓存的身份与版式元数据，用于校验持久化缓存是否可复用。 */
+    struct CacheMeta {
+        uint32_t layout_hash = 0;
+        uint32_t chapter = 0;
+        uint64_t file_size = 0;
+        int64_t mtime = 0;
+    };
+
     /** @brief 创建分页缓存；仅计页模式不写入 SD。 */
     bool Open(const std::string& book_path, bool count_only = false);
+
+    /** @brief 打开已持久化的章节分页缓存（只读，绝不删除文件）；未命中返回 false。 */
+    bool OpenCached(const std::string& base_path, const CacheMeta& expected);
+
+    /** @brief 打开会话临时分页工作文件，供分页完成后提交为持久化缓存。 */
+    bool OpenWork(const std::string& book_path) {
+        return Open(book_path, false);
+    }
+
+    /** @brief 将已完成的分页工作文件原子发布为 base_path 的持久化缓存。 */
+    bool CommitCached(const std::string& book_path, const std::string& base_path, const CacheMeta& meta);
 
     /** @brief 将一页写入 SD，随后可释放该页正文。 */
     bool Push(Page&& page);
@@ -329,7 +365,10 @@ public:
 
 private:
     bool EnsureFile() const;
+    static constexpr int kCacheSlots = 4;                  // 当前页及前后页正文驻留，减少翻页重读
+    static constexpr size_t kIoBufferBytes = 16 * 1024;    // 页记录整块顺序读，减少 SD 小块事务
     mutable FILE* fp_ = nullptr;                          // 分页数据文件
+    mutable char* io_buf_ = nullptr;                      // 配合 fp_ 的 PSRAM stdio 读缓冲
     std::string path_;                                    // 会话私有文件路径
     BookDiskArray<uint32_t> offsets_;                     // 页记录偏移，固定窗口访问
     size_t count_ = 0;                                    // 当前章页数
@@ -338,6 +377,6 @@ private:
     bool finished_ = false;                              // 分页完成，后续只读访问
     mutable bool good_ = true;                            // 分页缓存 I/O 状态
     mutable BookReadError error_ = BookReadError::kNone;  // 页面物化失败原因
-    mutable Page cache_[2];                               // 当前页和相邻页，避免书签扫描使当前指针失效
-    mutable size_t cached_[2] = {SIZE_MAX, SIZE_MAX};     // 两个槽位对应的页码
+    mutable Page cache_[kCacheSlots];                     // 当前页及相邻页正文
+    mutable size_t cached_[kCacheSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX, SIZE_MAX}; // 槽位对应页码
 };

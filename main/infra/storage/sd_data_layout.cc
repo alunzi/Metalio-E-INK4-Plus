@@ -810,12 +810,52 @@ uint64_t SdDataPruneBookPageCache(const char* book, uint64_t max_bytes) {
     return removed;
 }
 
+void SdDataPruneThumbCache(size_t max_bytes) {
+    struct Entry {
+        std::string path;
+        size_t bytes;
+        int64_t mtime;
+    };
+    std::vector<Entry> entries;
+    SdDataCounts counts;
+    SdDataWalk(
+        SD_PATH_THUMB_CACHE,
+        [&](const std::string& path) {
+            struct stat st{};
+            if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+                return;
+            }
+            entries.push_back({path, static_cast<size_t>(st.st_size), static_cast<int64_t>(st.st_mtime)});
+        },
+        counts, false);
+    size_t total = 0;
+    for (const auto& e : entries) {
+        total += e.bytes;
+    }
+    if (total <= max_bytes) {
+        return;
+    }
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        return a.mtime != b.mtime ? a.mtime < b.mtime : a.path < b.path;
+    });
+    for (const auto& e : entries) {
+        if (total <= max_bytes) {
+            break;
+        }
+        if (std::remove(e.path.c_str()) == 0) {
+            total -= std::min(total, e.bytes);
+        }
+    }
+}
+
 void SdDataPrepare() try {
     SdDataCounts counts;
     if (!SdEnsureAppLayout()) {
         ESP_LOGE(SdData_TAG, "storage layout unavailable");
         return;
     }
+    // 列表缩略图可重新生成，仅按上限保留最近使用的文件。
+    SdDataPruneThumbCache(32u * 1024 * 1024);
     // 旧解码器工作文件不再产生，挂载后仅清理其受限前缀。
     SdDataCleanWorkFiles(SD_PATH_WALLPAPER_TEMP, "pj-");
     // 活动下载和图片处理缓存由所属模块清理；这里只维护分页工作文件和原图备份。

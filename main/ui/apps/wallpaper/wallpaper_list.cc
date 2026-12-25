@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <string>
 #include <utility>
@@ -10,6 +11,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <lvgl.h>
+#include "sysmgmt/tasks/task_executor.h"
 #include "assets/lang_config.h"
 #include "assets/lang_reader.h"
 #include "assets/lang_reading.h"
@@ -45,6 +47,153 @@ static lv_timer_t* s_wallpaper_directory_timer = nullptr;
 static std::string s_requested_dir;
 static int s_requested_page = -1;
 static std::atomic<int> s_thumb_width{0}, s_thumb_height{0};
+
+// 非当前页快照：翻页时整页内容（目录条目 + 缩略图）从这里复用，不再清空重建后重新取图。
+static constexpr int kPageSnapshotLimit = 2;
+static constexpr uint32_t kInvalidRevision = UINT32_MAX;
+
+struct WallpaperPageSnapshot {
+    int page = -1;
+    uint64_t used = 0;
+    std::vector<FileEntry> files;
+    std::vector<std::unique_ptr<RasterImage>> thumbs;
+};
+
+static std::vector<WallpaperPageSnapshot> s_page_snapshots;
+static uint64_t s_snapshot_used = 0;
+static uint32_t s_snapshot_revision = kInvalidRevision;
+static uint32_t s_view_revision = kInvalidRevision;  // 当前视图对应的壁纸库版本
+static std::atomic<bool> s_warm_busy{false};
+
+// 壁纸库版本变化（保存/删除）后页快照与当前视图都作废，页码归属可能已经改变。
+static void CheckPageSnapshots() {
+    const uint32_t revision = WallpaperRevision();
+    if (s_snapshot_revision != revision) {
+        s_snapshot_revision = revision;
+        s_page_snapshots.clear();
+        s_snapshot_used = 0;
+    }
+    if (s_view_revision != revision) {
+        auto& list = Wallpaper_State().list;
+        list.files.clear();
+        list.thumbs.clear();
+        list.loaded_page = -1;
+        s_view_revision = revision;
+    }
+}
+
+static WallpaperPageSnapshot* FindPageSnapshot(int page) {
+    for (auto& snapshot : s_page_snapshots) {
+        if (snapshot.page == page) {
+            return &snapshot;
+        }
+    }
+    return nullptr;
+}
+
+static void TrimPageSnapshots(int protected_page) {
+    while (static_cast<int>(s_page_snapshots.size()) > kPageSnapshotLimit) {
+        auto oldest = s_page_snapshots.end();
+        for (auto it = s_page_snapshots.begin(); it != s_page_snapshots.end(); ++it) {
+            if (it->page == protected_page) {
+                continue;
+            }
+            if (oldest == s_page_snapshots.end() || it->used < oldest->used) {
+                oldest = it;
+            }
+        }
+        if (oldest == s_page_snapshots.end()) {
+            break;
+        }
+        s_page_snapshots.erase(oldest);
+    }
+}
+
+// 网格尺寸随主题或方向变化后，不贴合的旧缩略图丢弃，由后续补图重新生成。
+static void DropMisfitThumbs(std::vector<FileEntry>& files, std::vector<std::unique_ptr<RasterImage>>& thumbs) {
+    if (thumbs.size() != files.size()) {
+        thumbs.resize(files.size());
+    }
+    const auto& list = Wallpaper_State().list;
+    const int decode_w = FrameInner(list.grid_cell_w, kGridFrameBorder);
+    const int decode_h = FrameInner(list.grid_cover_h, kGridFrameBorder);
+    if (decode_w <= 0 || decode_h <= 0) {
+        return;
+    }
+    for (auto& thumb : thumbs) {
+        if (thumb && !thumb->empty() && !(thumb->width <= decode_w && thumb->height <= decode_h &&
+                                          (thumb->width == decode_w || thumb->height == decode_h))) {
+            thumb.reset();
+        }
+    }
+}
+
+// 当前视图存回所属页快照，供回翻页直接复用；protected_page 本轮即将切换到，不参与淘汰。
+static void StoreCurrentPageSnapshot(int protected_page = -1) {
+    auto& list = Wallpaper_State().list;
+    if (list.loaded_page < 0 || list.failed || list.files.empty()) {
+        return;
+    }
+    WallpaperPageSnapshot* snapshot = FindPageSnapshot(list.loaded_page);
+    if (snapshot == nullptr) {
+        s_page_snapshots.emplace_back();
+        snapshot = &s_page_snapshots.back();
+        snapshot->page = list.loaded_page;
+    }
+    snapshot->used = ++s_snapshot_used;
+    snapshot->files = std::move(list.files);
+    snapshot->thumbs = std::move(list.thumbs);
+    list.files.clear();
+    list.thumbs.clear();
+    list.loaded_page = -1;
+    TrimPageSnapshots(protected_page);
+}
+
+// 把快照内容移到当前页视图；调用前须确认该页快照存在。
+static bool AdoptPageSnapshot(int page) {
+    for (size_t i = 0; i < s_page_snapshots.size(); ++i) {
+        if (s_page_snapshots[i].page != page) {
+            continue;
+        }
+        auto& snapshot = s_page_snapshots[i];
+        auto& list = Wallpaper_State().list;
+        list.files = std::move(snapshot.files);
+        list.thumbs = std::move(snapshot.thumbs);
+        s_page_snapshots.erase(s_page_snapshots.begin() + static_cast<ptrdiff_t>(i));
+        DropMisfitThumbs(list.files, list.thumbs);
+        list.loaded_page = page;
+        list.failed = false;
+        list.error = {};
+        s_view_revision = s_snapshot_revision;
+        return true;
+    }
+    return false;
+}
+
+// 翻页命中目标页快照：先把旧页存回快照，再切到目标页。
+static bool TryAdoptPageSnapshot(int page) {
+    CheckPageSnapshots();
+    if (FindPageSnapshot(page) == nullptr) {
+        return false;
+    }
+    StoreCurrentPageSnapshot(page);
+    return AdoptPageSnapshot(page);
+}
+
+// 回到指定页：优先恢复快照；旧视图先入快照。无可用快照时清空视图等待目录结果。
+static void RestorePageSnapshotView(int page) {
+    CheckPageSnapshots();
+    const bool has_snapshot = FindPageSnapshot(page) != nullptr;
+    StoreCurrentPageSnapshot(has_snapshot ? page : -1);
+    if (has_snapshot && AdoptPageSnapshot(page)) {
+        return;
+    }
+    auto& list = Wallpaper_State().list;
+    list.files.clear();
+    list.thumbs.clear();
+    list.loaded_page = -1;
+    s_view_revision = s_snapshot_revision;
+}
 
 static bool RefreshWallpaperPageNumber() {
     const auto& state = Wallpaper_State();
@@ -101,6 +250,109 @@ static void WallpaperDirectoryMetadata(SdDirectoryPage::Entry& entry) {
     }
 }
 
+static bool SameDirectoryEntries(const std::vector<FileEntry>& a, const std::vector<FileEntry>& b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].size_bytes != b[i].size_bytes || a[i].mtime != b[i].mtime ||
+            std::strcmp(a[i].path, b[i].path) != 0 || std::strcmp(a[i].title, b[i].title) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 重建目录页时按文件版本复用旧缩略图，避免整页退回加载态；网格尺寸变化导致不贴合则丢弃重解。
+static void CarryThumbnails(const std::vector<FileEntry>& old_files,
+                            std::vector<std::unique_ptr<RasterImage>>& old_thumbs,
+                            const std::vector<FileEntry>& new_files,
+                            std::vector<std::unique_ptr<RasterImage>>& new_thumbs) {
+    const auto& list = Wallpaper_State().list;
+    const int decode_w = FrameInner(list.grid_cell_w, kGridFrameBorder);
+    const int decode_h = FrameInner(list.grid_cover_h, kGridFrameBorder);
+    new_thumbs.resize(new_files.size());
+    if (decode_w <= 0 || decode_h <= 0) {
+        return;
+    }
+    for (size_t i = 0; i < new_files.size(); ++i) {
+        const auto& file = new_files[i];
+        for (size_t j = 0; j < old_files.size() && j < old_thumbs.size(); ++j) {
+            if (!old_thumbs[j] || old_thumbs[j]->empty() || old_files[j].size_bytes != file.size_bytes ||
+                old_files[j].mtime != file.mtime || std::strcmp(old_files[j].path, file.path) != 0) {
+                continue;
+            }
+            const auto& img = *old_thumbs[j];
+            // 适配后至少一边贴到请求边界，说明旧图与当前网格尺寸一致。
+            if (img.width <= decode_w && img.height <= decode_h &&
+                (img.width == decode_w || img.height == decode_h)) {
+                new_thumbs[i] = std::move(old_thumbs[j]);
+            }
+            break;
+        }
+    }
+}
+
+// 新页缺失的缩略图再从其它页快照按文件版本匹配，跨页也能复用同一张图。
+static void CarryThumbnailsFromSnapshots(const std::vector<FileEntry>& files,
+                                         std::vector<std::unique_ptr<RasterImage>>& thumbs) {
+    if (thumbs.size() != files.size()) {
+        thumbs.resize(files.size());
+    }
+    const auto& list = Wallpaper_State().list;
+    const int decode_w = FrameInner(list.grid_cell_w, kGridFrameBorder);
+    const int decode_h = FrameInner(list.grid_cover_h, kGridFrameBorder);
+    if (decode_w <= 0 || decode_h <= 0) {
+        return;
+    }
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (thumbs[i] != nullptr) {
+            continue;
+        }
+        const auto& file = files[i];
+        for (auto& snapshot : s_page_snapshots) {
+            bool matched = false;
+            for (size_t j = 0; j < snapshot.files.size() && j < snapshot.thumbs.size(); ++j) {
+                const auto& old = snapshot.files[j];
+                if (!snapshot.thumbs[j] || snapshot.thumbs[j]->empty() || old.size_bytes != file.size_bytes ||
+                    old.mtime != file.mtime || std::strcmp(old.path, file.path) != 0) {
+                    continue;
+                }
+                matched = true;
+                const auto& img = *snapshot.thumbs[j];
+                if (img.width <= decode_w && img.height <= decode_h &&
+                    (img.width == decode_w || img.height == decode_h)) {
+                    thumbs[i] = std::move(snapshot.thumbs[j]);
+                }
+                break;
+            }
+            if (matched) {
+                break;
+            }
+        }
+    }
+}
+
+// 预取进内存 LRU 的缩略图同步复制进当前页，翻页首帧直接带图，不再先画占位再补图。
+static void FillThumbsFromMemory(const std::vector<FileEntry>& files,
+                                 std::vector<std::unique_ptr<RasterImage>>& thumbs) {
+    const auto& list = Wallpaper_State().list;
+    const int decode_w = FrameInner(list.grid_cell_w, kGridFrameBorder);
+    const int decode_h = FrameInner(list.grid_cover_h, kGridFrameBorder);
+    if (decode_w <= 0 || decode_h <= 0 || thumbs.size() != files.size()) {
+        return;
+    }
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (thumbs[i] != nullptr) {
+            continue;
+        }
+        RasterImage image;
+        if (PeekListThumbnail(files[i].path, decode_w, decode_h, files[i].size_bytes, files[i].mtime, image)) {
+            thumbs[i] = std::make_unique<RasterImage>(std::move(image));
+        }
+    }
+}
+
 static void WallpaperDirectoryTick(lv_timer_t*) {
     auto& st = Wallpaper_State();
     if (!st.screen_alive || SdAccessIsQuiescing()) {
@@ -116,12 +368,14 @@ static void WallpaperDirectoryTick(lv_timer_t*) {
     }
     if (received) {
         if (result.page != st.list.list_page) {
+            if (!st.list.loading && !st.list.refreshing && s_wallpaper_directory_timer) {
+                lv_timer_del(s_wallpaper_directory_timer);
+                s_wallpaper_directory_timer = nullptr;
+            }
             return;
         }
-        CancelThumbFill();
-        DetachRasterUsers();
-        st.list.files.clear();
-        st.list.thumbs.clear();
+        std::vector<FileEntry> new_files;
+        new_files.reserve(result.entries.size());
         for (const auto& item : result.entries) {
             if (item.path.size() >= sizeof(FileEntry::path)) {
                 continue;
@@ -139,13 +393,52 @@ static void WallpaperDirectoryTick(lv_timer_t*) {
             entry.title[length] = '\0';
             entry.size_bytes = item.bytes;
             entry.mtime = item.mtime;
-            st.list.files.push_back(entry);
+            new_files.push_back(entry);
         }
-        st.list.thumbs.resize(st.list.files.size());
+        CheckPageSnapshots();
+        const bool same_page = st.list.loaded_page == result.page && !st.list.files.empty();
+        if (result.ok && same_page && SameDirectoryEntries(st.list.files, new_files)) {
+            // 目录未变化：保留当前页面与缩略图，不再重建控件造成二次刷屏。
+            st.list.loading = false;
+            st.list.refreshing = false;
+            st.list.failed = false;
+            st.list.error = {};
+            if (st.mode == UiMode::kList && RefreshWallpaperPageNumber() && s_wallpaper_directory_timer) {
+                lv_timer_del(s_wallpaper_directory_timer);
+                s_wallpaper_directory_timer = nullptr;
+            }
+            return;
+        }
+        CancelThumbFill();
+        // 旧控件在 RebuildListPage 内按当前页内容替换或整页清理，不提前清空网格以便复用格子。
+        std::vector<FileEntry> old_files;
+        std::vector<std::unique_ptr<RasterImage>> old_thumbs;
+        if (same_page) {
+            // 同页刷新且目录变化：保留旧图按文件版本复用，其它页快照因页码归属可能已变而作废。
+            old_files = std::move(st.list.files);
+            old_thumbs = std::move(st.list.thumbs);
+            s_page_snapshots.clear();
+        } else if (st.list.loaded_page >= 0) {
+            // 翻页后结果到达：翻页前那页先存回快照，供回翻直接复用。
+            StoreCurrentPageSnapshot();
+        }
+        st.list.loaded_page = -1;
+        st.list.files.clear();
+        st.list.thumbs.clear();
         st.list.loading = false;
+        st.list.refreshing = false;
         st.list.failed = !result.ok;
         st.list.error = result.error;
-        st.list.loaded_page = result.page;
+        if (result.ok) {
+            st.list.files = std::move(new_files);
+            st.list.thumbs.resize(st.list.files.size());
+            CarryThumbnails(old_files, old_thumbs, st.list.files, st.list.thumbs);
+            CarryThumbnailsFromSnapshots(st.list.files, st.list.thumbs);
+            DropMisfitThumbs(st.list.files, st.list.thumbs);
+            FillThumbsFromMemory(st.list.files, st.list.thumbs);
+            st.list.loaded_page = result.page;
+        }
+        s_view_revision = s_snapshot_revision;
         RebuildListPage();
         if (!result.ok) {
             CancelWallpaperDirectory();
@@ -153,13 +446,14 @@ static void WallpaperDirectoryTick(lv_timer_t*) {
         }
     }
     // 停止轮询与页码显示采用同一次计数快照，避免计数刚好完成时仍显示省略号。
-    if (!st.list.loading && st.mode == UiMode::kList && RefreshWallpaperPageNumber()) {
+    if (!st.list.loading && !st.list.refreshing && st.mode == UiMode::kList && RefreshWallpaperPageNumber() &&
+        s_wallpaper_directory_timer) {
         lv_timer_del(s_wallpaper_directory_timer);
         s_wallpaper_directory_timer = nullptr;
     }
 }
 
-static void RequestWallpaperDirectory(bool refresh) {
+static void RequestWallpaperDirectory(bool refresh, bool keep_page = false) {
     auto& st = Wallpaper_State();
     s_requested_dir = SD_PATH_WALLPAPER;
     s_requested_page = st.list.list_page;
@@ -167,9 +461,11 @@ static void RequestWallpaperDirectory(bool refresh) {
     st.list.requested_us = esp_timer_get_time();
     s_thumb_width.store(FrameInner(st.list.grid_cell_w, kGridFrameBorder));
     s_thumb_height.store(FrameInner(st.list.grid_cover_h, kGridFrameBorder));
-    st.list.loading = true;
+    // 有可用的当前页缓存时保留画面，后台刷新目录；否则阻塞等待并显示加载中。
+    const bool keep_page_now = keep_page && !st.list.files.empty() && !st.list.failed;
+    st.list.loading = !keep_page_now;
+    st.list.refreshing = keep_page_now;
     st.list.failed = false;
-    st.list.loaded_page = -1;
     if (st.mode == UiMode::kList) {
         st.lifecycle.CancelDetails();
     }
@@ -181,6 +477,7 @@ static void RequestWallpaperDirectory(bool refresh) {
     }
     if (!s_wallpaper_directory_timer) {
         st.list.loading = false;
+        st.list.refreshing = false;
         st.list.failed = true;
         ESP_LOGE(TAG, "wallpaper directory timer creation failed");
     }
@@ -343,19 +640,25 @@ void OnActiveHydrated(void* /*user*/) {
 }
 
 void CollectWallpapers() {
-    ClearListThumbnailCache();
-    Wallpaper_State().list.list_page = 0;
-    RequestWallpaperDirectory(true);
+    auto& list = Wallpaper_State().list;
+    // 回到第一页且已有内容或快照时先按缓存渲染，再后台刷新目录，避免重新进入先闪加载态。
+    const bool keep_page = list.list_page == 0 && list.loaded_page == 0 && !list.files.empty() && !list.failed;
+    list.list_page = 0;
+    if (!keep_page) {
+        RestorePageSnapshotView(0);
+    }
+    const bool has_view = list.loaded_page == 0 && !list.files.empty() && !list.failed;
+    RequestWallpaperDirectory(true, has_view);
 }
 
 void CancelWallpaperDirectory() {
     s_wallpaper_directory.Cancel();
-    ClearListThumbnailCache();
     if (s_wallpaper_directory_timer) {
         lv_timer_del(s_wallpaper_directory_timer);
     }
     s_wallpaper_directory_timer = nullptr;
     s_requested_page = -1;
+    Wallpaper_State().list.refreshing = false;
 }
 
 int Wallpaper_ListPageCount() {
@@ -451,63 +754,162 @@ void PaintCellThumb(int index, bool details) {
     }
 }
 
+struct WallpaperWarmCancel {
+    uint32_t epoch = 0;
+};
+
+static bool WallpaperWarmCancelled(void* context) {
+    const auto* cancel = static_cast<const WallpaperWarmCancel*>(context);
+    const auto& state = Wallpaper_State();
+    return !state.screen_alive.load() || state.decode_paused.load() || cancel->epoch != state.epoch.load() ||
+           SdAccessIsQuiescing();
+}
+
+// 回翻页预取：取 SD 目录页缓存中的前一页条目，把尚未命中的缩略图解码进内存与磁盘缓存。
+static void WarmNeighborThumbsImpl(int page, uint32_t epoch, int width, int height) {
+    WallpaperWarmCancel cancel{epoch};
+    if (WallpaperWarmCancelled(&cancel)) {
+        return;
+    }
+    SdDirectoryPage::Result result;
+    if (!s_wallpaper_directory.RecallPage(page, result) || !result.ok) {
+        return;
+    }
+    for (const auto& entry : result.entries) {
+        if (WallpaperWarmCancelled(&cancel)) {
+            return;
+        }
+        RasterImage image;
+        if (GetListThumbnail(entry.path.c_str(), width, height, entry.bytes, entry.mtime, image)) {
+            continue;
+        }
+        FirmwarePrefetchScope prefetch(size_t(width) * size_t(height) * 2 + 256 * 1024);
+        if (!prefetch.Valid()) {
+            return;
+        }
+        if (DecodeImageFileToL8(entry.path.c_str(), width, height, image, WallpaperWarmCancelled, &cancel) &&
+            !WallpaperWarmCancelled(&cancel) && prefetch.Valid()) {
+            CacheListThumbnail(entry.path.c_str(), width, height, entry.bytes, entry.mtime, image);
+        }
+    }
+}
+
+void Wallpaper_ScheduleNeighborWarm() {
+    auto& state = Wallpaper_State();
+    const int page = state.list.list_page - 1;  // 前一页；后一页由目录预取覆盖
+    const int width = s_thumb_width.load(), height = s_thumb_height.load();
+    if (page < 0 || width <= 0 || height <= 0 || state.mode != UiMode::kList || !state.screen_alive.load() ||
+        state.decode_paused.load()) {
+        return;
+    }
+    if (s_warm_busy.exchange(true, std::memory_order_acq_rel)) {
+        return;
+    }
+    const uint32_t epoch = state.epoch.load();
+    if (!TaskExecutor::Schedule(
+            [page, epoch, width, height] {
+                try {
+                    WarmNeighborThumbsImpl(page, epoch, width, height);
+                } catch (const std::bad_alloc&) {
+                    ESP_LOGW(TAG, "neighbor thumb warm stopped: no memory");
+                }
+                s_warm_busy.store(false, std::memory_order_release);
+            },
+            TaskDomain::Image)) {
+        s_warm_busy.store(false, std::memory_order_release);
+    }
+}
+
 void RebuildListPage() {
     auto& state = Wallpaper_State();
-    if (state.sd_ready && (s_requested_dir != SD_PATH_WALLPAPER || s_requested_page != state.list.list_page)) {
-        RequestWallpaperDirectory(false);
-    }
-    if (!Wallpaper_State().screen_alive || Wallpaper_State().ui.list_host == nullptr) {
+    if (!state.screen_alive || state.ui.list_host == nullptr) {
         return;
+    }
+    CheckPageSnapshots();
+    if (state.sd_ready && (s_requested_dir != SD_PATH_WALLPAPER || s_requested_page != state.list.list_page)) {
+        const bool has_old_view = state.list.loaded_page >= 0 && state.list.loaded_page != state.list.list_page &&
+                                  !state.list.files.empty() && !state.list.failed;
+        if (has_old_view && TryAdoptPageSnapshot(state.list.list_page)) {
+            // 目标页快照命中：直接换内容，不再请求目录。
+            CancelThumbFill();
+            if (s_wallpaper_directory_timer) {
+                lv_timer_del(s_wallpaper_directory_timer);
+                s_wallpaper_directory_timer = nullptr;
+            }
+            s_requested_page = state.list.list_page;
+            state.list.loading = false;
+            state.list.refreshing = false;
+            state.list.failed = false;
+            state.list.error = {};
+        } else {
+            // 翻页未命中快照：旧页保持显示，目标页目录回来后再替换，避免先闪整屏加载态。
+            RequestWallpaperDirectory(false, true);
+        }
     }
     if (state.list.loading && !state.list.files.empty() && esp_timer_get_time() - state.list.requested_us < 180000) {
         return;
     }
-    lv_obj_clean(Wallpaper_State().ui.list_host);
-    Wallpaper_State().ui.list_empty = nullptr;
-    Wallpaper_DisableScroll(Wallpaper_State().ui.list_host);
-    RefreshWallpaperPageNumber();
-
-    if (!Wallpaper_State().sd_ready) {
-        Wallpaper_ShowMessage(Wallpaper_State().ui.list_host, StorageErrorText(Wallpaper_State().storage_error));
-        CancelThumbFill();
-        return;
-    }
-    if (Wallpaper_State().list.loading || Wallpaper_State().list.failed) {
-        Wallpaper_ShowMessage(Wallpaper_State().ui.list_host, Wallpaper_State().list.loading
-                                                                  ? LangString_BOOK_LOADING
-                                                                  : StorageErrorText(Wallpaper_State().list.error));
-        return;
-    }
-    if (Wallpaper_State().list.files.empty()) {
-        char tip[96];
-        std::snprintf(tip, sizeof(tip), LangString_WALLPAPER_EMPTY_FMT, SdUserPath(SD_PATH_WALLPAPER));
-        Wallpaper_ShowMessage(Wallpaper_State().ui.list_host, tip);
-        CancelThumbFill();
+    const bool has_message = !state.sd_ready || state.list.loading || state.list.failed || state.list.files.empty();
+    if (has_message) {
+        lv_obj_clean(state.ui.list_host);
+        state.ui.list_empty = nullptr;
+        Wallpaper_DisableScroll(state.ui.list_host);
+        RefreshWallpaperPageNumber();
+        if (!state.sd_ready) {
+            Wallpaper_ShowMessage(state.ui.list_host, StorageErrorText(state.storage_error));
+            CancelThumbFill();
+        } else if (state.list.loading || state.list.failed) {
+            Wallpaper_ShowMessage(state.ui.list_host,
+                                  state.list.loading ? LangString_BOOK_LOADING : StorageErrorText(state.list.error));
+        } else {
+            char tip[96];
+            std::snprintf(tip, sizeof(tip), LangString_WALLPAPER_EMPTY_FMT, SdUserPath(SD_PATH_WALLPAPER));
+            Wallpaper_ShowMessage(state.ui.list_host, tip);
+            CancelThumbFill();
+        }
         return;
     }
 
-    lv_obj_set_style_layout(Wallpaper_State().ui.list_host, LV_LAYOUT_FLEX, 0);
     Wallpaper_ClampListPage();
-
-    // 仅保留当前页及相邻页缩略图，缓存占用不随壁纸数量增长。
-    const lv_coord_t cell_w = Wallpaper_State().list.grid_cell_w;
-    const lv_coord_t cover_h = Wallpaper_State().list.grid_cover_h;
-    const int start = 0;
-    const int end =
-        std::min(start + Wallpaper_State().list.list_per_page, static_cast<int>(Wallpaper_State().list.files.size()));
-    const int cache_start = std::max(0, start - Wallpaper_State().list.list_per_page);
-    const int cache_end = end + Wallpaper_State().list.list_per_page;
-    for (size_t i = 0; i < Wallpaper_State().list.thumbs.size(); ++i) {
-        if (static_cast<int>(i) < cache_start || static_cast<int>(i) >= cache_end) {
-            Wallpaper_State().list.thumbs[i].reset();
+    const lv_coord_t cell_w = state.list.grid_cell_w;
+    const lv_coord_t cover_h = state.list.grid_cover_h;
+    const int end = std::min(state.list.list_per_page, static_cast<int>(state.list.files.size()));
+    DropMisfitThumbs(state.list.files, state.list.thumbs);
+    // 网格已是同数量九宫格时只换每格内容，不销毁整页控件，翻页命中一次刷新。
+    const bool reuse_cells = state.ui.list_empty == nullptr &&
+                             lv_obj_get_child_count(state.ui.list_host) == static_cast<uint32_t>(end) &&
+                             lv_obj_get_style_layout(state.ui.list_host, LV_PART_MAIN) == LV_LAYOUT_FLEX;
+    if (!reuse_cells) {
+        lv_obj_clean(state.ui.list_host);
+        state.ui.list_empty = nullptr;
+        Wallpaper_DisableScroll(state.ui.list_host);
+        lv_obj_set_style_layout(state.ui.list_host, LV_LAYOUT_FLEX, 0);
+    }
+    RefreshWallpaperPageNumber();
+    for (int i = 0; i < end; ++i) {
+        if (reuse_cells) {
+            PaintCellThumb(i);
+            if (auto* cell = FindCell(i)) {
+                UpdateWallpaperCell(cell, i, true);
+            }
+        } else {
+            CreateGridCell(state.ui.list_host, i, cell_w, cover_h);
         }
     }
-    for (int i = start; i < end; ++i) {
-        CreateGridCell(Wallpaper_State().ui.list_host, i, cell_w, cover_h);
+    bool missing = false;
+    for (int i = 0; i < end; ++i) {
+        if (static_cast<size_t>(i) >= state.list.thumbs.size() ||
+            state.list.thumbs[static_cast<size_t>(i)] == nullptr) {
+            missing = true;
+            break;
+        }
     }
-    if (state.mode == UiMode::kList && std::any_of(state.list.thumbs.begin(), state.list.thumbs.end(),
-                                                 [](const auto& thumb) { return !thumb; })) {
-        state.lifecycle.DeferDetails(ScheduleThumbFill);
+    if (state.mode == UiMode::kList) {
+        if (missing) {
+            state.lifecycle.DeferDetails(ScheduleThumbFill);
+        } else {
+            Wallpaper_ScheduleNeighborWarm();
+        }
     }
 }
 

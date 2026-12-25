@@ -67,6 +67,7 @@ struct ReadingHomeBook {
 struct ReadingHomeLoad {
     std::atomic<bool> cancel{false};
     std::atomic<bool> done{false};
+    std::atomic<int> ready{0}; // 已填好的书籍数量（按 books 顺序），供界面先展示当前书
     std::array<std::unique_ptr<ReadingHomeBook>, 1 + kShelfSlots> books;
     StorageError error;
 };
@@ -79,6 +80,7 @@ struct ReadingHomeView {
     uint32_t revision = 0;
     StorageErrorCode storage = StorageErrorCode::None;
     bool refresh = true;
+    bool current_shown = false; // 本次加载的当前书已展示
     bool probing = false;
     bool saving = false;
     bool has_recent = false;
@@ -456,6 +458,7 @@ static void LoadRecent(ReadingHomeLoad& load, int shelf_h) try {
             info.title = TitleFromPath(path.c_str());
         }
         load.books[count++] = std::move(book);
+        load.ready.store(static_cast<int>(count), std::memory_order_release);
     }
 } catch (const std::bad_alloc&) {
     ESP_LOGE(TAG, "operation=load_recent result=no_memory");
@@ -485,6 +488,7 @@ static void ProbeLibrary() {
 static void RequestBooks(const StorageError& storage, uint32_t revision) try {
     CancelLoad();
     s_home.refresh = false;
+    s_home.current_shown = false;
     s_home.storage = storage.code;
     s_home.revision = revision;
     if (storage) {
@@ -515,17 +519,29 @@ static void RequestBooks(const StorageError& storage, uint32_t revision) try {
 }
 
 static void PollBooks() {
-    if (s_home.load && s_home.load->done.load(std::memory_order_acquire)) {
-        auto load = std::move(s_home.load);
-        if (load->books[0]) {
-            ShowCurrent(std::move(load->books[0]));
-        } else if (load->error) {
-            ShowHint(StorageErrorText(load->error));
-        } else {
-            ProbeLibrary();
+    if (s_home.load) {
+        auto& pending = *s_home.load;
+        // 当前书先到位就先展示，剩余封面在后台继续加载，不阻塞首屏。
+        if (!s_home.current_shown && pending.ready.load(std::memory_order_acquire) >= 1 && pending.books[0]) {
+            s_home.current_shown = true;
+            ShowCurrent(std::move(pending.books[0]));
+            UiPageLifecycle::MarkDetails(s_home.card);
         }
-        ShowRecent(load.get());
-        UiPageLifecycle::MarkDetails(s_home.card);
+        if (pending.done.load(std::memory_order_acquire)) {
+            auto load = std::move(s_home.load);
+            if (!s_home.current_shown) {
+                s_home.current_shown = true;
+                if (load->books[0]) {
+                    ShowCurrent(std::move(load->books[0]));
+                } else if (load->error) {
+                    ShowHint(StorageErrorText(load->error));
+                } else {
+                    ProbeLibrary();
+                }
+            }
+            ShowRecent(load.get());
+            UiPageLifecycle::MarkDetails(s_home.card);
+        }
     }
     if (!s_home.probing) {
         return;
@@ -556,7 +572,10 @@ static void PollHome() {
                          (s_home.saving && !saving);
     const time_t now = std::time(nullptr);
     const bool completed = s_home.load && s_home.load->done.load(std::memory_order_acquire);
-    if (!changed && !completed && !s_home.probing && now / 60 == s_home.minute) {
+    // 加载期间仅在当前书就绪时唤醒，先展示当前书，剩余封面继续后台加载。
+    const bool current_ready =
+        s_home.load && !s_home.current_shown && s_home.load->ready.load(std::memory_order_acquire) >= 1;
+    if (!changed && !completed && !current_ready && !s_home.probing && now / 60 == s_home.minute) {
         return;
     }
     if (!EpdTryBeginUiRender()) {

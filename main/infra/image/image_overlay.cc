@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -152,15 +153,57 @@ bool DecodeImageFileOverlay(const char* path, int max_w, int max_h, RasterImage&
             return false;
         }
         const int row_bytes = i1 ? (width + 7) / 8 : width;
-        std::unique_ptr<uint8_t, decltype(&heap_caps_free)> row_storage(
-            static_cast<uint8_t*>(heap_caps_malloc(row_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), heap_caps_free);
-        if (!row_storage) {
-            if (error) {
-                *error = ImageDecodeError::kNoMemory;
+        // 源行按 stride 排列；小体量原生图一次顺序读入，避免逐输出行寻道读取源图。
+        const size_t source_bytes = size_t(stride) * size_t(height);
+        constexpr size_t kBodyReadLimit = 1024 * 1024;
+        std::unique_ptr<uint8_t, decltype(&heap_caps_free)> body(nullptr, heap_caps_free);
+        if (source_bytes <= kBodyReadLimit && FirmwarePsramCanAllocate(source_bytes)) {
+            auto* storage = static_cast<uint8_t*>(heap_caps_malloc(source_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (storage != nullptr) {
+                body.reset(storage);
+                if (std::fseek(file.get(), offset, SEEK_SET) != 0) {
+                    CaptureStorageError(storage_error, StorageStage::Seek, errno);
+                    if (error) {
+                        *error = ImageDecodeError::kFileIo;
+                    }
+                    return false;
+                }
+                size_t read = 0;
+                while (read < source_bytes) {
+                    if (cancelled && cancelled(context)) {
+                        if (error) {
+                            *error = ImageDecodeError::kCancelled;
+                        }
+                        return false;
+                    }
+                    const size_t chunk = std::min<size_t>(32 * 1024, source_bytes - read);
+                    const size_t got = std::fread(storage + read, 1, chunk, file.get());
+                    read += got;
+                    if (got != chunk) {
+                        if (std::ferror(file.get())) {
+                            CaptureStorageError(storage_error, StorageStage::Read, errno);
+                            if (error) {
+                                *error = ImageDecodeError::kFileIo;
+                            }
+                        } else if (error) {
+                            *error = ImageDecodeError::kInvalidData;
+                        }
+                        return false;
+                    }
+                }
             }
-            return false;
         }
-        uint8_t* row = row_storage.get();
+        std::unique_ptr<uint8_t, decltype(&heap_caps_free)> row_storage(nullptr, heap_caps_free);
+        if (!body) {
+            row_storage.reset(
+                static_cast<uint8_t*>(heap_caps_malloc(row_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+            if (!row_storage) {
+                if (error) {
+                    *error = ImageDecodeError::kNoMemory;
+                }
+                return false;
+            }
+        }
         for (int y = 0; y < out.height; ++y) {
             if (cancelled && cancelled(context)) {
                 if (error) {
@@ -169,21 +212,27 @@ bool DecodeImageFileOverlay(const char* path, int max_w, int max_h, RasterImage&
                 return false;
             }
             const int sy = int64_t(y) * height / out.height;
-            if (std::fseek(file.get(), offset + long(sy) * stride, SEEK_SET) != 0) {
-                CaptureStorageError(storage_error, StorageStage::Seek, errno);
-                if (error) {
-                    *error = ImageDecodeError::kFileIo;
-                }
-                return false;
-            }
-            if (std::fread(row, 1, row_bytes, file.get()) != size_t(row_bytes)) {
-                if (std::ferror(file.get())) {
-                    CaptureStorageError(storage_error, StorageStage::Read, errno);
+            const uint8_t* row = nullptr;
+            if (body) {
+                row = body.get() + static_cast<size_t>(sy) * static_cast<size_t>(stride);
+            } else {
+                if (std::fseek(file.get(), offset + long(sy) * stride, SEEK_SET) != 0) {
+                    CaptureStorageError(storage_error, StorageStage::Seek, errno);
                     if (error) {
                         *error = ImageDecodeError::kFileIo;
                     }
+                    return false;
                 }
-                return false;
+                if (std::fread(row_storage.get(), 1, row_bytes, file.get()) != size_t(row_bytes)) {
+                    if (std::ferror(file.get())) {
+                        CaptureStorageError(storage_error, StorageStage::Read, errno);
+                        if (error) {
+                            *error = ImageDecodeError::kFileIo;
+                        }
+                    }
+                    return false;
+                }
+                row = row_storage.get();
             }
             for (int x = 0; x < out.width; ++x) {
                 const size_t index = size_t(y) * out.width + x;
@@ -199,7 +248,7 @@ bool DecodeImageFileOverlay(const char* path, int max_w, int max_h, RasterImage&
                     alpha[index] = palette[0];
                 }
             }
-            if ((y & 31) == 31) {
+            if (!body && (y & 31) == 31) {
                 vTaskDelay(1);
             }
         }

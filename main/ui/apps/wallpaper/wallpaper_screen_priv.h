@@ -126,6 +126,7 @@ struct WallpaperUiState {
         bool loading_shown = false;  // 同一次等待只刷新一次提示
         int64_t requested_us = 0;    // 短缓存交接期间保留原页面
         bool loading = false;        // 当前目录页加载中
+        bool refreshing = false;     // 已有缓存页时后台刷新目录，界面保持可显示
         bool failed = false;         // 当前目录页加载失败
         StorageError error;           // 当前目录页失败原因
         int list_page = 0;

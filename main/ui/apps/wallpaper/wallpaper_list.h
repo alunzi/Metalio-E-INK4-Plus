@@ -46,3 +46,6 @@ void CancelThumbFill();
 
 /** @brief 后台逐张解码当前页缺的缩略图。 */
 void ScheduleThumbFill();
+
+/** @brief 当前页缩略图齐全后，后台预取前一页缩略图到内存与磁盘缓存。 */
+void Wallpaper_ScheduleNeighborWarm();

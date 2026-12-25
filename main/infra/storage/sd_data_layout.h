@@ -42,6 +42,9 @@ std::string SdDataBookChapterPageCachePath(const char* book, uint32_t chapter, u
 /** @brief 按最旧文件裁剪单书持久化分页缓存，避免长期占用 SD 空间。 */
 uint64_t SdDataPruneBookPageCache(const char* book, uint64_t max_bytes);
 
+/** @brief 按最旧文件裁剪列表缩略图缓存，限制 SD 占用。 */
+void SdDataPruneThumbCache(size_t max_bytes);
+
 /** @brief 挂载后补齐目录、清理分页工作文件并恢复壁纸保存备份，不扫描书库。 */
 void SdDataPrepare();
 

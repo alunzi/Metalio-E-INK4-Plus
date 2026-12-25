@@ -263,7 +263,10 @@ lv_obj_t* WallpaperScreen::Create() {
     ClearPreviewImage();
     Wallpaper_State().ui = {};
     Wallpaper_State().mode = UiMode::kList;
+    // 回到第一页时从页快照或旧视图复用首帧内容；CollectWallpapers 负责把旧视图存回快照并恢复第一页。
     Wallpaper_State().list.list_page = 0;
+    Wallpaper_State().list.loading = false;
+    Wallpaper_State().list.refreshing = false;
     Wallpaper_State().preview.idx = -1;
     Wallpaper_State().list.multi = false;
     Wallpaper_State().preview.adjust_open = false;
@@ -283,8 +286,6 @@ lv_obj_t* WallpaperScreen::Create() {
     }
     // 禁止在 LVGL 任务读 NVS：只用内存缓存 / SD 回退；NVS 由后台 hydrate。
     RefreshActiveName();
-    Wallpaper_State().list.files.clear();
-    Wallpaper_State().list.thumbs.clear();
 
     ScreenSetIsHome(false);
 

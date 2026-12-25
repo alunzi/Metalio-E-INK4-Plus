@@ -136,6 +136,7 @@ static inline size_t SdUtf8PrefixLength(const char* text, size_t max_bytes) {
 #define SD_PATH_CHAT_LOG SD_PATH_BWCHAT_TEMP "/messages"           // 百问会话 JSON
 #define SD_PATH_WALLPAPER SD_APP_ROOT "/wallpaper"                 // 壁纸库
 #define SD_PATH_TEMP SD_APP_ROOT "/temp"                           // 临时工作文件根目录
+#define SD_PATH_THUMB_CACHE SD_PATH_TEMP "/thumbs"                 // 列表缩略图缓存（可重建，开机按容量裁剪）
 #define SD_PATH_APPS SD_APP_ROOT "/apps"                           // 商店安装的应用
 #define SD_PATH_APP_STATE SD_PATH_SETTINGS "/apps"                 // 应用私有持久数据
 #define SD_PATH_APP_STORE_TEMP SD_PATH_TEMP "/app_store"           // 商店下载与安装工作文件

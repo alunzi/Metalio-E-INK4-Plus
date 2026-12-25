@@ -10,6 +10,10 @@ enum class ThumbnailFit : uint8_t {
 bool GetListThumbnail(const char* path, int width, int height, size_t bytes, int64_t mtime, RasterImage& out,
                       ThumbnailFit fit = ThumbnailFit::Contain);
 
+/** @brief 仅复制内存 LRU 中已有的缩略图；未命中不读盘也不触发解码 */
+bool PeekListThumbnail(const char* path, int width, int height, size_t bytes, int64_t mtime, RasterImage& out,
+                       ThumbnailFit fit = ThumbnailFit::Contain);
+
 /** @brief 查询该文件版本是否已确认没有封面，不将临时读取失败视为无封面 */
 bool ListThumbnailUnavailable(const char* path, size_t bytes, int64_t mtime);
 

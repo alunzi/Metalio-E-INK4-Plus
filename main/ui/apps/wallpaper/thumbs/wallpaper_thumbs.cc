@@ -37,6 +37,22 @@ struct WallpaperThumbsThumbFillWork : ScreenUiCompletion {
 static std::atomic<uint32_t> s_thumb_seq{0};
 static std::atomic<WallpaperThumbsThumbFillWork*> s_thumb_posted{nullptr};
 
+struct WallpaperThumbsThumbReadyItem {
+    int index = -1;                                    // 文件列表索引
+    char path[SD_FILE_PATH_CAPACITY] = {};             // 图片文件路径
+    std::unique_ptr<RasterImage> img;                  // 缓存命中的缩略图
+    StorageError storage_error;                        // 文件访问错误
+    ImageDecodeError error = ImageDecodeError::kNone;  // 解码错误
+};
+
+// 缓存命中的结果一次投递，所有命中格子在同一次界面回调里刷新。
+struct WallpaperThumbsThumbReadyMsg : ScreenUiCompletion {
+    uint32_t seq = 0;
+    uint32_t epoch = 0;
+    uint32_t generation = 0;  // 页面生命周期代数
+    std::vector<WallpaperThumbsThumbReadyItem> items;
+};
+
 struct WallpaperThumbsThumbOneMsg : ScreenUiCompletion {
     uint32_t seq = 0;
     uint32_t epoch = 0;
@@ -47,6 +63,46 @@ struct WallpaperThumbsThumbOneMsg : ScreenUiCompletion {
     StorageError storage_error; // 文件访问错误
     ImageDecodeError error = ImageDecodeError::kNone;  // 本次缩略图解码错误
 };
+
+static void MaybeWarmNeighbor() {
+    const auto& list = Wallpaper_State().list;
+    if (list.files.empty() || list.files.size() != list.thumbs.size()) {
+        return;
+    }
+    const int end = std::min(list.list_per_page, static_cast<int>(list.files.size()));
+    for (int i = 0; i < end; ++i) {
+        if (list.thumbs[static_cast<size_t>(i)] == nullptr) {
+            return;
+        }
+    }
+    Wallpaper_ScheduleNeighborWarm();
+}
+
+static void ApplyThumbReady(ScreenUiCompletion* completion) {
+    std::unique_ptr<WallpaperThumbsThumbReadyMsg> msg(static_cast<WallpaperThumbsThumbReadyMsg*>(completion));
+    auto& state = Wallpaper_State();
+    if (!state.screen_alive || state.decode_paused.load() || msg->epoch != state.epoch.load() ||
+        msg->generation != state.decode_generation.load() || msg->seq != s_thumb_seq.load()) {
+        return;
+    }
+    const int per_page = state.list.list_per_page;
+    const int start = 0;
+    for (auto& item : msg->items) {
+        if (!item.img || item.index < 0 || item.index < start - per_page || item.index >= start + 2 * per_page ||
+            item.index >= static_cast<int>(state.list.thumbs.size()) ||
+            item.index >= static_cast<int>(state.list.files.size()) ||
+            std::strcmp(state.list.files[static_cast<size_t>(item.index)].path, item.path) != 0) {
+            continue;
+        }
+        state.list.thumbs[static_cast<size_t>(item.index)] = std::move(item.img);
+        state.list.files[static_cast<size_t>(item.index)].thumb_error = item.error;
+        state.list.files[static_cast<size_t>(item.index)].thumb_storage_error = item.storage_error;
+        if (state.mode == UiMode::kList) {
+            PaintCellThumb(item.index, true);
+        }
+    }
+    MaybeWarmNeighbor();
+}
 
 static void ApplyThumbOne(ScreenUiCompletion* completion) {
     std::unique_ptr<WallpaperThumbsThumbOneMsg> msg(static_cast<WallpaperThumbsThumbOneMsg*>(completion));
@@ -70,6 +126,7 @@ static void ApplyThumbOne(ScreenUiCompletion* completion) {
     if (Wallpaper_State().mode == UiMode::kList) {
         PaintCellThumb(msg->index, true);
     }
+    MaybeWarmNeighbor();
 }
 
 static void ApplyThumbBatch(ScreenUiCompletion* completion) {
@@ -129,19 +186,38 @@ static void RunThumbWork(WallpaperThumbsThumbFillWork* work) {
         auto* ctx = static_cast<CancelContext*>(p);
         return s_thumb_seq.load() != ctx->work->seq || Wallpaper_DecodeCancelled(&ctx->token);
     };
+    std::unique_ptr<WallpaperThumbsThumbReadyMsg> ready(new (std::nothrow) WallpaperThumbsThumbReadyMsg{});
+    if (ready) {
+        ready->apply = ApplyThumbReady;
+        ready->seq = work->seq;
+        ready->epoch = work->epoch;
+        ready->generation = work->generation;
+    }
     for (auto& item : work->items) {
         if (cancelled(&cancel)) {
             return;
         }
-        auto image = std::make_unique<RasterImage>();
-        if (GetListThumbnail(item.path, work->decode_w, work->decode_h, item.bytes, item.mtime, *image) &&
-            !image->empty()) {
-            if (!PostThumbResult(*work, item, std::move(image))) {
-                return;
+        RasterImage image;
+        if (GetListThumbnail(item.path, work->decode_w, work->decode_h, item.bytes, item.mtime, image) &&
+            !image.empty()) {
+            if (!ready) {
+                if (!PostThumbResult(*work, item, std::make_unique<RasterImage>(std::move(image)))) {
+                    return;
+                }
+                continue;
             }
+            WallpaperThumbsThumbReadyItem hit;
+            hit.index = item.index;
+            std::snprintf(hit.path, sizeof(hit.path), "%s", item.path);
+            hit.img = std::make_unique<RasterImage>(std::move(image));
+            ready->items.push_back(std::move(hit));
         } else {
             item.cost = Wallpaper_EstimateThumbCost(item.path, item.bytes, cancelled, &cancel);
         }
+    }
+    // 命中的缩略图合并成一次界面回调，避免多格串行局部刷新。
+    if (ready && !ready->items.empty()) {
+        ScreenCompleteWork(ready.release());
     }
     std::sort(work->items.begin(), work->items.end(),
               [](const WallpaperThumbsThumbWorkItem& a, const WallpaperThumbsThumbWorkItem& b) {

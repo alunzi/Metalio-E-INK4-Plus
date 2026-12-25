@@ -46,8 +46,9 @@ HomeStats CollectHomeStats(const std::vector<BookInfo>& books) {
     }
 
     int recent_n = 0;
+    constexpr int kRecentMax = static_cast<int>(kBookHomeSnapshotRecentDisplayMax);
     auto push_recent = [&](int idx) {
-        if (idx < 0 || recent_n >= 2) {
+        if (idx < 0 || recent_n >= kRecentMax) {
             return;
         }
         for (int k = 0; k < recent_n; ++k) {
@@ -70,7 +71,7 @@ HomeStats CollectHomeStats(const std::vector<BookInfo>& books) {
             continue;
         }
         push_recent(found);
-        if (recent_n >= 2) {
+        if (recent_n >= kRecentMax) {
             break;
         }
     }

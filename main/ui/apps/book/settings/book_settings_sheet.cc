@@ -75,6 +75,28 @@ static constexpr int kNavTabCount = 5;
 static constexpr int kReadingCardSideInset = 4;    // 主卡片左右内收的物理像素
 static constexpr int kReadingCardBorderWidth = 2;  // 顶部及导航横向分隔线宽度
 
+// 字体页（留白·静读 v11）几何：680×1212 内容区像素；sheet 局部坐标 = 全局 -(4,360)
+static constexpr int kFontSheetTop = 360;     // 浮层固定顶边（上方露出正文预览）
+static constexpr int kFontHeaderH = 88;       // 标题行高（360..448）
+static constexpr int kFontContentX = 28;      // 内容列左缘（全局 32）
+static constexpr int kFontContentW = 616;     // 内容列宽（全局 32..648）
+static constexpr int kFontRowH = 54;          // 字体行高
+static constexpr int kFontRowPitch = 64;      // 行步进（8 行/页，y0 全局 450）
+static constexpr int kFontListY = 2;          // 列表在 body 内 y（全局 450=360+88+2）
+static constexpr int kFontListW = 632;        // 列表视口宽（含右侧 16px 页边给页码竖条）
+static constexpr int kFontListH = 502;        // 7*64+54
+static constexpr int kFontReadoutY = 516;     // 字号读数行在 body 内 y（全局 964）
+static constexpr int kFontSliderY = 568;      // 滑杆行在 body 内 y（全局 1016，中心 1046）
+static constexpr int kFontSliderX = 112;      // 轨道在 body 内 x（全局 116）
+static constexpr int kFontSliderW = 448;      // 轨道宽（全局 116..564）
+static constexpr int kFontStepW = 60;         // A− / A+ 热区宽高
+static constexpr int kFontStepX = 28;         // A− 热区（全局 32..92）
+static constexpr int kFontStepRX = 584;       // A+ 热区（全局 588..648）
+static constexpr int kFontSizeMin = 20;
+static constexpr int kFontSizeMax = 80;
+// 字号草稿只即时刷读数与滑块；预览重排允许慢一拍（松手停顿后再应用）
+static constexpr int kFontPreviewDebounceMs = 650;
+
 struct BookSettingsSheetSheetBinding {
     lv_obj_t* button;
     lv_event_cb_t event;
@@ -128,6 +150,9 @@ static int ReadingSheetTabHeaderHeight() {
     const int tab = Book_State().settings.reader_tab;
     if (tab == kDurationTab) {
         return 0;
+    }
+    if (tab == 1) {
+        return kFontHeaderH;
     }
     if (tab == kTabBookmark && LV_HOR_RES > LV_VER_RES) {
         return std::min<int>(UiSy(56), UiFont(UiFontRole::TitleEmphasis)->line_height + 12);
@@ -1523,13 +1548,39 @@ static void SheetListGesture(lv_event_t* event) {
 
 static void DrawSheetPageIndicator(lv_event_t* event) {
     const auto* pages = static_cast<const BookSettingsSheetSheetPageGesture*>(lv_event_get_user_data(event));
-    if (!pages) {
+    if (!pages || !pages->list || !lv_obj_is_valid(pages->list)) {
         return;
     }
-    const int count = std::max(1, pages == &s_font_pages ? FontListPageCount() : pages->pages);
-    const int page = pages == &s_font_pages
-                         ? Book_State().settings.font_list_page
-                         : std::clamp<int>(lv_obj_get_scroll_y(pages->list) / pages->stride, 0, count - 1);
+    if (pages == &s_font_pages) {
+        // 字体页右侧页边竖条（v11：4px 常显，不随 3s 滚动条隐藏）：对应列表右缘内缩 1px
+        const int count = std::max(1, FontListPageCount());
+        if (count <= 1) {
+            return;
+        }
+        lv_area_t area;
+        lv_obj_get_coords(pages->list, &area);
+        const int inset = UiSy(4);
+        const int track = lv_area_get_height(&area) - 2 * inset;
+        if (track <= 0) {
+            return;
+        }
+        const int length = std::min(track, std::max<int>(UiSy(12), track / count));
+        const int page = std::clamp(Book_State().settings.font_list_page, 0, count - 1);
+        lv_area_t bar;
+        bar.y1 = area.y1 + inset + (track - length) * page / (count - 1);
+        bar.y2 = bar.y1 + length - 1;
+        bar.x2 = area.x2 - 1;
+        bar.x1 = bar.x2 - 4 + 1;
+        lv_draw_rect_dsc_t draw;
+        lv_draw_rect_dsc_init(&draw);
+        draw.bg_color = UiColorForeground();
+        draw.bg_opa = LV_OPA_COVER;
+        draw.radius = LV_RADIUS_CIRCLE;
+        lv_draw_rect(lv_event_get_layer(event), &draw, &bar);
+        return;
+    }
+    const int count = std::max(1, pages->pages);
+    const int page = std::clamp<int>(lv_obj_get_scroll_y(pages->list) / pages->stride, 0, count - 1);
     ScreenScrollbarDrawRange(event, page, count - 1, 1, {UiSx(5), 1, UiSy(12)});
 }
 
@@ -1591,79 +1642,349 @@ static int FontGridBodyHeight() {
     return frame + adjust + UiSy(10) + 4 + 2 * ReadingSheetBodyPadding();
 }
 
+struct BookSettingsSheetFontSize {
+    lv_obj_t* slider = nullptr;
+    lv_obj_t* value_box = nullptr;
+    lv_obj_t* label = nullptr;
+    lv_obj_t* unit = nullptr;
+    lv_obj_t* dec = nullptr;
+    lv_obj_t* inc = nullptr;
+    int value = 40;
+    int original = 40;
+    bool adjustable = true;
+    bool active = false;
+};
+static BookSettingsSheetFontSize s_font_size;
+static bool s_font_list_multi = false;
+static lv_obj_t* s_font_header_title = nullptr;
+
+static void LayoutFontSizeValue() {
+    if (!s_font_size.value_box || !lv_obj_is_valid(s_font_size.value_box) || !s_font_size.label ||
+        !lv_obj_is_valid(s_font_size.label) || !s_font_size.unit || !lv_obj_is_valid(s_font_size.unit)) {
+        return;
+    }
+    const auto* number_font = UiFont(UiFontRole::Emphasis);
+    const auto* unit_font = UiFont(UiFontRole::Caption);
+    lv_obj_set_style_text_font(s_font_size.label, number_font, 0);
+    lv_obj_set_style_text_font(s_font_size.unit, unit_font, 0);
+    lv_obj_set_size(s_font_size.label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_size(s_font_size.unit, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_update_layout(s_font_size.value_box);
+    const int box_w = lv_obj_get_content_width(s_font_size.value_box);
+    const int label_w = lv_obj_get_width(s_font_size.label);
+    const int unit_w = lv_obj_get_width(s_font_size.unit);
+    const int gap = 6;
+    const int left = (box_w - label_w - unit_w - gap) / 2;
+    lv_obj_align(s_font_size.label, LV_ALIGN_LEFT_MID, left, 0);
+    const int baseline =
+        (number_font->line_height - unit_font->line_height) / 2 - number_font->base_line + unit_font->base_line;
+    lv_obj_align(s_font_size.unit, LV_ALIGN_LEFT_MID, left + label_w + gap, baseline);
+}
+
+static int FontSliderKnobX(int value, int width) {
+    if (width <= 1) {
+        return 0;
+    }
+    const int clamped = std::clamp(value, kFontSizeMin, kFontSizeMax);
+    return (clamped - kFontSizeMin) * (width - 1) / (kFontSizeMax - kFontSizeMin);
+}
+
+static void ApplyFontSizeDraft(int value) {
+    const int next = std::clamp(value, kFontSizeMin, kFontSizeMax);
+    if (next == s_font_size.value) {
+        return;
+    }
+    s_font_size.value = next;
+    if (s_font_size.label && lv_obj_is_valid(s_font_size.label)) {
+        char text[16];
+        std::snprintf(text, sizeof(text), "%d", next);
+        lv_label_set_text(s_font_size.label, text);
+        LayoutFontSizeValue();
+    }
+    if (s_font_size.slider && lv_obj_is_valid(s_font_size.slider)) {
+        lv_obj_invalidate(s_font_size.slider);
+    }
+    // 按住/拖动中的读数与滑块位置立即入队反馈，不等抬手兜底窗
+    RequestSettingsSheetPaintImmediate();
+}
+
+static void CommitFontSize() {
+    if (!s_font_size.adjustable || s_font_size.value == s_font_size.original) {
+        return;
+    }
+    if (BookReaderPrefsFontSize() > 0 && PrepareBookFont(BookReaderPrefsFontFile(), s_font_size.value)) {
+        // 预览重排慢一拍：松手停顿后再重载字体/重排，避免抢走调整时的局刷通道
+        ScheduleLayoutApply(true, kFontPreviewDebounceMs);
+    }
+}
+
+static void SyncFontSizeWidgets(int value, bool adjustable) {
+    s_font_size.adjustable = adjustable;
+    s_font_size.value = std::clamp(value, kFontSizeMin, kFontSizeMax);
+    if (s_font_size.label && lv_obj_is_valid(s_font_size.label)) {
+        char text[16];
+        std::snprintf(text, sizeof(text), "%d", s_font_size.value);
+        lv_label_set_text(s_font_size.label, text);
+        LayoutFontSizeValue();
+    }
+    if (s_font_size.slider && lv_obj_is_valid(s_font_size.slider)) {
+        if (adjustable) {
+            lv_obj_add_flag(s_font_size.slider, LV_OBJ_FLAG_CLICKABLE);
+        } else {
+            lv_obj_clear_flag(s_font_size.slider, LV_OBJ_FLAG_CLICKABLE);
+        }
+        lv_obj_invalidate(s_font_size.slider);
+    }
+    for (auto* button : {s_font_size.dec, s_font_size.inc}) {
+        if (button && lv_obj_is_valid(button)) {
+            SetSheetBtnEnabled(button, adjustable);
+        }
+    }
+}
+
+static void DrawFontSizeSlider(lv_event_t* event) {
+    auto* slider = static_cast<lv_obj_t*>(lv_event_get_target(event));
+    if (!slider) {
+        return;
+    }
+    auto* layer = lv_event_get_layer(event);
+    lv_area_t area;
+    lv_obj_get_coords(slider, &area);
+    const int width = lv_area_get_width(&area);
+    if (width <= 1) {
+        return;
+    }
+    const int cy = area.y1 + lv_area_get_height(&area) / 2;
+    const int tx = area.x1 + FontSliderKnobX(s_font_size.value, width);
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.color = UiColorForeground();
+    line.round_start = 1;
+    line.round_end = 1;
+    if (s_font_size.adjustable) {
+        line.width = 2;
+        line.p1.x = area.x1;
+        line.p1.y = cy;
+        line.p2.x = area.x2;
+        line.p2.y = cy;
+        lv_draw_line(layer, &line);
+        line.width = 3;
+        line.p2.x = tx;
+        lv_draw_line(layer, &line);
+    } else {
+        line.width = 2;
+        line.dash_width = 4;
+        line.dash_gap = 6;
+        line.p1.x = area.x1;
+        line.p1.y = cy;
+        line.p2.x = area.x2;
+        line.p2.y = cy;
+        lv_draw_line(layer, &line);
+    }
+    lv_draw_rect_dsc_t knob;
+    lv_draw_rect_dsc_init(&knob);
+    knob.bg_color = UiColorBackground();
+    knob.bg_opa = LV_OPA_COVER;
+    knob.border_color = UiColorForeground();
+    knob.border_width = s_font_size.adjustable ? 2 : 1;
+    knob.radius = 4;
+    lv_area_t knob_area = {tx - 4, cy - 13, tx + 3, cy + 12};
+    lv_draw_rect(layer, &knob, &knob_area);
+}
+
+static void FontStepEvent(lv_event_t* event) {
+    const auto code = lv_event_get_code(event);
+    if (!s_font_size.adjustable) {
+        return;
+    }
+    const int delta = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+    if (code == LV_EVENT_PRESSED) {
+        lv_event_stop_bubbling(event);
+        s_font_size.original = s_font_size.value;
+        s_font_size.active = true;
+        ApplyFontSizeDraft(s_font_size.value + delta);
+    } else if (code == LV_EVENT_LONG_PRESSED_REPEAT && s_font_size.active) {
+        ApplyFontSizeDraft(s_font_size.value + delta);
+    } else if ((code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) && s_font_size.active) {
+        s_font_size.active = false;
+        CommitFontSize();
+        EpdRequestBlackEqualization();
+    }
+}
+
+static void FontSliderApplyPoint(lv_obj_t* slider, const lv_point_t& point) {
+    lv_area_t area;
+    lv_obj_get_coords(slider, &area);
+    const int width = lv_area_get_width(&area);
+    if (width <= 1) {
+        return;
+    }
+    const int rel = std::clamp<int>(point.x - area.x1, 0, width - 1);
+    const int span = kFontSizeMax - kFontSizeMin;
+    const int value = kFontSizeMin + (rel * span + (width - 1) / 2) / (width - 1);
+    ApplyFontSizeDraft(value);
+}
+
+static void FontSliderEvent(lv_event_t* event) {
+    if (!s_font_size.adjustable) {
+        return;
+    }
+    auto* slider = static_cast<lv_obj_t*>(lv_event_get_target(event));
+    const auto code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED) {
+        lv_event_stop_bubbling(event);
+        s_font_size.original = s_font_size.value;
+        s_font_size.active = true;
+        lv_point_t point;
+        lv_indev_get_point(lv_indev_active(), &point);
+        FontSliderApplyPoint(slider, point);
+    } else if (code == LV_EVENT_PRESSING && s_font_size.active) {
+        lv_point_t point;
+        lv_indev_get_point(lv_indev_active(), &point);
+        FontSliderApplyPoint(slider, point);
+    } else if ((code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) && s_font_size.active) {
+        s_font_size.active = false;
+        CommitFontSize();
+        EpdRequestBlackEqualization();
+    }
+}
+
+// A− / A+ 端点符号（手绘 11px 圆头线，与滑杆描边同粗），避免字体缺失或字符版式不一
+static void DrawFontStepGlyph(lv_event_t* event) {
+    auto* glyph = static_cast<lv_obj_t*>(lv_event_get_target(event));
+    const bool plus = reinterpret_cast<intptr_t>(lv_event_get_user_data(event)) != 0;
+    lv_area_t area;
+    lv_obj_get_coords(glyph, &area);
+    const int cx = area.x1 + 5;
+    const int cy = area.y1 + 5;
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.color = UiColorForeground();
+    line.width = 2;
+    line.round_start = 1;
+    line.round_end = 1;
+    line.p1.x = cx - 5;
+    line.p1.y = cy;
+    line.p2.x = cx + 5;
+    line.p2.y = cy;
+    lv_draw_line(lv_event_get_layer(event), &line);
+    if (plus) {
+        line.p1.x = cx;
+        line.p1.y = cy - 5;
+        line.p2.x = cx;
+        line.p2.y = cy + 5;
+        lv_draw_line(lv_event_get_layer(event), &line);
+    }
+}
+
+static void AddFontStepGlyph(lv_obj_t* box, int x, bool plus) {
+    auto* glyph = SheetBox(box, 11, 11);
+    lv_obj_set_pos(glyph, x, 24);
+    lv_obj_add_event_cb(glyph, DrawFontStepGlyph, LV_EVENT_DRAW_MAIN,
+                        reinterpret_cast<void*>(static_cast<intptr_t>(plus ? 1 : 0)));
+}
+
 static void BuildSheetFonts(lv_obj_t* body) {
     auto& st = Book_State();
     s_live_font_revision = st.settings.font_list_revision;
+    s_font_size = {};
+    lv_obj_set_layout(body, LV_LAYOUT_NONE);
+    lv_obj_set_style_pad_all(body, 0, 0);
     lv_obj_update_layout(body);
-    const int width = lv_obj_get_content_width(body), gap = UiSx(10);
-    const int adjust_height = st.settings.font_multi ? 0 : FontSizeAdjustHeight();
-    const int height = std::max<int>(UiSy(90), lv_obj_get_content_height(body) - adjust_height - UiSy(10) - 4);
-    auto* frame = SheetBox(body, width, height);
-    lv_obj_set_style_border_width(frame, 2, 0);
-    lv_obj_set_style_border_color(frame, UiColorForeground(), 0);
-    lv_obj_set_style_border_post(frame, true, 0);
-    lv_obj_set_style_radius(frame, UiSx(8), 0);
-    lv_obj_set_style_clip_corner(frame, true, 0);
-    auto* list = SheetBox(frame, width - 4, height - 8);
-    lv_obj_set_style_pad_all(list, gap, 0);
+
+    // v11：预览正文与字体区之间的 1px 细分隔线（非通栏：全局 x=32..648），与浮层顶边 y=360 同高
+    if (auto* sheet = lv_obj_get_parent(body)) {
+        auto* divider = SheetBox(sheet, kFontContentW, 1);
+        lv_obj_set_style_bg_color(divider, UiColorForeground(), 0);
+        lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+        lv_obj_set_pos(divider, kFontContentX, 0);
+    }
+
+    const bool multi = st.settings.font_multi;
+    s_font_list_multi = multi;
+    auto* list = SheetBox(body, kFontListW, kFontListH);
+    lv_obj_set_pos(list, kFontContentX, kFontListY);
     Book_DisableScroll(list);
     lv_obj_remove_flag(list, LV_OBJ_FLAG_SCROLL_ELASTIC);
     lv_obj_remove_flag(list, LV_OBJ_FLAG_SCROLL_MOMENTUM);
     lv_obj_update_layout(list);
-    const int card_w = (lv_obj_get_content_width(list) - 2 * gap) / 3;
-    const int card_h = std::max<int>(1, (lv_obj_get_content_height(list) - 2 * gap) / 3);
-    // 面板达到屏幕高度上限时，按实际行空间适配字号，保持每页九项。
-    const int text_height =
-        std::max<int>(1, std::min<int>(ScreenTextHeight(Book_ItemFont()), (card_h - 2 * UiSy(4) - UiSy(2) - 4) / 2));
+
     const bool show_loading =
         st.settings.font_scan_loading &&
         (st.settings.font_entries.empty() || esp_timer_get_time() - st.settings.font_requested_us >= 180000);
     if (show_loading || st.settings.font_scan_failed || st.settings.font_entries.empty()) {
-        Book_DisableScroll(list);
         Book_ShowMessage(list,
                          st.settings.font_scan_loading  ? LangString_BOOK_FONT_LOADING
                          : st.settings.font_scan_failed ? StorageErrorText(st.settings.font_scan_error)
                                                         : LangString_BOOK_FONT_EMPTY,
                          Book_ItemFont());
     } else {
-        for (int i = 0; i < static_cast<int>(st.settings.font_entries.size()); ++i) {
+        const int count = std::min<int>(static_cast<int>(st.settings.font_entries.size()), 8);
+        for (int i = 0; i < count; ++i) {
             const auto& entry = st.settings.font_entries[i];
-            const bool active = st.settings.font_multi ? FontItemSelected(i) : entry.file == BookReaderPrefsFontFile();
-            auto* card = SheetButton(list, "", card_w, card_h, OnSheetFontSelect, 0, active, UiSx(7));
-            lv_obj_set_user_data(card, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
-            lv_obj_add_event_cb(card, OnSheetFontLongPressed, LV_EVENT_LONG_PRESSED, nullptr);
-            lv_obj_set_pos(card, (i % 3) * (card_w + gap), (i / 3) * (card_h + gap));
-            if (i % 9 == 0) {
-                lv_obj_add_flag(card, LV_OBJ_FLAG_SNAPPABLE);
+            const bool active = multi ? FontItemSelected(i) : entry.file == BookReaderPrefsFontFile();
+            auto* row = SheetBox(list, kFontContentW, kFontRowH);
+            lv_obj_set_pos(row, 0, i * kFontRowPitch);
+            lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+            HapticAttachClick(row);
+            lv_obj_set_user_data(row, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
+            lv_obj_add_event_cb(row, OnSheetFontSelect, LV_EVENT_CLICKED, nullptr);
+            lv_obj_add_event_cb(row, OnSheetFontLongPressed, LV_EVENT_LONG_PRESSED, nullptr);
+
+            int name_x = 20;
+            int name_w = 494;
+            if (multi) {
+                name_x = 46;
+                name_w = 468;
+                auto* check_box = SheetBox(row, 28, 28);
+                lv_obj_set_style_radius(check_box, LV_RADIUS_CIRCLE, 0);
+                lv_obj_set_style_bg_opa(check_box, LV_OPA_COVER, 0);
+                lv_obj_set_style_bg_color(check_box, active ? UiColorForeground() : UiColorBackground(), 0);
+                lv_obj_set_style_border_color(check_box, UiColorForeground(), 0);
+                lv_obj_set_style_border_width(check_box, active ? 0 : 2, 0);
+                lv_obj_set_pos(check_box, 0, 13);
+                static const lv_point_precise_t kCheckPoints[] = {{0, 5}, {4, 9}, {11, 0}};
+                auto* check = lv_line_create(check_box);
+                lv_line_set_points(check, kCheckPoints, 3);
+                lv_obj_set_style_line_width(check, 2, 0);
+                lv_obj_set_style_line_color(check, UiColorBackground(), 0);
+                lv_obj_center(check);
+                lv_obj_clear_flag(check, LV_OBJ_FLAG_CLICKABLE);
+                if (!active) {
+                    lv_obj_add_flag(check, LV_OBJ_FLAG_HIDDEN);
+                }
             } else {
-                lv_obj_remove_flag(card, LV_OBJ_FLAG_SNAPPABLE);
+                auto* dot = SheetBox(row, 8, 8);
+                lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+                lv_obj_set_style_bg_color(dot, UiColorForeground(), 0);
+                lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+                lv_obj_set_pos(dot, 0, 23);
+                if (!active) {
+                    lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
+                }
             }
-            auto* label = lv_obj_get_child(card, 0);
+
             char name[SD_FILE_NAME_CAPACITY];
             const std::string basename = entry.file.substr(entry.file.find_last_of('/') + 1);
             FormatFontListName(basename, name, sizeof(name));
-            lv_label_set_text(label, name);
-            lv_obj_set_width(label, card_w - UiSx(12));
+            auto* label =
+                SheetLabel(row, name, UiFont(active ? UiFontRole::TitleEmphasis : UiFontRole::Body));
+            lv_obj_set_width(label, name_w);
             lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-            ScreenFitLabel(label, card_w - UiSx(12), text_height, Book_ItemFont());
-            lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-            lv_obj_set_height(label, lv_obj_get_style_text_font(label, LV_PART_MAIN)->line_height);
-            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_align(label, LV_ALIGN_TOP_MID, 0, UiSy(4));
+            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
+            lv_obj_align(label, LV_ALIGN_LEFT_MID, name_x, 0);
+
             char meta[32];
             if (IsTtfFileName(entry.file.c_str())) {
-                std::snprintf(meta, sizeof(meta), "%s%s",
-                              strcasecmp(entry.file.c_str() + entry.file.size() - 4, ".otf") == 0 ? "OTF" : "TTF",
-                              st.settings.font_multi && active ? " *" : "");
+                std::snprintf(meta, sizeof(meta), "%s",
+                              strcasecmp(entry.file.c_str() + entry.file.size() - 4, ".otf") == 0 ? "OTF" : "TTF");
             } else {
-                std::snprintf(meta, sizeof(meta), "EF %dpx%s", entry.size_px,
-                              st.settings.font_multi && active ? " *" : "");
+                std::snprintf(meta, sizeof(meta), "EF %dpx", entry.size_px);
             }
-            auto* info = SheetLabel(card, meta, Book_ItemFont());
-            lv_obj_set_style_text_color(info, active ? UiColorBackground() : UiColorForeground(), 0);
-            ScreenFitLabel(info, card_w - UiSx(12), text_height, Book_ItemFont());
-            lv_obj_set_height(info, lv_obj_get_style_text_font(info, LV_PART_MAIN)->line_height);
-            lv_obj_align(info, LV_ALIGN_BOTTOM_MID, 0, -UiSy(4));
+            auto* info = SheetLabel(row, meta, UiFont(UiFontRole::Caption));
+            lv_obj_set_width(info, 100);
+            lv_obj_set_style_text_align(info, LV_TEXT_ALIGN_RIGHT, 0);
+            lv_obj_align(info, LV_ALIGN_LEFT_MID, 516, 0);
         }
         s_font_pages.list = list;
         s_font_pages.pages = FontListPageCount();
@@ -1672,49 +1993,121 @@ static void BuildSheetFonts(lv_obj_t* body) {
         lv_obj_add_event_cb(list, DrawSheetPageIndicator, LV_EVENT_DRAW_POST_END, &s_font_pages);
         ScreenScrollbarAttach(list);
     }
-    if (!st.settings.font_multi) {
-        const bool vector = BookReaderPrefsFontSize() > 0;
-        const int index = CurrentFontIndex();
-        const int size = vector       ? BookReaderPrefsFontSize()
-                         : index >= 0 ? st.settings.font_entries[index].size_px
-                                      : BookFont()->line_height;
-        AddNumericRow(body, "", kAdjustFont, size, 20, 80, 1, vector, 0, FontSizeAdjustHeight());
+
+    if (multi) {
+        return;
     }
+    auto* value_box = SheetBox(body, 200, 40);
+    lv_obj_set_pos(value_box, 236, kFontReadoutY);
+    auto* number = SheetLabel(value_box, "", UiFont(UiFontRole::Emphasis));
+    auto* unit = SheetLabel(value_box, "px", UiFont(UiFontRole::Caption));
+    s_font_size.value_box = value_box;
+    s_font_size.label = number;
+    s_font_size.unit = unit;
+
+    auto* dec = SheetBox(body, kFontStepW, kFontStepW);
+    lv_obj_set_pos(dec, kFontStepX, kFontSliderY);
+    auto* dec_label = SheetLabel(dec, "A", UiFont(UiFontRole::Caption));
+    lv_obj_align(dec_label, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_clear_flag(dec_label, LV_OBJ_FLAG_CLICKABLE);
+    const int a_width = ScreenMeasureTextWidth(UiFont(UiFontRole::Caption), "A");
+    AddFontStepGlyph(dec, a_width + 5, false);
+    lv_obj_add_event_cb(dec, FontStepEvent, LV_EVENT_ALL, reinterpret_cast<void*>(-1));
+    s_font_size.dec = dec;
+
+    auto* inc = SheetBox(body, kFontStepW, kFontStepW);
+    lv_obj_set_pos(inc, kFontStepRX, kFontSliderY);
+    auto* inc_label = SheetLabel(inc, "A", UiFont(UiFontRole::Caption));
+    lv_obj_align(inc_label, LV_ALIGN_RIGHT_MID, -(11 + 5), 0);
+    lv_obj_clear_flag(inc_label, LV_OBJ_FLAG_CLICKABLE);
+    AddFontStepGlyph(inc, kFontStepW - 11, true);
+    lv_obj_add_event_cb(inc, FontStepEvent, LV_EVENT_ALL, reinterpret_cast<void*>(1));
+    s_font_size.inc = inc;
+
+    auto* slider = SheetBox(body, kFontSliderW, 60);
+    lv_obj_set_pos(slider, kFontSliderX, kFontSliderY);
+    lv_obj_add_event_cb(slider, DrawFontSizeSlider, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_add_event_cb(slider, FontSliderEvent, LV_EVENT_ALL, nullptr);
+    s_font_size.slider = slider;
+
+    const bool vector = BookReaderPrefsFontSize() > 0;
+    const int index = CurrentFontIndex();
+    const int size = vector ? BookReaderPrefsFontSize()
+                            : index >= 0 ? st.settings.font_entries[index].size_px : BookFont()->line_height;
+    s_font_size.original = size;
+    SyncFontSizeWidgets(size, vector);
 }
 
 static bool RefreshSheetFontControls() {
     auto& st = Book_State();
     auto& settings = st.settings;
-    if (st.ttf.ttf_mode != BookUiState::TtfMode::kNone || settings.font_multi ||
-        settings.font_scan_loading || settings.font_scan_failed ||
-        s_live_font_revision != settings.font_list_revision || !s_font_pages.list ||
-        !lv_obj_is_valid(s_font_pages.list) || s_font_pages.pages != FontListPageCount() ||
-        lv_obj_get_child_count(s_font_pages.list) != settings.font_entries.size() || s_numeric_rows.size() != 1) {
+    if (st.ttf.ttf_mode != BookUiState::TtfMode::kNone || s_live_font_revision != settings.font_list_revision ||
+        !s_font_pages.list || !lv_obj_is_valid(s_font_pages.list) ||
+        s_font_pages.pages != FontListPageCount() || s_font_list_multi != settings.font_multi ||
+        lv_obj_get_child_count(s_font_pages.list) != settings.font_entries.size() ||
+        settings.font_scan_loading || settings.font_scan_failed) {
         return false;
     }
-    for (size_t i = 0; i < settings.font_entries.size(); ++i) {
-        auto* card = lv_obj_get_child(s_font_pages.list, i);
-        const bool selected = settings.font_entries[i].file == BookReaderPrefsFontFile();
-        const auto background = selected ? UiColorForeground() : UiColorBackground();
-        if (!lv_color_eq(lv_obj_get_style_bg_color(card, LV_PART_MAIN), background)) {
-            lv_obj_set_style_bg_color(card, background, 0);
-            for (uint32_t child = 0; child < lv_obj_get_child_count(card); ++child) {
-                lv_obj_set_style_text_color(lv_obj_get_child(card, child),
-                                             selected ? UiColorBackground() : UiColorForeground(), 0);
-            }
+    if (!settings.font_multi && (!s_font_size.slider || !lv_obj_is_valid(s_font_size.slider))) {
+        return false;
+    }
+    if (s_font_header_title && lv_obj_is_valid(s_font_header_title)) {
+        char title[32];
+        if (settings.font_multi) {
+            std::snprintf(title, sizeof(title), LangString_BOOK_SELECTED_FMT, FontSelectedCount());
+        } else {
+            std::snprintf(title, sizeof(title), "%s", LangString_BOOK_FONT_TITLE);
         }
+        if (std::strcmp(lv_label_get_text(s_font_header_title), title) != 0) {
+            lv_label_set_text(s_font_header_title, title);
+        }
+    }
+    const int count = std::min<int>(static_cast<int>(settings.font_entries.size()),
+                                    static_cast<int>(lv_obj_get_child_count(s_font_pages.list)));
+    for (int i = 0; i < count; ++i) {
+        auto* row = lv_obj_get_child(s_font_pages.list, static_cast<uint32_t>(i));
+        auto* indicator = lv_obj_get_child(row, 0);
+        auto* name = lv_obj_get_child(row, 1);
+        if (!indicator || !name) {
+            continue;
+        }
+        if (settings.font_multi) {
+            const bool selected = FontItemSelected(i);
+            lv_obj_set_style_bg_color(indicator, selected ? UiColorForeground() : UiColorBackground(), 0);
+            lv_obj_set_style_border_width(indicator, selected ? 0 : 2, 0);
+            auto* check = lv_obj_get_child(indicator, 0);
+            if (check) {
+                if (selected) {
+                    lv_obj_clear_flag(check, LV_OBJ_FLAG_HIDDEN);
+                } else {
+                    lv_obj_add_flag(check, LV_OBJ_FLAG_HIDDEN);
+                }
+            }
+            lv_obj_set_style_text_font(name, UiFont(selected ? UiFontRole::TitleEmphasis : UiFontRole::Body), 0);
+        } else {
+            const bool selected = settings.font_entries[i].file == BookReaderPrefsFontFile();
+            if (selected) {
+                lv_obj_clear_flag(indicator, LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(indicator, LV_OBJ_FLAG_HIDDEN);
+            }
+            lv_obj_set_style_text_font(name, UiFont(selected ? UiFontRole::TitleEmphasis : UiFontRole::Body), 0);
+        }
+    }
+    if (settings.font_multi) {
+        return true;
     }
     if (BookFontReloadBusy() || st.reader.layout_debounce_reload_font || st.reader.layout_reload_font) {
         return true;
     }
-    auto& row = s_numeric_rows.front();
-    row.adjustable = BookReaderPrefsFontSize() > 0;
+    const bool vector = BookReaderPrefsFontSize() > 0;
     const int index = CurrentFontIndex();
-    row.value = row.adjustable ? BookReaderPrefsFontSize()
-                : index >= 0 ? settings.font_entries[index].size_px
-                             : BookFont()->line_height;
-    UpdateNumericValue(row);
-    UpdateNumericBounds(row);
+    const int size = vector ? BookReaderPrefsFontSize()
+                            : index >= 0 ? settings.font_entries[index].size_px : BookFont()->line_height;
+    if (!s_font_size.active && (s_font_size.adjustable != vector || s_font_size.value != size)) {
+        s_font_size.original = size;
+        SyncFontSizeWidgets(size, vector);
+    }
     return true;
 }
 
@@ -2927,19 +3320,36 @@ static void BuildReadingBottomSheet() {
             }
         }
     } else if (font_multi) {
+        // v9 多选底栏：纯文字 取消 · 全选 · 删除（64×2 下划线 + 9px 分隔圆点），不画描边胶囊
         const bool ttf_multi = st.ttf.ttf_multi;
         const char* actions[] = {LangString_COMMON_CANCEL, LangString_COMMON_SELECT_ALL, LangString_COMMON_REMOVE};
         const lv_event_cb_t callbacks[] = {ttf_multi ? OnTtfMultiCancel : OnFontMultiCancel,
                                            ttf_multi ? OnTtfMultiSelectAll : OnFontMultiSelectAll,
                                            ttf_multi ? OnTtfMultiRemove : OnFontMultiRemove};
+        const int slot_step = 121;
         for (int i = 0; i < 3; ++i) {
-            auto* button = SheetButton(nav, actions[i], sheet_width / 3 - UiSx(16),
-                                       std::min<int>(UiSy(34), nav_h - bottom_gap - 6), callbacks[i]);
-            lv_obj_set_pos(button, sheet_width * i / 3 + UiSx(8), UiSy(16));
+            auto* slot = SheetBox(nav, 104, nav_h);
+            lv_obj_align(slot, LV_ALIGN_TOP_MID, (i - 1) * slot_step, 0);
+            lv_obj_add_flag(slot, LV_OBJ_FLAG_CLICKABLE);
+            HapticAttachClick(slot);
+            lv_obj_add_event_cb(slot, callbacks[i], LV_EVENT_CLICKED, nullptr);
+            auto* label = SheetLabel(slot, actions[i], UiFont(UiFontRole::Caption));
+            lv_obj_center(label);
+            auto* rule = SheetBox(slot, 64, 2);
+            lv_obj_set_style_bg_color(rule, UiColorForeground(), 0);
+            lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+            lv_obj_align(rule, LV_ALIGN_BOTTOM_MID, 0, -std::max<int>(6, nav_h * 37 / 116));
             if (i == 2) {
-                SetSheetBtnEnabled(button, (ttf_multi ? TtfSelectedCount() : FontSelectedCount()) > 0 &&
-                                               (ttf_multi || !ReaderWorkersBusy()));
+                SetSheetBtnEnabled(slot, (ttf_multi ? TtfSelectedCount() : FontSelectedCount()) > 0 &&
+                                             (ttf_multi || !ReaderWorkersBusy()));
             }
+        }
+        for (int i = 1; i < 3; ++i) {
+            auto* dot = SheetBox(nav, 9, 9);
+            lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(dot, UiColorForeground(), 0);
+            lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+            lv_obj_align(dot, LV_ALIGN_CENTER, (i == 1 ? -60 : 60), 0);
         }
     } else {
         s_tab_nav = nav;
@@ -3053,8 +3463,10 @@ void ResizeReadingBottomSheet() {
                       ? header_h + (s_settings_body_height > 0 ? s_settings_body_height : LV_VER_RES) + nav_h +
                             2 * kReadingCardBorderWidth
                       : UiSy(430);
-    // 听书与字体面板同高，避免通屏留白
-    if (st.settings.reader_tab == 1 || st.settings.reader_tab == kTabAudiobook) {
+    // 字体页固定顶边 360（v11，上方露出正文预览）；听书仍按原有内容高度
+    if (st.settings.reader_tab == 1) {
+        desired = LV_VER_RES - kFontSheetTop;
+    } else if (st.settings.reader_tab == kTabAudiobook) {
         desired = std::max<int>(UiSy(440), header_h + FontGridBodyHeight() + nav_h + 2 * kReadingCardBorderWidth);
     }
     const int limit = compact ? LV_VER_RES * 3 / 5
@@ -3068,7 +3480,7 @@ void ResizeReadingBottomSheet() {
     if (lv_obj_get_style_width(sheet, LV_PART_MAIN) != width || lv_obj_get_style_height(sheet, LV_PART_MAIN) != height) {
         lv_obj_set_size(sheet, width, height);
     }
-    const auto border = height == available ? LV_BORDER_SIDE_NONE : LV_BORDER_SIDE_TOP;
+    const auto border = (height == available || st.settings.reader_tab == 1) ? LV_BORDER_SIDE_NONE : LV_BORDER_SIDE_TOP;
     if (lv_obj_get_style_border_side(sheet, LV_PART_MAIN) != border) {
         lv_obj_set_style_border_side(sheet, border, 0);
     }
@@ -3432,6 +3844,13 @@ void ResetReadingSheetLiveRefs() {
     for (auto& row : s_numeric_rows) {
         CommitNumeric(row);
     }
+    if (s_font_size.active) {
+        s_font_size.active = false;
+        CommitFontSize();
+    }
+    s_font_size = {};
+    s_font_list_multi = false;
+    s_font_header_title = nullptr;
     s_font_pages = {};
     s_toc_pages = {};
     s_voice_list = nullptr;
@@ -3465,17 +3884,28 @@ int ReadingSheetHeaderHeight() {
 }
 
 static lv_obj_t* CreateReadingResetButton(lv_obj_t* header, lv_event_cb_t event) {
+    const bool font_tab = Book_State().settings.reader_tab == 1;
+    const lv_font_t* font = font_tab ? UiFont(UiFontRole::Caption) : Book_ItemFont();
     lv_point_t text_size;
-    lv_text_get_size(&text_size, LangString_BOOK_TAP_ZONES_RESET, Book_ItemFont(), 0, 0, LV_COORD_MAX,
-                     LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&text_size, LangString_BOOK_TAP_ZONES_RESET, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     // 贴合文字：小圆角 + 紧凑宽高，避免全圆角胶囊两侧虚空显得偏宽。
     const int btn_h = std::max<int>(UiSy(28), static_cast<int>(text_size.y) + UiSy(6));
     const int width = static_cast<int>(text_size.x) + UiSx(8);
     auto* reset = SheetButton(header, LangString_BOOK_TAP_ZONES_RESET, width, btn_h, event);
     lv_obj_set_style_radius(reset, UiSx(6), 0);
-    ScreenFitLabel(lv_obj_get_child(reset, 0), std::max(1, width - 4), btn_h - 4, Book_ItemFont());
-    lv_obj_center(lv_obj_get_child(reset, 0));
-    lv_obj_align(reset, LV_ALIGN_RIGHT_MID, -UiSx(12), 0);
+    auto* reset_label = lv_obj_get_child(reset, 0);
+    lv_obj_set_style_text_font(reset_label, font, 0);
+    ScreenFitLabel(reset_label, std::max(1, width - 4), btn_h - 4, font);
+    lv_obj_center(reset_label);
+    if (font_tab) {
+        // 字体页 v11：恢复默认改为纯文字 25px（无描边/底色），右缘对齐内容列 648
+        lv_obj_set_style_border_width(reset, 0, 0);
+        lv_obj_set_style_bg_opa(reset, LV_OPA_TRANSP, 0);
+        lv_obj_set_width(reset, width + UiSx(4));
+        lv_obj_align(reset, LV_ALIGN_RIGHT_MID, -UiSx(20), 0);
+    } else {
+        lv_obj_align(reset, LV_ALIGN_RIGHT_MID, -UiSx(12), 0);
+    }
     return reset;
 }
 
@@ -3514,7 +3944,7 @@ void BookAudiobookCloseCustomTimerPicker() {
 
 void BuildReadingSheetHeader(lv_obj_t* header, const char* header_title, lv_event_cb_t back_event, bool back_arrow,
                              lv_event_cb_t reset_event) {
-    const int header_h = ReadingSheetHeaderHeight();
+    const int header_h = lv_obj_get_height(header) > 0 ? lv_obj_get_height(header) : ReadingSheetHeaderHeight();
     const int title_x = UiSx(56);
     auto* reset = reset_event ? CreateReadingResetButton(header, reset_event) : nullptr;
     lv_obj_update_layout(header);
@@ -3525,6 +3955,9 @@ void BuildReadingSheetHeader(lv_obj_t* header, const char* header_title, lv_even
     ScreenFitLabel(title, title_width, header_h, title_font);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, title_x, 0);
+    if (Book_State().settings.reader_tab == 1) {
+        s_font_header_title = title;
+    }
     auto* close = SheetButton(header, "", UiSx(44), header_h - 8, back_event);
     lv_obj_set_style_border_width(close, 0, 0);
     lv_obj_align(close, LV_ALIGN_LEFT_MID, UiSx(8), 0);

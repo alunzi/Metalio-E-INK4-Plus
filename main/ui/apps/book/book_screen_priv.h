@@ -32,7 +32,7 @@ constexpr lv_coord_t kCoverSpineInset = UiSx(6);  // 书脊竖线相对左边框
 constexpr lv_coord_t kRowBorderW = UiSx(2);
 constexpr lv_coord_t kRowRadius = UiSx(8);
 constexpr lv_coord_t kReadPadTop = kListPad;        // 与左右边距一致
-constexpr int kReadFontPageSize = 9;                // 阅读字体保持 3×3 网格
+constexpr int kReadFontPageSize = 8;                // 阅读字体每页 8 行（v9 列表）
 constexpr int kFontListPageSize = 6;                // 设置卡字体列表每页固定行数
 constexpr uint32_t kLayoutDebounceMs = 300;         // 抬起且停顿后再排版（定时器内仍会等手指）
 constexpr uint32_t kLayoutHintTickMs = 2000;        // 分阶段编排结果发布与提示到期检查
@@ -70,7 +70,10 @@ struct BookUiState {
         lv_obj_t* shelf_back_btn = nullptr; // 阅读主题书架的上级目录入口
         lv_obj_t* shelf_view_cover_btn = nullptr;
         lv_obj_t* shelf_view_list_btn = nullptr;
-        lv_obj_t* shelf_manage_btn = nullptr; // 阅读主题书架的管理入口
+        lv_obj_t* shelf_manage_btn = nullptr; // 管理入口（阅读主题在标题行，普通主题在元信息行）
+        lv_obj_t* shelf_meta_label = nullptr; // 普通主题书架元信息行左侧数量/已选提示
+        lv_obj_t* shelf_cover_ul = nullptr;   // 普通主题「封面」激活下划线
+        lv_obj_t* shelf_list_ul = nullptr;    // 普通主题「列表」激活下划线
 
         enum class NavRoot : uint8_t { kHome = 0, kShelf };
         NavRoot back_root = NavRoot::kHome;

@@ -9,8 +9,8 @@ void CancelLayoutDebounce();
 /** @brief 提交尚未应用的排版设置，当前章节由既有排版任务重建 */
 void FlushLayoutDebounce();
 
-/** @brief 防抖调度排版应用 */
-void ScheduleLayoutApply(bool reload_font);
+/** @brief 防抖调度排版应用；delay_ms>0 时用自定义停顿（字号预览允许慢一拍） */
+void ScheduleLayoutApply(bool reload_font, int delay_ms = 0);
 
 /** @brief 排版提示是否忙碌 */
 bool IsLayoutHintBusy();

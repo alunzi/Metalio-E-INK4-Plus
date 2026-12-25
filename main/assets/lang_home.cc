@@ -281,6 +281,10 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(BOOK_VIEW_COVER, "封面", "Covers")                                                                                                                                                   \
     X(BOOK_VIEW_LIST, "列表", "List")                                                                                                                                                      \
     X(BOOK_WEEK_READING, "本周阅读", "This week")                                                                                                                                          \
+    X(BOOK_HOME_HEAD_TITLE, "阅读", "Reading")                                                                                                                                             \
+    X(BOOK_HOME_NOW_READING, "正在阅读", "Now reading")                                                                                                                                    \
+    X(BOOK_HOME_READ_PROGRESS, "阅读进度", "Progress")                                                                                                                                     \
+    X(BOOK_HOME_TOTAL_LINE_FMT, "累计阅读 %s  ·  读完 %d 本", "Total %s · %d finished")                                                                                                                                          \
     X(BOOK_MINUTES_FMT, "%.1f 分钟", "%.1f min")                                                                                                                                           \
     X(BOOK_WEEK_MON, "一", "M")                                                                                                                                                            \
     X(BOOK_WEEK_TUE, "二", "T")                                                                                                                                                            \
@@ -1398,6 +1402,9 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(BOOK_DELETE_STOPPING, "正在停止，请等待当前文件清理完成...",                                                                                                                         \
       "Stopping. Please wait for the current file cleanup to finish...")                                                                                                                   \
     X(BOOK_SHELF_TITLE, "我的书架", "My bookshelf")                                                                                                                                        \
+    X(BOOK_SHELF_TOTAL_FMT, "共 %d 项", "%d items") \
+    X(BOOK_SHELF_SELECTED_ITEMS_FMT, "已选 %d 项", "%d selected") \
+    X(BOOK_SHELF_TAP_HINT, "点按条目选择", "Tap items to select") \
     X(BOOK_SEARCH_HINT, "搜索全部书籍", "Search all books") \
     X(PINYIN_DICT_MISSING, "中文词表不存在，请下载", "Chinese dictionary missing. Download it.")                                                                                                       \
     X(PINYIN_DICT_INVALID, "中文词表无效，请重新下载", "Chinese dictionary invalid. Download it again.")                                                                                                \

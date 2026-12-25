@@ -627,6 +627,11 @@ void RequestSettingsSheetPaint() {
     ScreenPaintCoalesceRequest(&s_settings_sheet_paint);
 }
 
+void RequestSettingsSheetPaintImmediate() {
+    EnsureBookPaintFns();
+    ScreenPaintCoalesceRequestImmediate(&s_settings_sheet_paint);
+}
+
 void DetachReadBodyInput(lv_obj_t* obj) {
     if (obj == nullptr) {
         return;

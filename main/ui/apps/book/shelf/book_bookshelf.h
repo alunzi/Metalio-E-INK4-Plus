@@ -22,6 +22,23 @@ constexpr lv_coord_t kShelfViewToggleH = UiSy(34);  // 切换外框高度
 constexpr lv_coord_t kShelfViewBtnW = UiSx(80);     // 单侧按钮宽，容纳中英文文案
 constexpr lv_coord_t kShelfViewBtnH = UiSy(32);     // 单侧按钮高度
 
+// 普通主题书架「留白·静读」精确像素坐标（与静态原型 bookshelf_quiet 一致，680×1212 内容区）
+constexpr lv_coord_t kQuietShelfMx = 32;            // 内容左右边距，内容宽 616
+constexpr lv_coord_t kQuietShelfW = 616;
+constexpr lv_coord_t kQuietShelfCoverW = 172;
+constexpr lv_coord_t kQuietShelfCoverH = 240;
+constexpr lv_coord_t kQuietShelfCoverPad = 4;
+constexpr lv_coord_t kQuietShelfCoverBorder = 2;
+constexpr lv_coord_t kQuietShelfCellW = 192;        // 三列单元格宽，列间距 20（步长 212）
+constexpr lv_coord_t kQuietShelfPitchX = 212;
+constexpr lv_coord_t kQuietShelfPitchY = 292;       // 三排首行屏幕 y=228/520/812
+constexpr lv_coord_t kQuietShelfGridTop = 228;
+constexpr lv_coord_t kQuietShelfCellH = 282;        // 240 封面 + 8 间距 + 34 标题区
+constexpr lv_coord_t kQuietShelfCheckSize = 30;     // 内嵌封面右上角勾选圆
+constexpr lv_coord_t kQuietShelfListPitch = 110;    // 列表行高（无分隔线）
+constexpr lv_coord_t kQuietShelfContentH = 880;     // 228..1108 可用区，列表恰好 8 行
+constexpr lv_coord_t kQuietShelfFooterTop = 1128;   // 底部纯页码 / 多选动作栏起点
+
 /** @brief 退出阅读主题的书架搜索、返回父目录或离开根目录。 */
 void NavigateBackFromShelf();
 
@@ -33,6 +50,9 @@ bool RenderBookshelfPage();
 
 /** @brief 按当前书架布局计算列表和封面区域的内容宽度。 */
 lv_coord_t ShelfContentWidth();
+
+/** @brief 刷新普通主题书架元信息行（共 N 项 / 已选 N 项 与管理/提示文字）。 */
+void UpdateShelfQuietMeta();
 
 /** @brief 异步打开书架 */
 void OpenBookshelfAsync(void* user_data);

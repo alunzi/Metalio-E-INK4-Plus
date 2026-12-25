@@ -51,9 +51,6 @@
 #include "ui/common/runtime/screen_common_nav.h"
 #include "ui/common/runtime/lvgl/ui_dispatch.h"
 
-static constexpr lv_coord_t kShelfBaseDepth = UiSx(12);
-static constexpr lv_coord_t kShelfBaseTop = UiSy(18);
-
 static ScreenSearchField s_search;
 static ScreenBreadcrumb s_breadcrumb;
 
@@ -82,7 +79,7 @@ void UpdateShelfTitleLabel() {
         const char* title = shelf.reading_layout ? LangString_READING_SHELF : LangString_BOOK_SHELF_TITLE;
         s_breadcrumb.Update(kDefaultBooksDir, title, kDefaultBooksDir);
     } else {
-        s_breadcrumb.Update(kDefaultBooksDir, "~", shelf.shelf_dir);
+        s_breadcrumb.Update(kDefaultBooksDir, shelf.reading_layout ? "~" : LangString_BOOK_SHELF_TITLE, shelf.shelf_dir);
     }
 }
 
@@ -129,78 +126,12 @@ void NavigateBackFromShelf() {
     }
 }
 
-static lv_coord_t ShelfSideInset() {
-    if (Book_State().shelf.reading_layout) {
-        return 0;
-    }
-    return std::max<lv_coord_t>(kShelfBaseDepth, kShelfCoverCheckSize / 2);
-}
-
-static lv_coord_t ShelfColumnGap() {
-    if (Book_State().shelf.reading_layout) {
-        return ReadingX(54);
-    }
-    return std::max<lv_coord_t>(kShelfColGap, kShelfCoverCheckSize / 2 + UiSx(4));
-}
-
 static lv_coord_t ShelfRowGap() {
-    return Book_State().shelf.reading_layout ? ReadingY(42) : kShelfRowGap;
+    return ReadingY(42);
 }
 
 static lv_coord_t ShelfBookWidth() {
-    return (ShelfContentWidth() - 2 * ShelfSideInset() - ShelfColumnGap() * (kShelfCols - 1)) / kShelfCols;
-}
-
-static lv_coord_t ShelfBaseFrontHeight() {
-    return Book_ItemFont()->line_height + UiSy(14);
-}
-
-// Native AL88 image: transparent corners preserve the parent background.
-static std::vector<uint8_t> shelf_base_pixels;
-static lv_image_dsc_t shelf_base_image{};
-
-static void PrepareShelfBase(int width) {
-    lv_image_cache_drop(&shelf_base_image);
-    const int front = ShelfBaseFrontHeight(), height = kShelfBaseTop + front;
-    shelf_base_pixels.assign(size_t(width) * height * 2, 0);
-    for (int y = 0; y < height; ++y) {
-        const int shift =
-            y < kShelfBaseTop ? kShelfBaseDepth * (kShelfBaseTop - 1 - y) / std::max<int>(1, kShelfBaseTop - 1) : 0;
-        const int bottom = height - kShelfBaseTop;
-        const int end_shift = y >= bottom ? kShelfBaseDepth * (y - bottom) / std::max<int>(1, kShelfBaseTop - 1) : 0;
-        const int left = y < kShelfBaseTop ? shift : 0;
-        const int face_right = width - kShelfBaseDepth - 1 + shift;
-        for (int x = left; x < width - end_shift; ++x) {
-            auto* pixel = &shelf_base_pixels[(size_t(y) * width + x) * 2];
-            const bool side = x > face_right;
-            const bool edge = x == left || x == width - end_shift - 1 || y == 0 || y == kShelfBaseTop ||
-                              y == height - 1 || (y >= kShelfBaseTop && x == face_right);
-            if constexpr (BOARD_DISPLAY_GRAY_LEVELS <= 2) {
-                const int density = side ? 12 : (y < kShelfBaseTop ? kShelfTopDensity : 2);
-                pixel[0] = edge || ShelfDitherInk(x, y, density) ? 0 : 255;
-            } else {
-                const bool ink = ((x ^ y) & 1) != 0;
-                pixel[0] = side || y == kShelfBaseTop || ink ? 0 : 255;
-            }
-            pixel[1] = 255;
-        }
-    }
-    shelf_base_image = {};
-    shelf_base_image.header.magic = LV_IMAGE_HEADER_MAGIC;
-    shelf_base_image.header.cf = LV_COLOR_FORMAT_AL88;
-    shelf_base_image.header.w = width;
-    shelf_base_image.header.h = height;
-    shelf_base_image.header.stride = width * 2;
-    shelf_base_image.data_size = shelf_base_pixels.size();
-    shelf_base_image.data = shelf_base_pixels.data();
-}
-
-static void CreateShelfBase(lv_obj_t* row, int cover_h) {
-    auto* base = lv_image_create(row);
-    lv_image_set_src(base, &shelf_base_image);
-    EpdSetContentRole(base, EpdContentRole::UiMonochrome);
-    lv_obj_set_pos(base, 0, cover_h + UiSy(6) - kShelfBaseTop);
-    lv_obj_clear_flag(base, LV_OBJ_FLAG_CLICKABLE);
+    return (ShelfContentWidth() - ReadingX(54) * (kShelfCols - 1)) / kShelfCols;
 }
 
 static void OnShelfPage(lv_event_t* event) {
@@ -264,6 +195,9 @@ lv_obj_t* CreateBookshelfScreen() {
                 s.shelf.shelf_view_list_btn = nullptr;
                 s.shelf.shelf_back_btn = nullptr;
                 s.shelf.shelf_manage_btn = nullptr;
+                s.shelf.shelf_meta_label = nullptr;
+                s.shelf.shelf_cover_ul = nullptr;
+                s.shelf.shelf_list_ul = nullptr;
                 s.shelf.reading_layout = false;
                 s.shelf.shelf_multi = false;
                 s.shelf.shelf_selected.clear();
@@ -293,9 +227,9 @@ lv_obj_t* CreateBookshelfScreen() {
     const bool reading = st.shelf.reading_layout;
     const lv_coord_t content_width = ShelfContentWidth();
     const lv_coord_t navigation_h = reading ? kReadingNavigationHeight : 0;
-    const lv_coord_t footer_h = reading ? kReadingListFooterHeight : kFooterH;
+    // 普通主题底栏固定为 y=1128..1212 的纯页码/多选动作槽，正文 body 底边正好接在 1128
+    const lv_coord_t footer_h = reading ? kReadingListFooterHeight : (LV_VER_RES - kQuietShelfFooterTop);
     const lv_coord_t body_h = LV_VER_RES - status.height - footer_h - navigation_h;
-    const lv_coord_t bottom_pad = reading ? ReadingY(10) : kListPad;
     if (st.shelf.list_page < 0) {
         st.shelf.list_page = 0;
     }
@@ -305,130 +239,260 @@ lv_obj_t* CreateBookshelfScreen() {
     lv_obj_set_size(body, LV_HOR_RES, body_h);
     lv_obj_align(body, LV_ALIGN_TOP_MID, 0, status.height);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_pad_hor(body, (LV_HOR_RES - content_width) / 2, 0);
-    lv_obj_set_style_pad_bottom(body, bottom_pad, 0);
-    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(body, kScreenListGap, 0);
     Book_DisableScroll(body);
     lv_obj_clear_flag(body, LV_OBJ_FLAG_CLICKABLE);
 
-    auto* header = ScreenCreateListHeader(body, content_width, LV_FLEX_ALIGN_SPACE_BETWEEN);
+    lv_obj_t* list_body = nullptr;
+    lv_obj_t* foot = lv_obj_create(scr);
+    lv_obj_remove_style_all(foot);
+    lv_obj_set_style_bg_opa(foot, LV_OPA_TRANSP, 0);
+    Book_DisableScroll(foot);
+    lv_obj_clear_flag(foot, LV_OBJ_FLAG_CLICKABLE);
+
     if (reading) {
+        lv_obj_set_style_pad_hor(body, (LV_HOR_RES - content_width) / 2, 0);
+        lv_obj_set_style_pad_bottom(body, ReadingY(10), 0);
+        lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_row(body, kScreenListGap, 0);
+
+        auto* header = ScreenCreateListHeader(body, content_width, LV_FLEX_ALIGN_SPACE_BETWEEN);
         st.shelf.shelf_back_btn = ScreenCreateBackButton(header, [](lv_event_t*) {
             NavigateShelfPath(ShelfParentDir(Book_State().shelf.shelf_dir));
         });
-    } else {
-        ScreenCreateBackButton(header, [](lv_event_t*) { BookScreen::OnVkKey("vk_home"); });
-    }
-    s_breadcrumb.Create(header, NavigateShelfPath);
+        s_breadcrumb.Create(header, NavigateShelfPath);
 
-    lv_obj_t* toggle = lv_obj_create(header);
-    lv_obj_remove_style_all(toggle);
-    lv_obj_set_height(toggle, kShelfViewToggleH);
-    lv_obj_set_width(toggle, LV_SIZE_CONTENT);
-    lv_obj_set_style_border_width(toggle, reading ? 0 : 2, 0);
-    lv_obj_set_style_pad_column(toggle, reading ? ReadingX(12) : 0, 0);
-    lv_obj_set_style_border_color(toggle, UiColorForeground(), 0);
-    lv_obj_set_style_radius(toggle, 4, 0);
-    lv_obj_set_flex_flow(toggle, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(toggle, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    Book_DisableScroll(toggle);
-    lv_obj_clear_flag(toggle, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t* toggle = lv_obj_create(header);
+        lv_obj_remove_style_all(toggle);
+        lv_obj_set_height(toggle, kShelfViewToggleH);
+        lv_obj_set_width(toggle, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_column(toggle, ReadingX(12), 0);
+        lv_obj_set_flex_flow(toggle, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(toggle, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        Book_DisableScroll(toggle);
+        lv_obj_clear_flag(toggle, LV_OBJ_FLAG_CLICKABLE);
 
-    auto make_view_btn = [&](const char* text, lv_event_cb_t cb) {
-        lv_obj_t* btn = lv_obj_create(toggle);
-        lv_obj_remove_style_all(btn);
-        const lv_coord_t width = reading ? ReadingX(102) : kShelfViewBtnW;
-        lv_obj_set_size(btn, width, kShelfViewBtnH);
-        if (reading) {
+        auto make_view_btn = [&](const char* text, lv_event_cb_t cb) {
+            lv_obj_t* btn = lv_obj_create(toggle);
+            lv_obj_remove_style_all(btn);
+            const lv_coord_t width = ReadingX(102);
+            lv_obj_set_size(btn, width, kShelfViewBtnH);
             lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
             EpdSetContentRole(btn, EpdContentRole::UiAntialias);
             ReadingLine(btn, text, UiFontRole::Caption, 0, 0, width, kShelfViewBtnH, LV_TEXT_ALIGN_CENTER);
-        } else {
-            auto* label = lv_label_create(btn);
-            lv_label_set_text(label, text);
-            lv_obj_set_style_text_font(label, Book_ItemFont(), 0);
-            lv_obj_set_style_text_color(label, UiColorForeground(), 0);
-            lv_obj_center(label);
-            lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
-        }
-        lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
-        lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-        Book_DisableScroll(btn);
-        HapticAttachClick(btn);
-        lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, nullptr);
-        return btn;
-    };
-    st.shelf.shelf_view_cover_btn = make_view_btn(LangString_BOOK_VIEW_COVER, OnShelfViewCoverClicked);
-    st.shelf.shelf_view_list_btn = make_view_btn(LangString_BOOK_VIEW_LIST, OnShelfViewListClicked);
-    if (reading) {
+            lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
+            lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+            Book_DisableScroll(btn);
+            HapticAttachClick(btn);
+            lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, nullptr);
+            return btn;
+        };
+        st.shelf.shelf_view_cover_btn = make_view_btn(LangString_BOOK_VIEW_COVER, OnShelfViewCoverClicked);
+        st.shelf.shelf_view_list_btn = make_view_btn(LangString_BOOK_VIEW_LIST, OnShelfViewListClicked);
         st.shelf.shelf_manage_btn = make_view_btn(LangString_READING_MANAGE, OnManageShelf);
         CreateShelfSyncButton(header);
-    } else {
-        auto* sep = lv_obj_create(toggle);
-        lv_obj_remove_style_all(sep);
-        lv_obj_set_size(sep, 1, 20);
-        lv_obj_set_style_bg_color(sep, UiColorForeground(), 0);
-        lv_obj_set_style_bg_opa(sep, LV_OPA_COVER, 0);
-        lv_obj_clear_flag(sep, LV_OBJ_FLAG_CLICKABLE);
-        Book_DisableScroll(sep);
-        lv_obj_move_to_index(sep, 1);
-    }
 
-    auto* search = s_search.Create(body, content_width, reading ? UiFont(UiFontRole::Caption) : Book_ItemFont(),
-                                   LangString_BOOK_SEARCH_HINT, st.shelf.shelf_query.c_str(), ApplyShelfSearch,
-                                   CanEditShelfSearch, 80, reading ? &kReadingSearch : nullptr);
-    if (reading) {
+        auto* search = s_search.Create(body, content_width, UiFont(UiFontRole::Caption),
+                                       LangString_BOOK_SEARCH_HINT, st.shelf.shelf_query.c_str(), ApplyShelfSearch,
+                                       CanEditShelfSearch, 80, &kReadingSearch);
         lv_obj_set_height(search, ScreenSearchField::kHeight - UiSy(8));
-        // 标题文字在标题行内居中，搜索框下方补齐同样的留白。
         const int title_inset = std::max<int>(0, (kScreenListHeaderH - ScreenTextHeight(ScreenListTitleFont()) + 1) / 2);
         lv_obj_set_style_margin_bottom(search, title_inset, 0);
         ReadingSetSurface(search);
         lv_obj_set_style_border_width(search, 0, 0);
         lv_obj_set_style_radius(search, LV_RADIUS_CIRCLE, 0);
         EpdSetContentRole(search, EpdContentRole::UiAntialias);
-    }
 
-    lv_obj_t* list_body = lv_obj_create(body);
-    lv_obj_remove_style_all(list_body);
-    lv_obj_set_width(list_body, content_width);
-    lv_obj_set_flex_grow(list_body, 1);
-    lv_obj_set_flex_flow(list_body, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(list_body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(list_body, ShelfRowGap(), 0);
-    lv_obj_set_style_pad_column(list_body, kShelfColGap, 0);
-    Book_DisableScroll(list_body);
-    st.shelf.list_body = list_body;
+        list_body = lv_obj_create(body);
+        lv_obj_remove_style_all(list_body);
+        lv_obj_set_width(list_body, content_width);
+        lv_obj_set_flex_grow(list_body, 1);
+        lv_obj_set_flex_flow(list_body, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(list_body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_row(list_body, ShelfRowGap(), 0);
+        lv_obj_set_style_pad_column(list_body, kShelfColGap, 0);
+        Book_DisableScroll(list_body);
+        st.shelf.list_body = list_body;
 
-    lv_obj_t* foot = lv_obj_create(scr);
-    lv_obj_remove_style_all(foot);
-    lv_obj_set_size(foot, reading ? content_width : LV_HOR_RES, footer_h);
-    lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -navigation_h);
-    lv_obj_set_style_bg_opa(foot, LV_OPA_TRANSP, 0);
-    Book_DisableScroll(foot);
-    lv_obj_clear_flag(foot, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(foot, content_width, footer_h);
+        lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -navigation_h);
 
-    lv_obj_t* page_lbl = lv_label_create(foot);
-    lv_obj_set_width(page_lbl, reading ? LV_SIZE_CONTENT : LV_HOR_RES - 16);
-    lv_obj_set_style_text_align(page_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    const auto* footer_font = reading ? UiFont(UiFontRole::Caption) : Book_ItemFont();
-    lv_obj_set_style_text_font(page_lbl, footer_font, 0);
-    lv_obj_set_style_text_color(page_lbl, UiColorForeground(), 0);
-    lv_label_set_text(page_lbl, "1/1");
-    lv_obj_align(page_lbl, LV_ALIGN_CENTER, 0, 0);
-    Book_DisableScroll(page_lbl);
-    st.shelf.list_footer = page_lbl;
+        auto* page_lbl = lv_label_create(foot);
+        lv_obj_set_width(page_lbl, LV_SIZE_CONTENT);
+        lv_obj_set_style_text_align(page_lbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_font(page_lbl, UiFont(UiFontRole::Caption), 0);
+        lv_obj_set_style_text_color(page_lbl, UiColorForeground(), 0);
+        lv_label_set_text(page_lbl, "1/1");
+        lv_obj_align(page_lbl, LV_ALIGN_CENTER, 0, 0);
+        Book_DisableScroll(page_lbl);
+        st.shelf.list_footer = page_lbl;
 
-    st.shelf.multi_bar = ScreenCreateMultiSelectBar(foot, footer_font, OnShelfMultiCancel,
-                                                   OnShelfMultiSelectAll, OnShelfMultiRemove);
-    if (reading) {
+        st.shelf.multi_bar = ScreenCreateMultiSelectBar(foot, UiFont(UiFontRole::Caption), OnShelfMultiCancel,
+                                                       OnShelfMultiSelectAll, OnShelfMultiRemove);
         ReadingSetupPager(page_lbl, st.shelf.multi_bar, OnShelfPage);
         ReadingCreateNavigation(scr, ReadingTab::Shelf);
-    }
+        st.shelf.shelf_content_h = std::max<lv_coord_t>(72, ScreenContentSize(list_body).height);
 
-    // 搜索框以下可用高度：封面 3×3 / 列表行数共用
-    st.shelf.shelf_content_h = std::max<lv_coord_t>(72, ScreenContentSize(list_body).height);
+        const lv_coord_t cell_w = ShelfBookWidth();
+        const lv_coord_t cell_budget = (st.shelf.shelf_content_h - ShelfRowGap() * (kShelfRows - 1)) / kShelfRows;
+        lv_coord_t cover_h = cell_budget - ReadingCoverCaptionHeight();
+        const lv_coord_t cover_max = cell_w * 7 / 5;
+        if (cover_h > cover_max) {
+            cover_h = cover_max;
+        }
+        if (cover_h < 72) {
+            cover_h = 72;
+        }
+        st.shelf.shelf_cover_h = cover_h;
+    } else {
+        // 「留白·静读」普通书架：所有控件按屏幕绝对坐标固定在 body 内，切换封面/列表/多选均不跳动
+        lv_obj_set_style_layout(body, LV_LAYOUT_NONE, 0);
+        lv_obj_set_style_pad_all(body, 0, 0);
+
+        auto* back = ScreenCreateBackButton(body, [](lv_event_t*) {
+            if (Book_State().shelf.shelf_multi) {
+                ExitShelfMultiMode();
+            } else {
+                BookScreen::OnVkKey("vk_home");
+            }
+        });
+        lv_obj_set_size(back, 44, 44);
+        lv_obj_set_pos(back, 24, 70 - status.height);
+
+        // 面包屑标题容器：中心对齐屏幕 y=92（对应原型「我的书架」盒 72..112 中心 92）
+        auto* header = lv_obj_create(body);
+        lv_obj_remove_style_all(header);
+        lv_obj_set_size(header, 396, 44);
+        lv_obj_set_pos(header, 76, 70 - status.height);
+        lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_clear_flag(header, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+        s_breadcrumb.Create(header, NavigateShelfPath);
+        lv_obj_update_layout(header);
+
+        // 右上「封面 / 列表」纯文字切换 + 50×3 激活下划线，无外框无分隔竖线
+        auto* toggle = lv_obj_create(body);
+        lv_obj_remove_style_all(toggle);
+        lv_obj_set_size(toggle, 160, 48);
+        lv_obj_set_pos(toggle, 488, 72 - status.height);
+        lv_obj_set_style_layout(toggle, LV_LAYOUT_NONE, 0);
+        Book_DisableScroll(toggle);
+        lv_obj_clear_flag(toggle, LV_OBJ_FLAG_CLICKABLE);
+
+        const lv_font_t* f25 = UiFont(UiFontRole::Caption);
+        auto make_quiet_view_btn = [&](const char* text, lv_coord_t x, lv_event_cb_t cb) {
+            auto* btn = lv_obj_create(toggle);
+            lv_obj_remove_style_all(btn);
+            lv_obj_set_size(btn, 76, 40);
+            lv_obj_set_pos(btn, x, 0);
+            lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
+            lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+            Book_DisableScroll(btn);
+            HapticAttachClick(btn);
+            lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, nullptr);
+            auto* label = lv_label_create(btn);
+            lv_obj_remove_style_all(label);
+            lv_obj_set_size(label, 76, f25->line_height);
+            lv_obj_set_pos(label, 0, (40 - f25->line_height) / 2);
+            lv_label_set_text(label, text);
+            lv_obj_set_style_text_font(label, f25, 0);
+            lv_obj_set_style_text_color(label, UiColorForeground(), 0);
+            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
+            return btn;
+        };
+        st.shelf.shelf_view_cover_btn = make_quiet_view_btn(LangString_BOOK_VIEW_COVER, 0, OnShelfViewCoverClicked);
+        st.shelf.shelf_view_list_btn = make_quiet_view_btn(LangString_BOOK_VIEW_LIST, 84, OnShelfViewListClicked);
+
+        auto make_ul = [&](lv_coord_t x) {
+            auto* bar = lv_obj_create(toggle);
+            lv_obj_remove_style_all(bar);
+            lv_obj_set_size(bar, 50, 3);
+            lv_obj_set_pos(bar, x, 43); // 屏幕 y = 72 + 43 = 115
+            lv_obj_set_style_bg_color(bar, UiColorForeground(), 0);
+            lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(bar, 1, 0);
+            lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+            Book_DisableScroll(bar);
+            return bar;
+        };
+        st.shelf.shelf_cover_ul = make_ul(13);   // 屏幕 x = 488 + 13 = 501
+        st.shelf.shelf_list_ul = make_ul(97);    // 屏幕 x = 488 + 97 = 585
+
+        auto* search = s_search.Create(body, kQuietShelfW, f25, LangString_BOOK_SEARCH_HINT,
+                                       st.shelf.shelf_query.c_str(), ApplyShelfSearch, CanEditShelfSearch, 80, nullptr);
+        lv_obj_set_pos(search, kQuietShelfMx, 128 - status.height);
+        lv_obj_set_size(search, kQuietShelfW, 48);
+        lv_obj_set_style_radius(search, 12, 0);
+        lv_obj_set_style_border_width(search, 2, 0);
+        lv_obj_set_style_pad_hor(search, 12, 0);
+        lv_obj_set_style_pad_ver(search, 0, 0);
+        lv_obj_set_style_pad_column(search, 12, 0);
+        if (auto* input = lv_obj_get_child_by_type(search, 0, &lv_textarea_class)) {
+            lv_obj_set_height(input, f25->line_height);
+        }
+
+        // 元信息行：左侧「共 N 项 / 已选 N 项」，右侧「管理」（多选时为选择提示）
+        st.shelf.shelf_meta_label = lv_label_create(body);
+        lv_obj_remove_style_all(st.shelf.shelf_meta_label);
+        lv_obj_set_size(st.shelf.shelf_meta_label, 340, f25->line_height);
+        lv_obj_set_pos(st.shelf.shelf_meta_label, 32, 190 - status.height);
+        lv_obj_set_style_text_font(st.shelf.shelf_meta_label, f25, 0);
+        lv_obj_set_style_text_color(st.shelf.shelf_meta_label, UiColorForeground(), 0);
+        lv_obj_set_style_text_align(st.shelf.shelf_meta_label, LV_TEXT_ALIGN_LEFT, 0);
+        lv_label_set_long_mode(st.shelf.shelf_meta_label, LV_LABEL_LONG_DOT);
+        lv_obj_clear_flag(st.shelf.shelf_meta_label, LV_OBJ_FLAG_CLICKABLE);
+
+        st.shelf.shelf_manage_btn = lv_obj_create(body);
+        lv_obj_remove_style_all(st.shelf.shelf_manage_btn);
+        lv_obj_set_size(st.shelf.shelf_manage_btn, 220, 44);
+        lv_obj_set_pos(st.shelf.shelf_manage_btn, 428, 183 - status.height); // 右缘 648；内部 label y=7 → 屏幕 190
+        lv_obj_set_style_bg_opa(st.shelf.shelf_manage_btn, LV_OPA_TRANSP, 0);
+        lv_obj_add_flag(st.shelf.shelf_manage_btn, LV_OBJ_FLAG_CLICKABLE);
+        Book_DisableScroll(st.shelf.shelf_manage_btn);
+        HapticAttachClick(st.shelf.shelf_manage_btn);
+        lv_obj_add_event_cb(st.shelf.shelf_manage_btn, OnManageShelf, LV_EVENT_CLICKED, nullptr);
+        auto* manage_lbl = lv_label_create(st.shelf.shelf_manage_btn);
+        lv_obj_remove_style_all(manage_lbl);
+        lv_obj_set_size(manage_lbl, 220, f25->line_height);
+        lv_obj_set_pos(manage_lbl, 0, 7);
+        lv_obj_set_style_text_font(manage_lbl, f25, 0);
+        lv_obj_set_style_text_color(manage_lbl, UiColorForeground(), 0);
+        lv_obj_set_style_text_align(manage_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_label_set_text(manage_lbl, LangString_READING_MANAGE);
+        lv_obj_clear_flag(manage_lbl, LV_OBJ_FLAG_CLICKABLE);
+
+        list_body = lv_obj_create(body);
+        lv_obj_remove_style_all(list_body);
+        lv_obj_set_size(list_body, kQuietShelfW, kQuietShelfContentH);
+        lv_obj_set_pos(list_body, kQuietShelfMx, kQuietShelfGridTop - status.height);
+        lv_obj_set_style_layout(list_body, LV_LAYOUT_NONE, 0);
+        Book_DisableScroll(list_body);
+        st.shelf.list_body = list_body;
+        st.shelf.shelf_content_h = kQuietShelfContentH;
+        st.shelf.shelf_cover_h = kQuietShelfCoverH;
+
+        lv_obj_set_size(foot, LV_HOR_RES, footer_h);
+        lv_obj_align(foot, LV_ALIGN_TOP_MID, 0, kQuietShelfFooterTop);
+
+        auto* page_lbl = lv_label_create(foot);
+        lv_obj_remove_style_all(page_lbl);
+        lv_obj_set_size(page_lbl, 200, f25->line_height);
+        lv_obj_set_pos(page_lbl, (LV_HOR_RES - 200) / 2, (64 - f25->line_height) / 2);
+        lv_obj_set_style_text_font(page_lbl, f25, 0);
+        lv_obj_set_style_text_letter_space(page_lbl, 1, 0);
+        lv_obj_set_style_text_align(page_lbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(page_lbl, UiColorForeground(), 0);
+        lv_label_set_text(page_lbl, "01 / 01");
+        Book_DisableScroll(page_lbl);
+        lv_obj_clear_flag(page_lbl, LV_OBJ_FLAG_CLICKABLE);
+        st.shelf.list_footer = page_lbl;
+
+        st.shelf.multi_bar = ScreenCreateMultiSelectBar(foot, f25, OnShelfMultiCancel,
+                                                       OnShelfMultiSelectAll, OnShelfMultiRemove);
+        lv_obj_set_size(st.shelf.multi_bar, kQuietShelfW, 64);
+        lv_obj_align(st.shelf.multi_bar, LV_ALIGN_TOP_LEFT, kQuietShelfMx, 0);
+    }
 
     if (st.shelf.shelf_view == kBookReaderShelfViewList) {
         ApplyShelfListPageSize();
@@ -437,21 +501,7 @@ lv_obj_t* CreateBookshelfScreen() {
     }
     RefreshShelfViewToggleUi();
     UpdateShelfTitleLabel();
-
-    const lv_coord_t cell_w = ShelfBookWidth();
-    const lv_coord_t title_h = reading ? ReadingCoverCaptionHeight()
-                                       : ShelfBaseFrontHeight() + UiSy(6) + kShelfCoverCheckSize / 2;
-    const lv_coord_t usable = st.shelf.shelf_content_h;
-    const lv_coord_t cell_budget = (usable - ShelfRowGap() * (kShelfRows - 1)) / kShelfRows;
-    lv_coord_t cover_h = cell_budget - title_h;
-    const lv_coord_t cover_max = cell_w * 7 / 5;
-    if (cover_h > cover_max) {
-        cover_h = cover_max;
-    }
-    if (cover_h < 72) {
-        cover_h = 72;
-    }
-    st.shelf.shelf_cover_h = cover_h;
+    UpdateShelfQuietMeta();
 
     if (!SdCardManager::GetInstance().IsMounted()) {
         Book_ShowMessage(list_body, LangString_BOOK_NO_SD, Book_ListFont());
@@ -490,69 +540,74 @@ bool RenderBookshelfPage() {
         return true;
     }
 
-    lv_obj_set_style_layout(st.shelf.list_body, LV_LAYOUT_FLEX, 0);
-    lv_obj_set_flex_flow(st.shelf.list_body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(st.shelf.list_body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(st.shelf.list_body, ShelfRowGap(), 0);
-    lv_obj_set_style_pad_column(st.shelf.list_body, kShelfColGap, 0);
-
+    const bool reading = st.shelf.reading_layout;
     Book_ClampListPage();
     lv_obj_clean(st.shelf.list_body);
     st.shelf.shelf_covers.clear();
     Book_DisableScroll(st.shelf.list_body);
 
     if (st.shelf.books.empty()) {
-        lv_obj_set_flex_flow(st.shelf.list_body, LV_FLEX_FLOW_COLUMN);
         Book_ShowMessage(st.shelf.list_body,
                          st.shelf.shelf_query.empty() ? LangString_BOOK_FOLDER_EMPTY : LangString_BOOK_SEARCH_EMPTY,
                          Book_ListFont());
         RefreshShelfFooterMode();
+        UpdateShelfQuietMeta();
         return true;
     }
+
+    if (!reading) {
+        // 「留白·静读」3×3 固定网格：行 y = 0/292/584（屏幕 228/520/812），列 x = 0/212/424（屏幕格左缘 32/244/456）
+        lv_obj_set_style_layout(st.shelf.list_body, LV_LAYOUT_NONE, 0);
+        lv_obj_set_style_pad_all(st.shelf.list_body, 0, 0);
+        const int end = std::min(st.shelf.list_page_size, static_cast<int>(st.shelf.books.size()));
+        for (int row_start = 0; row_start < end; row_start += kShelfCols) {
+            const lv_coord_t row_y = (row_start / kShelfCols) * kQuietShelfPitchY;
+            auto* row = lv_obj_create(st.shelf.list_body);
+            lv_obj_remove_style_all(row);
+            lv_obj_set_size(row, kQuietShelfW, kQuietShelfCellH);
+            lv_obj_set_pos(row, 0, row_y);
+            lv_obj_set_style_layout(row, LV_LAYOUT_NONE, 0);
+            Book_DisableScroll(row);
+            lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+            for (int col = 0; col < kShelfCols && row_start + col < end; ++col) {
+                const int i = row_start + col;
+                const bool is_dir = i < static_cast<int>(st.shelf.shelf_entries.size()) &&
+                                    st.shelf.shelf_entries[static_cast<size_t>(i)].kind == BookDirEntry::Kind::kFolder;
+                auto* cell = CreateBookCoverCell(row, st.shelf.books[static_cast<size_t>(i)], i, kQuietShelfCellW,
+                                                 kQuietShelfCoverH, st.shelf.shelf_covers, true, 0, true, is_dir);
+                lv_obj_set_pos(cell, col * kQuietShelfPitchX, 0);
+            }
+        }
+        RefreshShelfFooterMode();
+        return true;
+    }
+
+    lv_obj_set_style_layout(st.shelf.list_body, LV_LAYOUT_FLEX, 0);
+    lv_obj_set_flex_flow(st.shelf.list_body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(st.shelf.list_body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(st.shelf.list_body, ShelfRowGap(), 0);
+    lv_obj_set_style_pad_column(st.shelf.list_body, kShelfColGap, 0);
 
     const lv_coord_t content_w = ShelfContentWidth();
     const lv_coord_t cell_w = ShelfBookWidth();
     const lv_coord_t cover_h = st.shelf.shelf_cover_h > 0 ? st.shelf.shelf_cover_h : (cell_w * 4 / 3);
-
     const int start = 0;
     const int end = std::min(start + st.shelf.list_page_size, static_cast<int>(st.shelf.books.size()));
-    const bool reading = st.shelf.reading_layout;
-    const lv_coord_t front_h = ShelfBaseFrontHeight();
-    const lv_coord_t row_h = cover_h + (reading ? ReadingCoverCaptionHeight()
-                                              : front_h + UiSy(6) + kShelfCoverCheckSize / 2);
-    if (!reading) {
-        PrepareShelfBase(content_w);
-    }
+    const lv_coord_t row_h = cover_h + ReadingCoverCaptionHeight();
     for (int row_start = start; row_start < end; row_start += kShelfCols) {
         auto* row = lv_obj_create(st.shelf.list_body);
         lv_obj_remove_style_all(row);
         lv_obj_set_size(row, content_w, row_h);
         Book_DisableScroll(row);
         lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
-        if (!reading) {
-            CreateShelfBase(row, cover_h + kShelfCoverCheckSize / 2);
-        }
         for (int col = 0; col < kShelfCols && row_start + col < end; ++col) {
             const int i = row_start + col;
             auto* cell = CreateBookCoverCell(row, st.shelf.books[static_cast<size_t>(i)], i, cell_w, cover_h,
                                              st.shelf.shelf_covers, true, 0, true,
                                              st.shelf.shelf_entries[i].kind == BookDirEntry::Kind::kFolder);
             // 阅读主题的列宽取整后，余量分配到列间，首末列贴齐内容区两侧。
-            const lv_coord_t x = reading ? col * (content_w - cell_w) / (kShelfCols - 1)
-                                         : ShelfSideInset() + col * (cell_w + ShelfColumnGap());
+            const lv_coord_t x = col * (content_w - cell_w) / (kShelfCols - 1);
             lv_obj_set_pos(cell, x, 0);
-            if (reading) {
-                continue;
-            }
-            lv_obj_set_style_layout(cell, LV_LAYOUT_NONE, 0);
-            // 保证封面右上角的多选圆圈位于单元格的裁剪和触摸范围内。
-            const lv_coord_t circle_inset = kShelfCoverCheckSize / 2;
-            lv_obj_set_size(cell, cell_w + circle_inset, row_h);
-            auto* cover = lv_obj_get_child(cell, 0);
-            lv_obj_set_pos(cover, 0, circle_inset);
-            auto* title = lv_obj_get_child(cell, 1);
-            lv_obj_set_height(title, Book_ItemFont()->line_height);
-            lv_obj_set_pos(title, 0, circle_inset + cover_h + UiSy(6) + (front_h - Book_ItemFont()->line_height) / 2);
         }
     }
 
@@ -561,5 +616,5 @@ bool RenderBookshelfPage() {
 }
 
 lv_coord_t ShelfContentWidth() {
-    return Book_State().shelf.reading_layout ? kScreenListContentWidth : Book_ContentWidth();
+    return Book_State().shelf.reading_layout ? kScreenListContentWidth : kQuietShelfW;
 }

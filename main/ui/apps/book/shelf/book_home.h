@@ -31,14 +31,14 @@ struct HomeStats {
     uint32_t total_seconds = 0;
     uint32_t continue_seconds = 0;
     int finished_count = 0;
-    int recent_indices[2] = {-1, -1};
+    int recent_indices[3] = {-1, -1, -1};
     bool has_recent = false;  // NVS MRU 非空且能对上当前书库
 };
 
 /** @brief 渲染阅读应用首页 */
 void RenderReadingHome();
 
-/** @brief 从内存进度缓存更新首页进度及徽标，不重建页面和封面控件。 */
+/** @brief 从内存进度缓存更新首页进度条与进度文字，不重建页面和封面控件。 */
 bool RefreshReadingHomeProgress();
 
 /**

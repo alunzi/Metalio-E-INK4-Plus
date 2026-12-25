@@ -72,6 +72,9 @@ void RequestRenderTocList();
 /** @brief 与 ▲▼/± 同路：合并上屏，勿同步再刷一帧 */
 void RequestSettingsSheetPaint();
 
+/** @brief 按住/拖动中的即时局部反馈（字号草稿等），不等抬手 */
+void RequestSettingsSheetPaintImmediate();
+
 /** @brief 目录页不挂正文触摸（不退出/不翻页）；章行自带点击 */
 void DetachReadBodyInput(lv_obj_t* obj);
 

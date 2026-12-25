@@ -43,5 +43,8 @@ void ScreenPaintCoalesceRequest(ScreenPaintCoalesce* c);
 /** @brief 停手后再刷 */
 void ScreenPaintCoalesceRequestDebounced(ScreenPaintCoalesce* c, uint64_t delay_us);
 
+/** @brief 按压/拖动中也要即时反馈的局部刷新：不因手指按下而推迟排队 */
+void ScreenPaintCoalesceRequestImmediate(ScreenPaintCoalesce* c);
+
 /** @brief 重置合并重绘状态 */
 void ScreenPaintCoalesceReset(ScreenPaintCoalesce* c);

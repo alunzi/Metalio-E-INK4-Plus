@@ -111,7 +111,11 @@ static void ApplyListCoverImage(lv_obj_t* host, RasterImage& cover) {
         img = lv_image_create(host);
     }
     const auto& shelf = Book_State().shelf;
-    if (!shelf.reading_layout || lv_obj_get_screen(host) != shelf.list_scr) {
+    // 普通主题阅读首页与「留白·静读」书架使用统一圆角框（StyleBookCoverRoundedFrame），填图时保持原框不覆盖
+    const bool quiet_rounded_frame = !shelf.reading_layout &&
+                                     (shelf.back_root == BookUiState::NavRoot::kHome ||
+                                      shelf.back_root == BookUiState::NavRoot::kShelf);
+    if (!quiet_rounded_frame && (!shelf.reading_layout || lv_obj_get_screen(host) != shelf.list_scr)) {
         StyleBookCoverFrame(host, true);
     }
     lv_image_set_src(img, &cover.dsc);

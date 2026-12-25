@@ -291,6 +291,17 @@ void ScreenPaintCoalesceRequest(ScreenPaintCoalesce* c) {
     ScreenPaintCoalesceEnqueue(c);
 }
 
+void ScreenPaintCoalesceRequestImmediate(ScreenPaintCoalesce* c) {
+    if (c == nullptr || c->paint == nullptr) {
+        return;
+    }
+    c->seq.fetch_add(1, std::memory_order_acq_rel);
+    if (c->defer_timer != nullptr) {
+        esp_timer_stop(static_cast<esp_timer_handle_t>(c->defer_timer.load()));
+    }
+    ScreenPaintCoalesceEnqueue(c);
+}
+
 void ScreenPaintCoalesceRequestDebounced(ScreenPaintCoalesce* c, uint64_t delay_us) {
     if (c == nullptr || c->paint == nullptr) {
         return;

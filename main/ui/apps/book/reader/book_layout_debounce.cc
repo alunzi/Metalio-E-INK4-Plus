@@ -151,7 +151,7 @@ void FlushLayoutDebounce() {
     ApplyReaderLayoutLive(reload);
 }
 
-void ScheduleLayoutApply(bool reload_font) {
+void ScheduleLayoutApply(bool reload_font, int delay_ms) {
     auto& st = Book_State();
     if (st.reader.prefs_reopen_pending || st.reader.opening.load() || !st.reader.session ||
         !st.reader.session->IsOpen()) {
@@ -159,11 +159,13 @@ void ScheduleLayoutApply(bool reload_font) {
     }
     // prefs/卡文案已由调用方写好；抬起且停顿后再排版（合并为最后一档）
     st.reader.layout_debounce_reload_font = st.reader.layout_debounce_reload_font || reload_font;
+    const int period = delay_ms > 0 ? delay_ms : kLayoutDebounceMs;
     if (st.reader.layout_debounce_timer != nullptr) {
+        lv_timer_set_period(st.reader.layout_debounce_timer, period);
         lv_timer_reset(st.reader.layout_debounce_timer);
         return;
     }
-    st.reader.layout_debounce_timer = lv_timer_create(OnLayoutDebounceTimer, kLayoutDebounceMs, nullptr);
+    st.reader.layout_debounce_timer = lv_timer_create(OnLayoutDebounceTimer, period, nullptr);
     if (st.reader.layout_debounce_timer != nullptr) {
         lv_timer_set_repeat_count(st.reader.layout_debounce_timer, 1);
     }

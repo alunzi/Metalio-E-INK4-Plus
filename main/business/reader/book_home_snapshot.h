@@ -7,8 +7,8 @@
 #include <vector>
 #include "infra/storage/sd_paths.h"
 
-constexpr size_t kBookHomeSnapshotRecentMax = 4;         // 最近阅读 MRU 上限（首页展示前 2 本；NVS 保留 4 本供轮换）
-constexpr size_t kBookHomeSnapshotRecentDisplayMax = 2;  // 首页「最近阅读」格子数
+constexpr size_t kBookHomeSnapshotRecentMax = 4;         // 最近阅读 MRU 上限（首页展示前 3 本；NVS 保留 4 本供轮换）
+constexpr size_t kBookHomeSnapshotRecentDisplayMax = 3;  // 首页「最近阅读」格子数与冷启动预载上限
 inline constexpr size_t kBookHomeSnapshotRecentPathMaxBytes =
     SD_WEB_PATH_CAPACITY - 1 - (sizeof(SD_PATH_BOOKS "/") - sizeof(SD_MOUNT_POINT)); // AP 路径扣除书库目录前缀
 inline constexpr size_t kBookHomeSnapshotDayCount = 32; // 按日期保留的阅读时长记录数

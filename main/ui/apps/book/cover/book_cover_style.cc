@@ -246,3 +246,16 @@ void StyleBookCoverFrame(lv_obj_t* obj, bool has_cover) {
         state->mask.reset();
     }
 }
+
+void StyleBookCoverRoundedFrame(lv_obj_t* obj, int radius, int border_w) {
+    if (!obj) {
+        return;
+    }
+    lv_obj_set_style_radius(obj, radius, 0);
+    lv_obj_set_style_clip_corner(obj, true, 0);
+    lv_obj_set_style_border_width(obj, border_w, 0);
+    lv_obj_set_style_border_color(obj, UiColorForeground(), 0);
+    lv_obj_set_style_border_opa(obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(obj, UiColorBackground(), 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+}

@@ -61,6 +61,11 @@ public:
         return total_.load() >= 0;
     }
 
+    /** @brief 当前请求已计得的总条目数；未完成计数时返回负值 */
+    int Total() const {
+        return total_.load();
+    }
+
     /** @brief 查询当前工作批次是否已取消，供预取解码检查 */
     bool Cancelled() const;
 

@@ -386,9 +386,26 @@ static void RunSession(void* context) {
                 PowerNeedHold hold(PowerNeed::StandbyInhibit);
                 try {
                     if (!session.closing.load()) {
-                        if (result->operation == WifiSetupOperation::Scan || result->operation == WifiSetupOperation::Connect ||
+                        if (result->operation == WifiSetupOperation::Adopt) {
+                            result->stage.store(WifiSetupStage::Initializing, std::memory_order_release);
+                            if (session.transfer) {
+                                result->ok = WifiTransferStart(&result->transfer);
+                                if (result->ok) {
+                                    result->ssid = result->transfer.ssid;
+                                } else {
+                                    std::snprintf(result->error, sizeof(result->error), "%s",
+                                                  result->transfer.fail ? result->transfer.fail : LangString_CLOUD_WIFI_FAIL);
+                                }
+                            } else {
+                                std::snprintf(result->error, sizeof(result->error), "%s", LangString_NETWORK_WIFI_INIT_FAIL);
+                            }
+                        } else if (result->operation == WifiSetupOperation::Scan || result->operation == WifiSetupOperation::Connect ||
                             result->operation == WifiSetupOperation::ConnectTemporary) {
                             result->stage.store(WifiSetupStage::Initializing, std::memory_order_release);
+                            // 传输会话重新扫描/连接前先停掉复用 STA 的网页服务，避免射频重建后残留 httpd。
+                            if (session.transfer && result->operation == WifiSetupOperation::Scan) {
+                                ApTransferStop();
+                            }
                             if (EnsureDriver(session, result->operation == WifiSetupOperation::ConnectTemporary)) {
                                 if (result->operation == WifiSetupOperation::Scan) {
                                     Scan(session, *result);
@@ -503,11 +520,12 @@ WifiSetupSessionPtr WifiSetupOpen(bool transfer) try {
 
 WifiSetupRequest WifiSetupSubmit(const WifiSetupSessionPtr& session, WifiSetupOperation operation,
                                 const std::string& ssid, const std::string& password) try {
-    if (!session || operation < WifiSetupOperation::Scan || operation > WifiSetupOperation::ConnectTemporary ||
+    if (!session || operation < WifiSetupOperation::Scan || operation > WifiSetupOperation::Adopt ||
         (session->transfer && operation == WifiSetupOperation::ConnectTemporary) ||
         ssid.size() > 32 || password.size() > 64 || ssid.find('\0') != std::string::npos ||
         password.find('\0') != std::string::npos ||
-        (operation != WifiSetupOperation::Scan && operation != WifiSetupOperation::Clear && ssid.empty())) {
+        (operation != WifiSetupOperation::Scan && operation != WifiSetupOperation::Clear &&
+         operation != WifiSetupOperation::Adopt && ssid.empty())) {
         return {};
     }
     auto result = std::make_shared<WifiSetupResult>();

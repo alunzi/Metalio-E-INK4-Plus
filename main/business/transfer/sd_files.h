@@ -26,6 +26,7 @@ enum class SdFileDeletePolicy : uint8_t {
 struct SdFileEntry {
     char name[SD_FILE_NAME_CAPACITY];
     uint64_t size = 0;
+    int64_t mtime = 0;  // 修改时间，用于网页缩略图/预览地址缓存版本
     bool directory = false;
 };
 
@@ -37,7 +38,8 @@ bool SdFileIsValidName(const char* name);
 
 /**
  * @brief 列出目录，文件夹在前，名称不区分大小写。
- * @note 跳过 .cz- 传输临时名。items 由调用方提供，容量不超过 kSdFileListMax。
+ * @note 跳过隐藏名（以 . 开头，含 macOS 的 ._ 资源文件与 .DS_Store）及 .cz- 传输临时名。
+ *       items 由调用方提供，容量不超过 kSdFileListMax。
  */
 SdFileStatus SdFileList(const char* directory, SdFileEntry* items, int capacity, int* count, bool* truncated,
                        const std::atomic<bool>* stop = nullptr);

@@ -33,6 +33,7 @@
 #include "ui/common/drawing/rendering/epd_content_policy.h"
 #include "ui/common/drawing/ui_theme.h"
 #include "ui/common/runtime/haptic_feedback.h"
+#include "ui/common/runtime/input/screen_gesture.h"
 #include "ui/common/runtime/screen_common_nav.h"
 #include "ui/common/runtime/lvgl/ui_dispatch.h"
 #include "ui/common/widgets/screen_layout.h"
@@ -40,7 +41,6 @@
 #include "ui/common/widgets/screen_text.h"
 #include "ui/common/widgets/storage_error_text.h"
 #include "ui/common/widgets/reading_assets.h"
-#include "ui/home/reading/reading_nav.h"
 
 static SdDirectoryPage s_wallpaper_directory;
 static lv_timer_t* s_wallpaper_directory_timer = nullptr;
@@ -195,30 +195,64 @@ static void RestorePageSnapshotView(int page) {
     s_view_revision = s_snapshot_revision;
 }
 
+static void InvalidateWallpaperPageBar() {
+    const auto& state = Wallpaper_State();
+    if (!state.ui.list_body || !lv_obj_is_valid(state.ui.list_body)) {
+        return;
+    }
+    lv_area_t area;
+    lv_obj_get_coords(state.ui.list_body, &area);
+    lv_area_t strip{area.x2 - 16, area.y1, area.x2, area.y2};
+    lv_obj_invalidate_area(state.ui.list_body, &strip);
+}
+
+// 右侧页边 4px 圆头竖条页码，替代底部页码文本与翻页箭头（不随滚动条自动隐藏）。
+static void DrawWallpaperPageBar(lv_event_t* event) {
+    const auto& state = Wallpaper_State();
+    if (!state.sd_ready || state.list.failed) {
+        return;
+    }
+    const int pages = Wallpaper_ListPageCount();
+    if (pages <= 1) {
+        return;
+    }
+    auto* list_body = static_cast<lv_obj_t*>(lv_event_get_current_target_obj(event));
+    lv_obj_t* host = state.ui.list_host;
+    if (!host || !lv_obj_is_valid(host)) {
+        return;
+    }
+    lv_area_t body_area;
+    lv_obj_get_coords(list_body, &body_area);
+    lv_area_t host_area;
+    lv_obj_get_coords(host, &host_area);
+    constexpr int inset = 6;
+    const int track = lv_area_get_height(&host_area) - 2 * inset;
+    if (track <= 0) {
+        return;
+    }
+    const int page = std::clamp(state.list.list_page, 0, pages - 1);
+    // 整屏九宫格高度远大于阅读设置卡片，按页数比例会拉成长线，这里限制滑块长度范围。
+    const int max_length = std::min<int>(track, UiSy(96));
+    const int min_length = std::min<int>(max_length, UiSy(24));
+    const int length = std::clamp(track / pages, min_length, max_length);
+    lv_area_t bar;
+    bar.y1 = host_area.y1 + inset + (track - length) * page / (pages - 1);
+    bar.y2 = bar.y1 + length - 1;
+    bar.x2 = body_area.x2 - 10;
+    bar.x1 = bar.x2 - 3;
+    lv_draw_rect_dsc_t draw;
+    lv_draw_rect_dsc_init(&draw);
+    draw.bg_color = UiColorForeground();
+    draw.bg_opa = LV_OPA_COVER;
+    draw.radius = 2;
+    lv_draw_rect(lv_event_get_layer(event), &draw, &bar);
+}
+
 static bool RefreshWallpaperPageNumber() {
     const auto& state = Wallpaper_State();
-    const auto& ui = state.ui;
-    const auto& list = state.list;
-    if (!ui.page_lbl) {
-        return false;
-    }
-    const bool available = state.sd_ready && !list.failed;
-    const int page = available ? list.list_page + 1 : 1;
+    const bool available = state.sd_ready && !state.list.failed;
     const bool counted = !available || s_wallpaper_directory.Counted();
-    const int count = available ? Wallpaper_ListPageCount() : 1;
-    if (ui.manage_button) {
-        ReadingUpdatePager(ui.page_lbl, page - 1, count, counted);
-        return counted;
-    }
-    char label[32];
-    if (counted) {
-        std::snprintf(label, sizeof(label), "%d/%d", page, count);
-    } else {
-        std::snprintf(label, sizeof(label), "%d/…", page);
-    }
-    if (std::strcmp(lv_label_get_text(ui.page_lbl), label) != 0) {
-        lv_label_set_text(ui.page_lbl, label);
-    }
+    InvalidateWallpaperPageBar();
     return counted;
 }
 
@@ -641,6 +675,8 @@ void OnActiveHydrated(void* /*user*/) {
 
 void CollectWallpapers() {
     auto& list = Wallpaper_State().list;
+    // 先同步壁纸库版本：保存/删除后旧页视图与快照作废，避免把过期列表当缓存继续沿用。
+    CheckPageSnapshots();
     // 回到第一页且已有内容或快照时先按缓存渲染，再后台刷新目录，避免重新进入先闪加载态。
     const bool keep_page = list.list_page == 0 && list.loaded_page == 0 && !list.files.empty() && !list.failed;
     list.list_page = 0;
@@ -858,9 +894,10 @@ void RebuildListPage() {
         if (!state.sd_ready) {
             Wallpaper_ShowMessage(state.ui.list_host, StorageErrorText(state.storage_error));
             CancelThumbFill();
-        } else if (state.list.loading || state.list.failed) {
+        } else if (state.list.loading || state.list.refreshing || state.list.failed) {
             Wallpaper_ShowMessage(state.ui.list_host,
-                                  state.list.loading ? LangString_BOOK_LOADING : StorageErrorText(state.list.error));
+                                  (state.list.loading || state.list.refreshing) ? LangString_BOOK_LOADING
+                                                                                 : StorageErrorText(state.list.error));
         } else {
             char tip[96];
             std::snprintf(tip, sizeof(tip), LangString_WALLPAPER_EMPTY_FMT, SdUserPath(SD_PATH_WALLPAPER));
@@ -980,42 +1017,43 @@ static void BuildWallpaperHeader(lv_obj_t* parent) {
                                              kScreenListSideInset + manage_width + UiSx(4));
 }
 
-static void OnWallpaperPage(lv_event_t* event) {
-    const auto& list = Wallpaper_State().list;
-    if (!list.loading && !list.failed && !Wallpaper_OperationPending(WallpaperOperation::Delete)) {
-        WallpaperPageRepeatStep(ReadingPageDelta(event, list.list_page, Wallpaper_ListPageCount()));
+static bool OnWallpaperPageGesture(void*, int direction) {
+    const auto& state = Wallpaper_State();
+    if (state.mode != UiMode::kList || state.list.loading || state.list.failed ||
+        Wallpaper_OperationPending(WallpaperOperation::Delete)) {
+        return false;
     }
+    // 即使已在首/末页也消费本次滑动，避免松手后落到缩略图上触发点击进详情。
+    WallpaperPageRepeatStep(direction);
+    return true;
+}
+
+static void OnWallpaperListGesture(lv_event_t* event) {
+    ScreenHandlePagedGesture(event, OnWallpaperPageGesture, nullptr);
 }
 
 static void BuildWallpaperFooter(lv_obj_t* scr, bool reading) {
     auto& ui = Wallpaper_State().ui;
     auto* foot = lv_obj_create(scr);
     lv_obj_remove_style_all(foot);
-    lv_obj_set_size(foot, reading ? kScreenListContentWidth : LV_HOR_RES, reading ? kReadingListFooterHeight : kFooterH);
+    lv_obj_set_size(foot, LV_HOR_RES, kFooterH);
     lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, 0);
     Wallpaper_DisableScroll(foot);
     lv_obj_clear_flag(foot, LV_OBJ_FLAG_CLICKABLE);
     ui.footer = foot;
+    if (reading) {
+        EpdSetContentRole(foot, EpdContentRole::UiMonochrome);
+    }
 
     const auto* font = reading ? UiFont(UiFontRole::Caption) : Wallpaper_UiFont();
-    ui.page_lbl = lv_label_create(foot);
-    Wallpaper_DisableScroll(ui.page_lbl);
-    lv_obj_set_style_text_align(ui.page_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(ui.page_lbl, font, 0);
-    lv_obj_set_style_text_color(ui.page_lbl, UiColorForeground(), 0);
-    lv_label_set_text(ui.page_lbl, "");
-    lv_obj_center(ui.page_lbl);
     ui.multi_bar = ScreenCreateMultiSelectBar(foot, font, OnWpMultiCancel, OnWpMultiSelectAll, OnWpMultiRemove);
-    if (reading) {
-        ReadingSetupPager(ui.page_lbl, ui.multi_bar, OnWallpaperPage);
-    }
 }
 
 void BuildListBody(lv_obj_t* scr, lv_coord_t status_h) {
     auto& list = Wallpaper_State().list;
     const bool reading = UiThemeIsReading();
     list.body_h = LV_VER_RES - status_h - (reading ? 0 : kFooterH);
-    const int body_h = list.body_h - (reading ? kReadingListFooterHeight : 0);
+    const int body_h = list.body_h - (reading ? kFooterH : 0);
     const int top = reading ? kScreenListContentTop : kPad;
     const int width = reading ? kScreenListContentWidth : Wallpaper_ContentWidth();
     const int height = body_h - top - (reading ? 0 : kPad);
@@ -1031,6 +1069,9 @@ void BuildListBody(lv_obj_t* scr, lv_coord_t status_h) {
     Wallpaper_DisableScroll(list_body);
     lv_obj_add_flag(list_body, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(list_body, Wallpaper_OnBlankLongPressed, LV_EVENT_LONG_PRESSED, nullptr);
+    ScreenConfigurePagedViewport(list_body, true);
+    lv_obj_add_event_cb(list_body, DrawWallpaperPageBar, LV_EVENT_DRAW_POST_END, nullptr);
+    lv_obj_add_event_cb(list_body, OnWallpaperListGesture, LV_EVENT_GESTURE, nullptr);
     Wallpaper_State().ui.list_body = list_body;
     if (reading) {
         BuildWallpaperHeader(list_body);

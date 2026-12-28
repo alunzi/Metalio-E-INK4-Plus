@@ -204,16 +204,41 @@ static void LayoutSettingsOptions(lv_event_t* event) {
     }
 }
 
-static void LayoutSettingsListGroup(lv_event_t* event) {
-    auto* group = lv_event_get_current_target_obj(event);
-    const uint32_t count = lv_obj_get_child_count(group);
-    for (uint32_t i = 0; i < count; ++i) {
-        auto* row = lv_obj_get_child(group, i);
-        const int border = i + 1 < count ? 1 : 0;
-        if (lv_obj_get_style_border_width(row, LV_PART_MAIN) != border) {
-            lv_obj_set_style_border_width(row, border, 0);
-        }
+// 行间分隔线左右内缩，不贴合分组卡片边框，与阅读设置 v17 的列表卡片一致。
+static void DrawSettingsListRowSeparator(lv_event_t* event) {
+    auto* row = lv_event_get_current_target_obj(event);
+    if (lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) {
+        return;
     }
+    auto* parent = lv_obj_get_parent(row);
+    if (!parent) {
+        return;
+    }
+    // 分组末行不画分隔线；隐藏行不参与末行判断。
+    for (uint32_t i = lv_obj_get_child_count(parent); i > 0; --i) {
+        auto* sibling = lv_obj_get_child(parent, i - 1);
+        if (lv_obj_has_flag(sibling, LV_OBJ_FLAG_HIDDEN)) {
+            continue;
+        }
+        if (sibling == row) {
+            return;
+        }
+        break;
+    }
+    lv_area_t area;
+    lv_obj_get_coords(row, &area);
+    const int inset = lv_obj_get_style_pad_left(row, LV_PART_MAIN);
+    const int x1 = area.x1 + inset;
+    const int x2 = area.x2 - inset;
+    if (x2 <= x1) {
+        return;
+    }
+    lv_area_t line{x1, area.y2, x2, area.y2};
+    lv_draw_rect_dsc_t draw;
+    lv_draw_rect_dsc_init(&draw);
+    draw.bg_color = UiColorForeground();
+    draw.bg_opa = LV_OPA_COVER;
+    lv_draw_rect(lv_event_get_layer(event), &draw, &line);
 }
 
 lv_coord_t SettingsNavigationHeight() {
@@ -289,13 +314,11 @@ lv_obj_t* SettingsCreateListRow(lv_obj_t* parent, const char* title, const char*
     lv_obj_set_style_pad_hor(row, UiSx(11), 0);
     lv_obj_set_style_pad_ver(row, UiSy(9), 0);
     lv_obj_set_style_pad_column(row, UiSx(10), 0);
-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_width(row, 1, 0);
-    lv_obj_set_style_border_color(row, UiColorForeground(), 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(row, LayoutSettingsListRow, LV_EVENT_LAYOUT_CHANGED, nullptr);
+    lv_obj_add_event_cb(row, DrawSettingsListRowSeparator, LV_EVENT_DRAW_POST, nullptr);
     if (callback) {
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         HapticAttachClick(row);
@@ -486,7 +509,6 @@ lv_obj_t* SettingsCreateListGroup(lv_obj_t* page) {
     lv_obj_set_flex_flow(group, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(group, 0, 0);
     lv_obj_clear_flag(group, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
-    lv_obj_add_event_cb(group, LayoutSettingsListGroup, LV_EVENT_LAYOUT_CHANGED, nullptr);
     return group;
 }
 

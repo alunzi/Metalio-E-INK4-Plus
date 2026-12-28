@@ -222,6 +222,9 @@ public:
     /** @brief 返回起点落在当前页内的首个书签编号，无匹配时返回零 */
     uint32_t CurrentPageBookmarkId() const;
 
+    /** @brief 按源位置解析所属章节标题，结构未就绪或无法解析时返回空串 */
+    std::string ChapterTitleForPosition(const BookSourcePosition& position) const;
+
     /** @brief 提取当前页书签及摘要快照，不执行文件保存。 */
     bool CaptureCurrentPageBookmark(BookBookmark& entry, std::string& error);
 

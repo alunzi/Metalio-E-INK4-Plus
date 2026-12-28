@@ -86,13 +86,65 @@ void OnTapZoneReset(lv_event_t* e) {
     RebuildSettingsSheet();
 }
 
+static lv_obj_t* TapBox(lv_obj_t* parent, int w, int h) {
+    auto* box = lv_obj_create(parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, w, h);
+    Book_DisableScroll(box);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    return box;
+}
+
+static void TapDrawCard(lv_event_t* event) {
+    auto* obj = static_cast<lv_obj_t*>(lv_event_get_target(event));
+    lv_area_t area;
+    lv_obj_get_coords(obj, &area);
+    lv_draw_rect_dsc_t draw;
+    lv_draw_rect_dsc_init(&draw);
+    draw.bg_color = UiColorBackground();
+    draw.bg_opa = LV_OPA_COVER;
+    draw.border_color = UiColorForeground();
+    draw.border_width = 2;
+    draw.border_opa = LV_OPA_COVER;
+    draw.radius = 18;
+    lv_draw_rect(lv_event_get_layer(event), &draw, &area);
+}
+
+static void TapDrawCheck(lv_event_t* event) {
+    auto* obj = static_cast<lv_obj_t*>(lv_event_get_target(event));
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.color = UiColorForeground();
+    line.width = 3;
+    line.round_start = 1;
+    line.round_end = 1;
+    line.p1.x = a.x1 + 4;
+    line.p1.y = a.y1 + 13;
+    line.p2.x = a.x1 + 10;
+    line.p2.y = a.y1 + 19;
+    lv_draw_line(lv_event_get_layer(event), &line);
+    line.p1 = line.p2;
+    line.p2.x = a.x1 + 21;
+    line.p2.y = a.y1 + 6;
+    lv_draw_line(lv_event_get_layer(event), &line);
+}
+
+static lv_obj_t* TapHairline(lv_obj_t* parent, int x, int y, int w, int h) {
+    auto* line = TapBox(parent, w, h);
+    lv_obj_set_pos(line, x, y);
+    lv_obj_set_style_bg_color(line, UiColorForeground(), 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+    return line;
+}
+
+// v17：触摸分区 = 单张白色圆角卡（2px 黑框）+ 3×3 网格发丝线 / 选择动作 = 单卡 10 行勾选列表
 void BuildTapZoneSettings(lv_obj_t* body, int content_h) {
-    auto* host = lv_obj_create(body);
-    lv_obj_remove_style_all(host);
-    lv_obj_set_size(host, lv_pct(100), std::max(1, content_h));
-    lv_obj_set_flex_flow(host, LV_FLEX_FLOW_COLUMN);
-    Book_DisableScroll(host);
-    lv_obj_clear_flag(host, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_update_layout(body);
+    const int width = lv_obj_get_content_width(body);
+    auto* host = TapBox(body, width, content_h);
+    lv_obj_add_event_cb(host, TapDrawCard, LV_EVENT_DRAW_MAIN, nullptr);
 
     if (TapZonePickOpen()) {
         const int cell = Book_State().tap.tap_zone_pick_cell;
@@ -103,105 +155,58 @@ void BuildTapZoneSettings(lv_obj_t* body, int content_h) {
             BookTapZoneAction::kFontSettings, BookTapZoneAction::kSettings, BookTapZoneAction::kFullRefresh,
             BookTapZoneAction::kNone,
         };
-        auto add_choice = [&](lv_obj_t* parent, BookTapZoneAction a) {
-            const bool selected = (a == cur);
-            lv_obj_t* row = lv_obj_create(parent);
-            lv_obj_remove_style_all(row);
-            lv_obj_set_width(row, lv_pct(100));
-            lv_obj_set_height(row, 0);
-            lv_obj_set_flex_grow(row, 1);
-            lv_obj_set_style_radius(row, 8, 0);
-            lv_obj_set_style_border_width(row, 2, 0);
-            lv_obj_set_style_border_color(row, UiColorForeground(), 0);
-            lv_obj_set_style_bg_color(row, selected ? UiColorForeground() : UiColorBackground(), 0);
-            lv_obj_set_style_bg_opa(row, selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-            lv_obj_set_style_pad_hor(row, 8, 0);
-            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            Book_DisableScroll(row);
+        constexpr int kRowH = 64;
+        const int choice_n = static_cast<int>(sizeof(kChoices) / sizeof(kChoices[0]));
+        for (int i = 0; i < choice_n; ++i) {
+            const bool selected = kChoices[i] == cur;
+            auto* row = TapBox(host, width, kRowH);
+            lv_obj_set_pos(row, 0, i * kRowH);
+            auto* name = lv_label_create(row);
+            lv_label_set_text(name, TapZoneActionLabel(kChoices[i]));
+            lv_obj_set_style_text_font(name, selected ? UiFont(UiFontRole::CaptionEmphasis)
+                                                      : UiFont(UiFontRole::Caption), 0);
+            lv_obj_set_style_text_color(name, UiColorForeground(), 0);
+            lv_obj_align(name, LV_ALIGN_LEFT_MID, 28, 0);
+            lv_obj_clear_flag(name, LV_OBJ_FLAG_CLICKABLE);
+            if (selected) {
+                auto* check = TapBox(row, 26, 26);
+                lv_obj_set_pos(check, width - 24 - 26, (kRowH - 26) / 2);
+                lv_obj_add_event_cb(check, TapDrawCheck, LV_EVENT_DRAW_MAIN, nullptr);
+            }
             lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
             HapticAttachClick(row);
             lv_obj_add_event_cb(row, OnTapZoneActionPicked, LV_EVENT_CLICKED,
-                                reinterpret_cast<void*>(static_cast<intptr_t>(a)));
-            lv_obj_add_event_cb(row, [](lv_event_t* ev) { lv_event_stop_bubbling(ev); }, LV_EVENT_CLICKED, nullptr);
-            lv_obj_t* name = lv_label_create(row);
-            lv_label_set_text(name, TapZoneActionLabel(a));
-            lv_obj_set_style_text_font(name, Book_ItemFont(), 0);
-            lv_obj_set_style_text_color(name, selected ? UiColorBackground() : UiColorForeground(), 0);
-            lv_obj_clear_flag(name, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_update_layout(row);
-            ScreenFitLabel(name, lv_obj_get_content_width(row), std::max<int>(1, lv_obj_get_content_height(row)));
-        };
-        const int choice_n = static_cast<int>(sizeof(kChoices) / sizeof(kChoices[0]));
-        lv_obj_t* cols = lv_obj_create(host);
-        lv_obj_remove_style_all(cols);
-        lv_obj_set_width(cols, lv_pct(100));
-        lv_obj_set_flex_grow(cols, 1);
-        lv_obj_set_flex_flow(cols, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(cols, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        lv_obj_set_style_pad_column(cols, 10, 0);
-        lv_obj_clear_flag(cols, LV_OBJ_FLAG_CLICKABLE);
-        Book_DisableScroll(cols);
-        auto make_col = [&]() {
-            lv_obj_t* col = lv_obj_create(cols);
-            lv_obj_remove_style_all(col);
-            lv_obj_set_height(col, lv_pct(100));
-            lv_obj_set_flex_grow(col, 1);
-            lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-            lv_obj_set_style_pad_row(col, 6, 0);
-            lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
-            Book_DisableScroll(col);
-            return col;
-        };
-        lv_obj_t* left = make_col();
-        lv_obj_t* right = make_col();
-        const int mid = (choice_n + 1) / 2;
-        for (int i = 0; i < mid; ++i) {
-            add_choice(left, kChoices[i]);
-        }
-        for (int i = mid; i < choice_n; ++i) {
-            add_choice(right, kChoices[i]);
+                                reinterpret_cast<void*>(static_cast<intptr_t>(kChoices[i])));
+            if (i + 1 < choice_n) {
+                TapHairline(host, 28, (i + 1) * kRowH - 1, width - 28 - 24, 1);
+            }
         }
         return;
     }
 
-    lv_obj_t* grid = lv_obj_create(host);
-    lv_obj_remove_style_all(grid);
-    lv_obj_set_width(grid, lv_pct(100));
-    lv_obj_set_flex_grow(grid, 1);
-    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(grid, 6, 0);
-    Book_DisableScroll(grid);
-    lv_obj_clear_flag(grid, LV_OBJ_FLAG_CLICKABLE);
-
+    const int cell_w = width / 3;
+    const int cell_h = content_h / 3;
+    for (int c = 1; c < 3; ++c) {
+        TapHairline(host, c * cell_w, 2, 1, content_h - 4);
+    }
+    for (int r = 1; r < 3; ++r) {
+        TapHairline(host, 2, r * cell_h, width - 4, 1);
+    }
     for (int r = 0; r < 3; ++r) {
-        lv_obj_t* row = lv_obj_create(grid);
-        lv_obj_remove_style_all(row);
-        lv_obj_set_width(row, lv_pct(100));
-        lv_obj_set_flex_grow(row, 1);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(row, 6, 0);
-        Book_DisableScroll(row);
-        lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
         for (int c = 0; c < 3; ++c) {
             const int zone = r * 3 + c;
-            lv_obj_t* cell_obj = lv_obj_create(row);
-            lv_obj_remove_style_all(cell_obj);
-            lv_obj_set_flex_grow(cell_obj, 1);
-            lv_obj_set_height(cell_obj, lv_pct(100));
-            lv_obj_set_style_border_width(cell_obj, 2, 0);
-            lv_obj_set_style_border_color(cell_obj, UiColorForeground(), 0);
-            lv_obj_set_style_radius(cell_obj, 4, 0);
+            auto* cell_obj = TapBox(host, cell_w, cell_h);
+            lv_obj_set_pos(cell_obj, c * cell_w, r * cell_h);
             lv_obj_add_flag(cell_obj, LV_OBJ_FLAG_CLICKABLE);
-            Book_DisableScroll(cell_obj);
             HapticAttachClick(cell_obj);
             lv_obj_add_event_cb(cell_obj, OnTapZoneCellClicked, LV_EVENT_CLICKED,
                                 reinterpret_cast<void*>(static_cast<intptr_t>(zone)));
             lv_obj_add_event_cb(
                 cell_obj, [](lv_event_t* ev) { lv_event_stop_bubbling(ev); }, LV_EVENT_CLICKED, nullptr);
-            lv_obj_t* lab = lv_label_create(cell_obj);
+            auto* lab = lv_label_create(cell_obj);
             lv_label_set_text(lab, TapZoneActionLabel(BookTapZonesActionAt(zone)));
-            lv_obj_set_style_text_font(lab, Book_ItemFont(), 0);
+            lv_obj_set_style_text_font(lab, UiFont(UiFontRole::Caption), 0);
+            lv_obj_set_style_text_color(lab, UiColorForeground(), 0);
             lv_obj_center(lab);
             lv_obj_clear_flag(lab, LV_OBJ_FLAG_CLICKABLE);
         }

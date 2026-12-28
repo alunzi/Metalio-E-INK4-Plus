@@ -95,7 +95,14 @@ static void ShowConnectionSuccess(const std::string& ssid) {
     add_text(Network_State().transfer_info.url);
     add_text(LangString_NETWORK_TRANSFER_STOP_HINT);
     Network_MakeBtn(card, LangString_NETWORK_BACK_TO_LIST, kPwdBtnW, kPwdBtnH,
-                    [](lv_event_t*) { Network_CloseStatusOverlay(); });
+                    [](lv_event_t*) {
+                        Network_CloseStatusOverlay();
+                        // 复用已连接 STA 进入时列表尚未扫描，返回即按用户意愿断开重扫另选
+                        if (Network_State().transfer_adopted && Network_State().transfer_mode) {
+                            Network_State().transfer_adopted = false;
+                            Network_ScheduleScan();
+                        }
+                    });
     char network_name[80];
     snprintf(network_name, sizeof(network_name), LangString_NETWORK_CURRENT_SSID_FMT, ssid.c_str());
     Book_SetFilenameMiddle(network, network_name);
@@ -141,6 +148,22 @@ static void ApplySetupResult(WifiSetupResult& result) {
     state.scan_in_progress = false;
     state.connect_in_progress = false;
     Network_StyleScanBtn(true);
+    if (result.operation == WifiSetupOperation::Adopt) {
+        if (result.ok) {
+            state.transfer_info = result.transfer;
+            state.transfer_adopted = true;
+            ShowConnectionSuccess(result.ssid);
+        } else {
+            // 现有连接不可复用时回退到常规扫描流程
+            state.transfer_adopted = false;
+            state.scan_in_progress = true;
+            Network_StyleScanBtn(false);
+            Network_RebuildListPage();
+            s_scan_pending = true;
+            s_next_scan_us = 0;
+        }
+        return;
+    }
     if (result.operation == WifiSetupOperation::Scan) {
         if (result.ok) {
             state.scan_results = std::move(result.access_points);
@@ -158,6 +181,7 @@ static void ApplySetupResult(WifiSetupResult& result) {
     }
     if (result.operation == WifiSetupOperation::Connect) {
         if (result.ok) {
+            state.transfer_adopted = false;
             state.transfer_info = result.transfer;
             ShowConnectionSuccess(result.ssid);
         } else {
@@ -266,6 +290,32 @@ void Network_StopForScreen() {
     CloseSetup(true);
 }
 
+void Network_ScheduleAdopt() {
+    auto& state = Network_State();
+    if (!state.transfer_mode || !WifiStation::GetInstance().IsConnected()) {
+        Network_ScheduleScan();
+        return;
+    }
+    if (s_request || s_scan_pending) {
+        return;
+    }
+    if (!EnsureSession()) {
+        state.transfer_adopted = false;
+        Network_ScheduleScan();
+        return;
+    }
+    s_request = WifiSetupSubmit(s_session, WifiSetupOperation::Adopt);
+    if (!s_request) {
+        state.transfer_adopted = false;
+        Network_ScheduleScan();
+        return;
+    }
+    state.transfer_adopted = true;
+    state.scan_in_progress = true;
+    Network_StyleScanBtn(false);
+    Network_RebuildListPage();
+}
+
 void Network_ScheduleScan() {
     if (!WifiStation::GetInstance().IsUserEnabled()) {
         Network_PostScanResult(LangString_WIFI_DISABLED_RETRY);
@@ -282,6 +332,7 @@ void Network_ScheduleScan() {
     }
     state.transfer_scan_pending = state.transfer_mode;
     state.transfer_scan_message.clear();
+    state.transfer_adopted = false;
     state.scan_in_progress = true;
     s_scan_pending = true;
     s_next_scan_us = 0;

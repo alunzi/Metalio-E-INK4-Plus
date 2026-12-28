@@ -4770,6 +4770,30 @@ std::string BookSession::CurrentTocTitle() const {
     return {};
 }
 
+std::string BookSession::ChapterTitleForPosition(const BookSourcePosition& position) const {
+    if (page_images_mode_) {
+        return {};
+    }
+    const int chapter = ReadingChapterForPosition(position);
+    if (chapter < 0 || !reading_chapters_ || chapter >= static_cast<int>(reading_chapters_->size())) {
+        return {};
+    }
+    const int toc_index = (*reading_chapters_)[chapter].toc_index;
+    if (toc_index >= 0 && static_cast<size_t>(toc_index) < TocEntries().size()) {
+        return TocEntries()[toc_index].title;
+    }
+    // EPUB 目录项按稳定正文位置映射到章节，兜底解析章节名
+    if (info_.format == BookFormat::kEpub) {
+        const auto& positions = navigation_source_ ? navigation_source_->epub_toc_positions_ : epub_toc_positions_;
+        for (size_t i = 0; i < positions.size() && i < TocEntries().size(); ++i) {
+            if (ReadingChapterForPosition(positions[i]) == chapter) {
+                return TocEntries()[i].title;
+            }
+        }
+    }
+    return {};
+}
+
 bool BookSession::GoToReadingProgress(int progress_x10) {
     if (structure_pending_) {
         if (txt_mode_ && info_.file_size) {

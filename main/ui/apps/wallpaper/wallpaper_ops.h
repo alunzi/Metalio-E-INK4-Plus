@@ -2,14 +2,20 @@
 
 #include <lvgl.h>
 
-/** @brief 设为关机壁纸 */
-void OnEnableShutdownClicked(lv_event_t* e);
+/** @brief 勾选/取消关机壁纸 */
+void OnWallpaperShutdownToggled(lv_event_t* e);
 
-/** @brief 设为待机壁纸 */
-void OnEnableStandbyClicked(lv_event_t* e);
+/** @brief 勾选/取消待机壁纸 */
+void OnWallpaperStandbyToggled(lv_event_t* e);
 
-/** @brief 设置或取消当前图片的阅读背景。 */
-void OnEnableReadingClicked(lv_event_t* e);
+/** @brief 勾选/取消阅读背景 */
+void OnWallpaperReadingToggled(lv_event_t* e);
+
+/** @brief 切换关机壁纸显示方式 */
+void OnWallpaperShutdownModeClicked(lv_event_t* e);
+
+/** @brief 切换待机壁纸显示方式 */
+void OnWallpaperStandbyModeClicked(lv_event_t* e);
 
 /** @brief 调度删除壁纸 */
 void ScheduleDelete(int index);

@@ -149,7 +149,6 @@ void RenderReadingHome() {
     const auto& books = st.shelf.books;
 
     lv_obj_t* list_body = st.shelf.list_body;
-    lv_obj_t* body = lv_obj_get_parent(list_body);
     // 不改外层 body 内边距，仅将 list_body 设为绝对布局；原型坐标 -> list_body 局部坐标：
     // list_body 位于 body 内容盒 (0,0)，即屏幕内容区 (kListPad, ScreenStatusBarHeight + kListPad)
     const lv_coord_t ox = kListPad;

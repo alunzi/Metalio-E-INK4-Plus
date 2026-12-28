@@ -35,6 +35,9 @@ bool IsListableFile(const char* name);
 /** @brief 动作按钮样式 */
 void StyleActionBtn(lv_obj_t* btn, lv_obj_t* lbl, bool filled, bool enabled);
 
+/** @brief 应用多选勾选框选中样式 */
+void WallpaperStyleCheck(lv_obj_t* box, bool on);
+
 /** @brief 刷新预览元信息 */
 void UpdatePreviewMeta();
 

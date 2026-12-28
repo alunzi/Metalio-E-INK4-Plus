@@ -73,12 +73,6 @@ void RefreshWpFooterMode() {
         return;
     }
     lv_obj_align(ui.multi_bar, LV_ALIGN_CENTER, 0, multi ? -3 : 0);
-    lv_obj_set_width(ui.page_lbl, multi ? LV_SIZE_CONTENT : LV_HOR_RES - 16);
-    lv_obj_set_style_text_align(ui.page_lbl, multi ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(ui.page_lbl, multi ? LV_ALIGN_RIGHT_MID : LV_ALIGN_CENTER, multi ? -10 : 0, 0);
-    if (multi) {
-        lv_obj_move_foreground(ui.page_lbl);
-    }
 }
 
 static void ExitWpMultiMode() {
@@ -223,5 +217,5 @@ void Wallpaper_OnRowClicked(lv_event_t* e) {
         RequestWpCheckMarksPaint();
         return;
     }
-    OpenPreview(index);
+    RequestOpenPreview(index);
 }

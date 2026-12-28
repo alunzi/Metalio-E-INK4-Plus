@@ -1,7 +1,9 @@
 #include <cstdint>
+#include <cstdio>
 #include <lvgl.h>
 #include "ui/apps/wallpaper/preview/wallpaper_adjust.h"
 #include "assets/lang_config.h"
+#include "assets/lang_wallpaper.h"
 #include "business/reader/reader.h"
 #include "ui/common/drawing/rendering/epd_content_policy.h"
 #include "ui/apps/wallpaper/wallpaper_screen_priv.h"
@@ -49,10 +51,11 @@ void RefreshPreviewFromBase() {
 }
 
 void UpdateAdjustUi() {
-    if (!Wallpaper_State().screen_alive) {
+    auto& state = Wallpaper_State();
+    if (!state.screen_alive) {
         return;
     }
-    const bool show_normal = !Wallpaper_State().preview.adjust_open;
+    const bool adjust_open = state.preview.adjust_open;
     auto set_hidden = [](lv_obj_t* obj, bool hidden) {
         if (obj == nullptr) {
             return;
@@ -63,26 +66,69 @@ void UpdateAdjustUi() {
             lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
         }
     };
-    // 两行槽位高度固定；只切换槽内整行，避免预览框被挤动
-    set_hidden(Wallpaper_State().ui.actions_normal_row, !show_normal);
-    set_hidden(Wallpaper_State().ui.actions_adjust_row, show_normal);
-    set_hidden(Wallpaper_State().ui.delete_btn, !show_normal);
-    set_hidden(Wallpaper_State().ui.enable_reading_btn, !show_normal);
-    set_hidden(Wallpaper_State().ui.save_row, show_normal);
+    auto set_clickable = [](lv_obj_t* obj, bool clickable) {
+        if (obj == nullptr) {
+            return;
+        }
+        if (clickable) {
+            lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+        } else {
+            lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+        }
+    };
+    // 调整态只保留预览、元信息和调整操作：隐藏设为壁纸区，底部展开分段操作与取消/保存
+    set_hidden(state.ui.set_head, adjust_open);
+    set_hidden(state.ui.wall_card, adjust_open);
+    set_hidden(state.ui.actions_head, adjust_open);
+    if (state.ui.ops_card != nullptr) {
+        lv_obj_set_height(state.ui.ops_card, adjust_open ? kWpRowH : 2 * kWpRowH);
+    }
+    if (state.ui.actions_section != nullptr) {
+        lv_obj_set_height(state.ui.actions_section, adjust_open ? kWpActionsAdjustH : 2 * kWpRowH);
+    }
+    set_hidden(state.ui.ops_normal, adjust_open);
+    set_hidden(state.ui.ops_adjust, !adjust_open);
+    set_hidden(state.ui.adjust_info, !adjust_open);
+    set_hidden(state.ui.save_row, !adjust_open);
+    if (state.ui.adjust_info != nullptr) {
+        char rotated[40] = {};
+        char text[96] = {};
+        std::snprintf(rotated, sizeof(rotated), LangString_WALLPAPER_ROTATED_FMT,
+                      static_cast<int>(state.preview.rot_cw) * 90);
+        std::snprintf(text, sizeof(text), "%s · %s", rotated,
+                      state.preview.mirror_h ? LangString_WALLPAPER_MIRRORED_ON : LangString_WALLPAPER_MIRRORED_OFF);
+        lv_label_set_text(state.ui.adjust_info, text);
+    }
+    auto style_cell = [](lv_obj_t* cell, bool active) {
+        if (cell == nullptr) {
+            return;
+        }
+        lv_obj_t* inner = lv_obj_get_child(cell, 0);
+        if (inner == nullptr) {
+            return;
+        }
+        lv_obj_set_style_bg_color(inner, active ? UiColorForeground() : UiColorBackground(), 0);
+        lv_obj_t* label = lv_obj_get_child(inner, 0);
+        if (label != nullptr) {
+            lv_obj_set_style_text_color(label, active ? UiColorBackground() : UiColorForeground(), 0);
+        }
+    };
+    style_cell(state.ui.mirror_btn, state.preview.mirror_h);
 
+    const bool busy = state.workers.load_busy.load() || Wallpaper_OperationPending(WallpaperOperation::Save) ||
+                      Wallpaper_OperationPending(WallpaperOperation::Delete) ||
+                      Wallpaper_OperationPending(WallpaperOperation::Select);
     const bool can_enter =
-        show_normal && Wallpaper_State().preview.base != nullptr && !Wallpaper_State().preview.base->empty() &&
-        !Wallpaper_State().workers.load_busy.load() && !Wallpaper_OperationPending(WallpaperOperation::Save) &&
-        !Wallpaper_OperationPending(WallpaperOperation::Delete) && !Wallpaper_OperationPending(WallpaperOperation::Select);
-    StyleActionBtn(Wallpaper_State().ui.adjust_btn, Wallpaper_State().ui.adjust_lbl, false, can_enter);
+        !adjust_open && state.preview.base != nullptr && !state.preview.base->empty() && !busy;
+    set_clickable(state.ui.adjust_btn, can_enter);
 
-    const bool xform_ok = Wallpaper_State().preview.adjust_open && !Wallpaper_OperationPending(WallpaperOperation::Save);
-    StyleActionBtn(Wallpaper_State().ui.rotate_left_btn, nullptr, false, xform_ok);
-    StyleActionBtn(Wallpaper_State().ui.rotate_right_btn, nullptr, false, xform_ok);
-    StyleActionBtn(Wallpaper_State().ui.mirror_btn, nullptr, false, xform_ok);
-    StyleActionBtn(Wallpaper_State().ui.cancel_btn, nullptr, false, xform_ok);
-    if (Wallpaper_State().ui.save_btn != nullptr && Wallpaper_State().ui.save_lbl != nullptr) {
-        StyleActionBtn(Wallpaper_State().ui.save_btn, Wallpaper_State().ui.save_lbl, true, xform_ok);
+    const bool xform_ok = adjust_open && !Wallpaper_OperationPending(WallpaperOperation::Save);
+    set_clickable(state.ui.rotate_left_btn, xform_ok);
+    set_clickable(state.ui.rotate_right_btn, xform_ok);
+    set_clickable(state.ui.mirror_btn, xform_ok);
+    StyleActionBtn(state.ui.cancel_btn, nullptr, false, xform_ok);
+    if (state.ui.save_btn != nullptr && state.ui.save_lbl != nullptr) {
+        StyleActionBtn(state.ui.save_btn, state.ui.save_lbl, true, xform_ok && AdjustDirty());
     }
 }
 
@@ -137,6 +183,7 @@ void OnRotateLeftClicked(lv_event_t* /*e*/) {
     }
     Wallpaper_State().preview.rot_cw = static_cast<uint8_t>((Wallpaper_State().preview.rot_cw + 3) & 3);
     RefreshPreviewFromBase();
+    UpdateAdjustUi();
 }
 
 void OnRotateRightClicked(lv_event_t* /*e*/) {
@@ -145,6 +192,7 @@ void OnRotateRightClicked(lv_event_t* /*e*/) {
     }
     Wallpaper_State().preview.rot_cw = static_cast<uint8_t>((Wallpaper_State().preview.rot_cw + 1) & 3);
     RefreshPreviewFromBase();
+    UpdateAdjustUi();
 }
 
 void OnMirrorHClicked(lv_event_t* /*e*/) {
@@ -155,6 +203,7 @@ void OnMirrorHClicked(lv_event_t* /*e*/) {
     Wallpaper_State().preview.rot_cw = static_cast<uint8_t>((4 - Wallpaper_State().preview.rot_cw) & 3);
     Wallpaper_State().preview.mirror_h = !Wallpaper_State().preview.mirror_h;
     RefreshPreviewFromBase();
+    UpdateAdjustUi();
 }
 
 void ShowOverwriteDialog() {

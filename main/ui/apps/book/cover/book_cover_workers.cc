@@ -115,7 +115,8 @@ static void ApplyListCoverImage(lv_obj_t* host, RasterImage& cover) {
     const bool quiet_rounded_frame = !shelf.reading_layout &&
                                      (shelf.back_root == BookUiState::NavRoot::kHome ||
                                       shelf.back_root == BookUiState::NavRoot::kShelf);
-    if (!quiet_rounded_frame && (!shelf.reading_layout || lv_obj_get_screen(host) != shelf.list_scr)) {
+    const bool rounded_host = lv_obj_get_style_radius(host, LV_PART_MAIN) > 0;
+    if (!quiet_rounded_frame && !rounded_host && (!shelf.reading_layout || lv_obj_get_screen(host) != shelf.list_scr)) {
         StyleBookCoverFrame(host, true);
     }
     lv_image_set_src(img, &cover.dsc);

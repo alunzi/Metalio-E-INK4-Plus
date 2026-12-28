@@ -1,11 +1,15 @@
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <new>
+#include <vector>
 #include <cJSON.h>
 #include <dirent.h>
+#include <driver/jpeg_encode.h>
 #include <esp_heap_caps.h>
 #include <esp_http_server.h>
 #include <esp_log.h>
@@ -22,6 +26,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "infra/storage/storage_error.h"
+#include "infra/storage/file_write.h"
 #include "boards/common/storage/sd_access.h"
 #include "wifi_station.h"
 #include <zlib.h>
@@ -38,6 +43,9 @@
 #include "boards/common/storage/SdCardManager.hpp"
 #include "infra/storage/sd_paths.h"
 #include "business/reader/book_library.h"
+#include "business/reader/list_thumbnail_cache.h"
+#include "infra/image/image_decode.h"
+#include "boards/common/bus/flash_access.h"
 #include "sysmgmt/power/policy/power_policy.h"
 
 static constexpr const char* TAG = "ApTransfer";
@@ -284,7 +292,7 @@ static bool QueryValue(httpd_req_t* req, const char* key, char* out, size_t n, c
     if (len == 0) {
         return std::snprintf(out, n, "%s", fallback) < static_cast<int>(n);
     }
-    char query[kEncodedPathCapacity + 32];
+    char query[kEncodedPathCapacity + 96];
     if (len >= sizeof(query) || httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK) {
         return false;
     }
@@ -541,9 +549,10 @@ static esp_err_t HandleFileList(httpd_req_t* req) {
             esc[o++] = ch;
         }
         esc[o] = '\0';
-        char line[1664];
-        std::snprintf(line, sizeof(line), "%s{\"name\":\"%s\",\"dir\":%s,\"size\":%llu}", i ? "," : "", esc,
-                      ents[i].directory ? "true" : "false", static_cast<unsigned long long>(ents[i].size));
+        char line[1696];
+        std::snprintf(line, sizeof(line), "%s{\"name\":\"%s\",\"dir\":%s,\"size\":%llu,\"mtime\":%lld}",
+                      i ? "," : "", esc, ents[i].directory ? "true" : "false",
+                      static_cast<unsigned long long>(ents[i].size), static_cast<long long>(ents[i].mtime));
         send_err = httpd_resp_sendstr_chunk(req, line);
     }
     if (send_err == ESP_OK) {
@@ -556,11 +565,238 @@ static esp_err_t HandleFileList(httpd_req_t* req) {
     return send_err;
 }
 
+static constexpr int kThumbMaxWidth = 120;   // 壁纸列表缩略图宽度上限（约 3 倍显示尺寸）
+static constexpr int kThumbMaxHeight = 160;  // 壁纸列表缩略图高度上限
+
+static bool ThumbCancelled(void*) {
+    return s_http_stopping.load();
+}
+
+// 仅图片扩展名允许内联预览与缩略图，避免任意文件被浏览器当页面打开。
+static const char* PreviewMimeType(const char* web_path) {
+    static constexpr struct {
+        const char* ext;
+        const char* mime;
+    } kTypes[] = {
+        {".jpg", "image/jpeg"},  {".jpeg", "image/jpeg"}, {".png", "image/png"},
+        {".webp", "image/webp"}, {".bmp", "image/bmp"},   {".gif", "image/gif"},
+    };
+    const char* dot = std::strrchr(web_path, '.');
+    if (dot == nullptr) {
+        return nullptr;
+    }
+    for (const auto& type : kTypes) {
+        if (strcasecmp(dot, type.ext) == 0) {
+            return type.mime;
+        }
+    }
+    return nullptr;
+}
+
+// 灰度 L8 缩略图经硬件 JPEG 编码为小图，供网页列表直接显示。
+static bool EncodeGrayThumbJpeg(const RasterImage& image, std::vector<uint8_t>& jpeg) try {
+    if (image.empty()) {
+        return false;
+    }
+    const size_t input_bytes = image.pixels.size();
+    jpeg_encode_memory_alloc_cfg_t input_alloc{};
+    input_alloc.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER;
+    size_t input_capacity = 0;
+    std::unique_ptr<uint8_t, decltype(&heap_caps_free)> input(
+        static_cast<uint8_t*>(jpeg_alloc_encoder_mem(input_bytes, &input_alloc, &input_capacity)), heap_caps_free);
+    jpeg_encode_memory_alloc_cfg_t output_alloc{};
+    output_alloc.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER;
+    size_t output_capacity = 0;
+    const size_t output_request = std::max<size_t>(input_bytes * 2, 8192);
+    std::unique_ptr<uint8_t, decltype(&heap_caps_free)> output(
+        static_cast<uint8_t*>(jpeg_alloc_encoder_mem(output_request, &output_alloc, &output_capacity)),
+        heap_caps_free);
+    if (!input || !output || input_capacity < input_bytes) {
+        return false;
+    }
+    std::memcpy(input.get(), image.pixels.data(), input_bytes);
+    jpeg_encode_cfg_t config{};
+    config.width = image.width;
+    config.height = image.height;
+    config.src_type = JPEG_ENCODE_IN_FORMAT_GRAY;
+    config.sub_sample = JPEG_DOWN_SAMPLING_GRAY;
+    config.image_quality = 78;
+    jpeg_encode_engine_cfg_t engine_config{};
+    engine_config.timeout_ms = 1000;
+    uint32_t length = 0;
+    esp_err_t err = ESP_OK;
+    {
+        // 编码器的 PSRAM DMA 与刷屏互斥，仅包围编码过程，不跨网络等待。
+        FlashCacheGuard flash_guard;
+        jpeg_encoder_handle_t encoder = nullptr;
+        err = jpeg_new_encoder_engine(&engine_config, &encoder);
+        if (err == ESP_OK) {
+            err = jpeg_encoder_process(encoder, &config, input.get(), static_cast<uint32_t>(input_bytes),
+                                       output.get(), static_cast<uint32_t>(output_capacity), &length);
+            jpeg_del_encoder_engine(encoder);
+        }
+    }
+    if (err != ESP_OK || length == 0 || length > output_capacity) {
+        ESP_LOGW(TAG, "thumb jpeg encode failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    jpeg.assign(output.get(), output.get() + length);
+    return true;
+} catch (const std::bad_alloc&) {
+    return false;
+}
+
+static constexpr char kWebThumbDir[] = SD_PATH_THUMB_CACHE "/web";
+
+static uint64_t WebThumbCacheKey(const char* fs_path, size_t bytes, int64_t mtime) {
+    uint64_t hash = 14695981039346656037ULL;
+    const auto mix = [&hash](const void* data, size_t size) {
+        const auto* p = static_cast<const uint8_t*>(data);
+        for (size_t i = 0; i < size; ++i) {
+            hash ^= p[i];
+            hash *= 1099511628211ULL;
+        }
+    };
+    mix(fs_path, std::strlen(fs_path) + 1);
+    mix(&bytes, sizeof(bytes));
+    mix(&mtime, sizeof(mtime));
+    const int dims[] = {kThumbMaxWidth, kThumbMaxHeight, 1};  // 末项为网页缩略图格式版本
+    mix(dims, sizeof(dims));
+    return hash;
+}
+
+static bool WebThumbCachePath(const char* fs_path, size_t bytes, int64_t mtime, char* out, size_t n) {
+    const uint64_t key = WebThumbCacheKey(fs_path, bytes, mtime);
+    return std::snprintf(out, n, "%s/%016llx.jpg", kWebThumbDir, static_cast<unsigned long long>(key)) <
+           static_cast<int>(n);
+}
+
+// 已编码的 JPEG 缩略图直接落盘缓存，重复访问无需再次解码原图或启动编码器。
+static bool LoadWebThumbJpeg(const char* fs_path, size_t bytes, int64_t mtime, std::vector<uint8_t>& jpeg) {
+    char path[sizeof(kWebThumbDir) + 40];
+    if (!WebThumbCachePath(fs_path, bytes, mtime, path, sizeof(path))) {
+        return false;
+    }
+    SdAccessTransaction transaction;
+    if (!transaction) {
+        return false;
+    }
+    FILE* fp = std::fopen(path, "rb");
+    if (fp == nullptr) {
+        return false;
+    }
+    bool ok = false;
+    if (std::fseek(fp, 0, SEEK_END) == 0) {
+        const long length = std::ftell(fp);
+        if (length > 2 && length <= 512 * 1024 && std::fseek(fp, 0, SEEK_SET) == 0) {
+            jpeg.resize(static_cast<size_t>(length));
+            ok = std::fread(jpeg.data(), 1, jpeg.size(), fp) == jpeg.size() && jpeg[0] == 0xFF && jpeg[1] == 0xD8;
+        }
+    }
+    std::fclose(fp);
+    if (!ok) {
+        jpeg.clear();
+    }
+    return ok;
+}
+
+static void SaveWebThumbJpeg(const char* fs_path, size_t bytes, int64_t mtime, const std::vector<uint8_t>& jpeg) {
+    if (jpeg.empty() || SdAccessIsQuiescing()) {
+        return;
+    }
+    char path[sizeof(kWebThumbDir) + 40];
+    if (!WebThumbCachePath(fs_path, bytes, mtime, path, sizeof(path))) {
+        return;
+    }
+    SdAccessTransaction transaction;
+    if (!transaction || SdEnsureDirectory(kWebThumbDir) != 1) {
+        return;
+    }
+    if (!WriteFileAtomic(path, jpeg.data(), jpeg.size())) {
+        ESP_LOGW(TAG, "web thumb cache write failed");
+    }
+}
+
+static void SetImageCacheHeaders(httpd_req_t* req, const char* etag, bool versioned) {
+    httpd_resp_set_hdr(req, "ETag", etag);
+    httpd_resp_set_hdr(req, "Cache-Control", versioned ? "private, max-age=31536000, immutable" : "private, max-age=300");
+}
+
+static esp_err_t HandleThumb(httpd_req_t* req) {
+    char web[kWebPathCapacity];
+    char fs[kFsPathCapacity];
+    if (!QueryValue(req, "path", web, sizeof(web), "") || web[0] == '\0' || !WebToFs(web, fs, sizeof(fs))) {
+        return SendText(req, "400 Bad Request", LangString_WALLPAPER_PATH_INVALID);
+    }
+    if (PreviewMimeType(web) == nullptr) {
+        return SendText(req, "415 Unsupported Media Type", LangString_WALLPAPER_PATH_INVALID);
+    }
+    char ver[48];
+    const bool versioned = QueryValue(req, "v", ver, sizeof(ver), "") && ver[0] != '\0';
+    ApTransferFileOperationGuard guard;
+    if (s_http_stopping.load()) {
+        return SendText(req, "503 Service Unavailable", LangString_TRANSFER_HOTSPOT_STOPPING);
+    }
+    if (s_upload_busy.load()) {
+        return SendText(req, "503 Service Unavailable", LangString_TRANSFER_DOWNLOAD_BUSY);
+    }
+    struct stat st;
+    if (stat(fs, &st) != 0 || S_ISDIR(st.st_mode)) {
+        return SendText(req, "404 Not Found", LangString_WALLPAPER_FILE_MISSING);
+    }
+    char etag[64];
+    std::snprintf(etag, sizeof(etag), "\"%llx-%llx\"", static_cast<unsigned long long>(st.st_size),
+                  static_cast<unsigned long long>(st.st_mtime));
+    char inm[64];
+    if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK &&
+        std::strcmp(inm, etag) == 0) {
+        httpd_resp_set_status(req, "304 Not Modified");
+        SetImageCacheHeaders(req, etag, versioned);
+        return httpd_resp_send(req, nullptr, 0);
+    }
+    const size_t file_bytes = static_cast<size_t>(st.st_size);
+    const int64_t mtime = static_cast<int64_t>(st.st_mtime);
+    std::vector<uint8_t> jpeg;
+    if (!LoadWebThumbJpeg(fs, file_bytes, mtime, jpeg)) {
+        RasterImage image;
+        if (!GetListThumbnail(fs, kThumbMaxWidth, kThumbMaxHeight, file_bytes, mtime, image) || image.empty()) {
+            ImageDecodeError decode_error = ImageDecodeError::kNone;
+            StorageError storage_error;
+            const bool ok = DecodeImageFileToL8(fs, kThumbMaxWidth, kThumbMaxHeight, image, ThumbCancelled, nullptr,
+                                                &decode_error, &storage_error) &&
+                            !image.empty();
+            if (s_http_stopping.load()) {
+                return SendText(req, "503 Service Unavailable", LangString_TRANSFER_HOTSPOT_STOPPING);
+            }
+            if (!ok) {
+                return SendText(req, "415 Unsupported Media Type", LangString_TRANSFER_READ_FAILED);
+            }
+            CacheListThumbnail(fs, kThumbMaxWidth, kThumbMaxHeight, file_bytes, mtime, image);
+        }
+        if (!EncodeGrayThumbJpeg(image, jpeg)) {
+            return SendText(req, "500 Internal Server Error", LangString_TRANSFER_READ_FAILED);
+        }
+        SaveWebThumbJpeg(fs, file_bytes, mtime, jpeg);
+    }
+    guard.Unlock();
+    httpd_resp_set_type(req, "image/jpeg");
+    SetImageCacheHeaders(req, etag, versioned);
+    return httpd_resp_send(req, reinterpret_cast<const char*>(jpeg.data()), static_cast<ssize_t>(jpeg.size()));
+}
+
 static esp_err_t HandleDownload(httpd_req_t* req) {
     char web[kWebPathCapacity];
     char fs[kFsPathCapacity];
     if (!QueryValue(req, "path", web, sizeof(web), "") || web[0] == '\0' || !WebToFs(web, fs, sizeof(fs))) {
         return SendText(req, "400 Bad Request", LangString_WALLPAPER_PATH_INVALID);
+    }
+    char inline_arg[8];
+    const bool inline_view = QueryValue(req, "inline", inline_arg, sizeof(inline_arg), "") && inline_arg[0] == '1';
+    char ver[48];
+    const bool versioned = inline_view && QueryValue(req, "v", ver, sizeof(ver), "") && ver[0] != '\0';
+    const char* preview_mime = inline_view ? PreviewMimeType(web) : nullptr;
+    if (inline_view && preview_mime == nullptr) {
+        return SendText(req, "415 Unsupported Media Type", LangString_WALLPAPER_PATH_INVALID);
     }
     ApTransferFileOperationGuard guard;
     if (s_http_stopping.load()) {
@@ -572,6 +808,18 @@ static esp_err_t HandleDownload(httpd_req_t* req) {
     struct stat st;
     if (stat(fs, &st) != 0 || S_ISDIR(st.st_mode)) {
         return SendText(req, "404 Not Found", LangString_WALLPAPER_FILE_MISSING);
+    }
+    char etag[64];
+    if (inline_view) {
+        std::snprintf(etag, sizeof(etag), "\"%llx-%llx\"", static_cast<unsigned long long>(st.st_size),
+                      static_cast<unsigned long long>(st.st_mtime));
+        char inm[64];
+        if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK &&
+            std::strcmp(inm, etag) == 0) {
+            httpd_resp_set_status(req, "304 Not Modified");
+            SetImageCacheHeaders(req, etag, versioned);
+            return httpd_resp_send(req, nullptr, 0);
+        }
     }
     FILE* fp = std::fopen(fs, "rb");
     if (fp == nullptr) {
@@ -588,8 +836,14 @@ static esp_err_t HandleDownload(httpd_req_t* req) {
         disp[used++] = hex[*p & 15];
     }
     disp[used] = '\0';
-    httpd_resp_set_type(req, "application/octet-stream");
-    httpd_resp_set_hdr(req, "Content-Disposition", disp);
+    if (inline_view) {
+        httpd_resp_set_type(req, preview_mime);
+        httpd_resp_set_hdr(req, "Content-Disposition", "inline");
+        SetImageCacheHeaders(req, etag, versioned);
+    } else {
+        httpd_resp_set_type(req, "application/octet-stream");
+        httpd_resp_set_hdr(req, "Content-Disposition", disp);
+    }
     char buf[1024];
     bool failed = false;
     while (true) {
@@ -1298,7 +1552,7 @@ static esp_err_t ProcessFileRequest(httpd_req_t* req) try {
     if (s_http_stopping.load()) {
         return SendText(req, "503 Service Unavailable", LangString_TRANSFER_HOTSPOT_STOPPING);
     }
-    if (s_upload_busy.load() && route->handler == HandleDownload) {
+    if (s_upload_busy.load() && (route->handler == HandleDownload || route->handler == HandleThumb)) {
         return SendText(req, "503 Service Unavailable", LangString_TRANSFER_DOWNLOAD_BUSY);
     }
     return route->handler(req);
@@ -1345,7 +1599,7 @@ static bool StartHttp() {
     }
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 12;
+    config.max_uri_handlers = 16;
     config.max_open_sockets = ApRequestWorker::kMaxClients;
     config.open_fn = OpenClient;
     config.close_fn = CloseClient;
@@ -1372,6 +1626,7 @@ static bool StartHttp() {
         {"/api/files", HTTP_GET, HandleFileList},
         {"/api/storage", HTTP_GET, HandleStorage},
         {"/download", HTTP_GET, HandleDownload},
+        {"/thumb", HTTP_GET, HandleThumb},
         {"/mkdir", HTTP_POST, HandleMkdir},
         {"/delete", HTTP_POST, HandleDelete},
         {"/rename", HTTP_POST, HandleRename},

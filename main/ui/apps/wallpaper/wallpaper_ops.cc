@@ -16,6 +16,7 @@
 #include "ui/apps/wallpaper/wallpaper_screen_priv.h"
 #include "ui/apps/wallpaper/wallpaper_ui_helpers.h"
 #include "ui/common/drawing/ui_theme.h"
+#include "ui/common/drawing/font/ui_fonts.h"
 #include "ui/common/widgets/screen_common.h"
 #include "ui/common/runtime/modal.h"
 
@@ -50,6 +51,8 @@ static void ScheduleEnable(int index, bool for_standby, bool clear, bool overlay
         ESP_LOGE(TAG, "operation=select stage=allocate result=no_memory");
     }
     if (!accepted) {
+        // 未接纳即回滚乐观勾选
+        RefreshActiveName();
         ScreenShowToast(LangString_WALLPAPER_ENABLE_FAIL);
     }
     UpdateEnableButtonUi();
@@ -63,7 +66,7 @@ static bool CanSelectDisplayMode() {
            !WallpaperIsBusy() && !st.request && !st.workers.load_busy;
 }
 
-static void ApplyDisplayMode(bool overlay, bool clear) {
+static void ApplyDisplayMode(bool overlay) {
     const auto& st = Wallpaper_State();
     if (!st.ui.dialog_mask || !CanSelectDisplayMode()) {
         return;
@@ -73,10 +76,42 @@ static void ApplyDisplayMode(bool overlay, bool clear) {
     const bool selected = (for_standby ? st.standby_name : st.shutdown_name) == name;
     const bool current_overlay = Wallpaper_IsOverlay(for_standby);
     Wallpaper_CloseDialog();
-    if (!clear && selected && current_overlay == overlay) {
+    if (selected && current_overlay == overlay) {
         return;
     }
-    ScheduleEnable(st.preview.idx, for_standby, clear, overlay);
+    ScheduleEnable(st.preview.idx, for_standby, false, overlay);
+}
+
+static bool CheckToggleReady() {
+    const auto& st = Wallpaper_State();
+    if (!CanSelectDisplayMode() || st.ui.dialog_mask != nullptr) {
+        return false;
+    }
+    if (st.preview.decode_error != ImageDecodeError::kNone) {
+        char message[80] = {};
+        Wallpaper_FormatDecodeFailure(message, sizeof(message), st.preview.decode_error);
+        ScreenShowToast(message);
+        return false;
+    }
+    return true;
+}
+
+static void ToggleEnable(bool for_standby, bool for_reading) {
+    auto& st = Wallpaper_State();
+    if (!CheckToggleReady()) {
+        return;
+    }
+    const char* name = st.list.files[static_cast<size_t>(st.preview.idx)].name;
+    std::string& active = for_reading ? st.reading_name : (for_standby ? st.standby_name : st.shutdown_name);
+    const bool selected = active == name;  // 已勾选时再点即取消
+    // 先乐观更新界面状态：一次刷新即可看到勾选变化，不等后台写入完成
+    if (selected) {
+        active.clear();
+    } else {
+        active = name;
+    }
+    // 首次勾选默认全屏；模式切换通过小标签弹窗单独发起
+    ScheduleEnable(st.preview.idx, for_standby, selected, false, for_reading);
 }
 
 static void ShowDisplayModeDialog(bool for_standby) {
@@ -86,14 +121,14 @@ static void ShowDisplayModeDialog(bool for_standby) {
     }
     const char* name = st.list.files[static_cast<size_t>(st.preview.idx)].name;
     const bool selected = (for_standby ? st.standby_name : st.shutdown_name) == name;
-    const bool decode_failed = st.preview.decode_error != ImageDecodeError::kNone;
-    if (decode_failed) {
+    if (!selected) {
+        return;
+    }
+    if (st.preview.decode_error != ImageDecodeError::kNone) {
         char message[80] = {};
         Wallpaper_FormatDecodeFailure(message, sizeof(message), st.preview.decode_error);
         ScreenShowToast(message);
-        if (!selected) {
-            return;
-        }
+        return;
     }
     st.preview.enable_for_standby = for_standby;
     const bool overlay = Wallpaper_IsOverlay(for_standby);
@@ -122,35 +157,44 @@ static void ShowDisplayModeDialog(bool for_standby) {
     lv_obj_add_event_cb(card, [](lv_event_t* e) { lv_event_stop_bubbling(e); }, LV_EVENT_CLICKED, nullptr);
 
     const lv_coord_t width = card_w - 2 * (kPad + kBorderW);
-    lv_obj_t* title = lv_label_create(card);
-    lv_obj_set_width(title, width);
-    lv_obj_set_style_text_font(title, Wallpaper_UiFont(), 0);
-    lv_obj_set_style_text_color(title, UiColorForeground(), 0);
-    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(title, LangString_WALLPAPER_DISPLAY_MODE);
+    auto add_text = [&](const char* text, const lv_font_t* font) {
+        lv_obj_t* label = lv_label_create(card);
+        lv_obj_set_width(label, width);
+        lv_obj_set_style_text_font(label, font, 0);
+        lv_obj_set_style_text_color(label, UiColorForeground(), 0);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(label, text);
+        lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
+    };
+    const lv_font_t* title_font = UiFont(UiFontRole::Emphasis);
+    if (title_font == nullptr) {
+        title_font = Wallpaper_UiFont();
+    }
+    const lv_font_t* caption_font = UiFont(UiFontRole::Caption);
+    if (caption_font == nullptr) {
+        caption_font = Wallpaper_UiFont();
+    }
+    add_text(LangString_WALLPAPER_DISPLAY_MODE, title_font);
+    add_text(for_standby ? LangString_WALLPAPER_SET_STANDBY : LangString_WALLPAPER_SET_SHUTDOWN, caption_font);
 
-    auto option = [&](const char* text, bool active, lv_event_cb_t callback) {
+    auto option = [&](const char* text, bool active, bool target_overlay) {
         lv_obj_t* button = lv_obj_create(card);
         lv_obj_remove_style_all(button);
-        lv_obj_set_size(button, width * 2 / 3, kActionH);
+        lv_obj_set_size(button, width, kWpBtnH);
         Wallpaper_DisableScroll(button);
-        lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(
+            button, [](lv_event_t* e) { ApplyDisplayMode(lv_event_get_user_data(e) != nullptr); },
+            LV_EVENT_CLICKED, reinterpret_cast<void*>(static_cast<intptr_t>(target_overlay)));
         HapticAttachClick(button);
         lv_obj_t* label = lv_label_create(button);
+        lv_obj_set_style_text_font(label, Wallpaper_UiFont(), 0);
         lv_label_set_text(label, text);
         StyleActionBtn(button, label, active, true);
         lv_obj_center(label);
     };
-    if (!decode_failed) {
-        option(LangString_WALLPAPER_MODE_FULLSCREEN, selected && !overlay,
-               [](lv_event_t*) { ApplyDisplayMode(false, false); });
-        option(LangString_WALLPAPER_MODE_OVERLAY, selected && overlay,
-               [](lv_event_t*) { ApplyDisplayMode(true, false); });
-    }
-    if (selected) {
-        option(LangString_WALLPAPER_CLEAR_SELECTION, false, [](lv_event_t*) { ApplyDisplayMode(false, true); });
-    }
+    option(LangString_WALLPAPER_MODE_FULLSCREEN, !overlay, false);
+    option(LangString_WALLPAPER_MODE_OVERLAY, overlay, true);
     lv_obj_center(card);
 }
 
@@ -173,27 +217,24 @@ static void ApplyDeleteResult(const WallpaperResult& result) {
     Wallpaper_RequestPageRefresh();
 }
 
-void OnEnableShutdownClicked(lv_event_t* /*e*/) {
+void OnWallpaperShutdownToggled(lv_event_t* /*e*/) {
+    ToggleEnable(false, false);
+}
+
+void OnWallpaperStandbyToggled(lv_event_t* /*e*/) {
+    ToggleEnable(true, false);
+}
+
+void OnWallpaperReadingToggled(lv_event_t* /*e*/) {
+    ToggleEnable(false, true);
+}
+
+void OnWallpaperShutdownModeClicked(lv_event_t* /*e*/) {
     ShowDisplayModeDialog(false);
 }
 
-void OnEnableStandbyClicked(lv_event_t* /*e*/) {
+void OnWallpaperStandbyModeClicked(lv_event_t* /*e*/) {
     ShowDisplayModeDialog(true);
-}
-
-void OnEnableReadingClicked(lv_event_t* /*e*/) {
-    const auto& st = Wallpaper_State();
-    if (!CanSelectDisplayMode() || st.ui.dialog_mask) {
-        return;
-    }
-    if (st.preview.decode_error != ImageDecodeError::kNone) {
-        char message[80] = {};
-        Wallpaper_FormatDecodeFailure(message, sizeof(message), st.preview.decode_error);
-        ScreenShowToast(message);
-        return;
-    }
-    const bool selected = st.reading_name == st.list.files[static_cast<size_t>(st.preview.idx)].name;
-    ScheduleEnable(st.preview.idx, false, selected, false, true);
 }
 
 

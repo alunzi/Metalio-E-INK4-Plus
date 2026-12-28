@@ -10,7 +10,7 @@
 struct WifiSetupSession;
 using WifiSetupSessionPtr = std::shared_ptr<WifiSetupSession>;
 
-enum class WifiSetupOperation { Scan, Connect, SetDefault, Remove, Clear, ConnectTemporary };
+enum class WifiSetupOperation { Scan, Connect, SetDefault, Remove, Clear, ConnectTemporary, Adopt };
 enum class WifiSetupStage { Queued, Initializing, Scanning, Connecting };
 
 struct WifiSetupAccessPoint {
@@ -41,6 +41,7 @@ WifiSetupSessionPtr WifiSetupOpen(bool transfer);
 /**
  * @brief 提交扫描、连接或配置修改；忙碌时未接纳，密码仅由工作上下文持有。
  * @note ConnectTemporary 不保存网络、不接管连接、不启动传输，允许在 4G 模式下测试 Wi-Fi。
+ * @note Adopt 复用当前已连接的 STA 直接启动文件服务，不重启驱动，失败由调用方回退扫描。
  */
 WifiSetupRequest WifiSetupSubmit(const WifiSetupSessionPtr& session, WifiSetupOperation operation,
                                 const std::string& ssid = {}, const std::string& password = {});

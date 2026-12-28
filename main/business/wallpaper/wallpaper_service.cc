@@ -189,7 +189,11 @@ static WallpaperRequest SubmitWallpaper(const std::shared_ptr<WallpaperResult>& 
                         ESP_LOGE(TAG, "operation=run kind=%u stage=allocate result=no_memory", unsigned(result->operation));
                     }
                 }
-                if (result->succeeded > 0 || (result->operation == WallpaperOperation::Delete && result->failed > 0)) {
+                // 只有保存/删除会改变壁纸目录；勾选启用目标壁纸不改文件，不能失效缩略图与列表视图。
+                const bool list_changed =
+                    (result->operation == WallpaperOperation::Save && result->succeeded > 0) ||
+                    (result->operation == WallpaperOperation::Delete && (result->succeeded > 0 || result->failed > 0));
+                if (list_changed) {
                     ClearListThumbnailCache();
                     s_revision.fetch_add(1, std::memory_order_release);
                 }

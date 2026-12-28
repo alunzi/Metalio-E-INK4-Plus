@@ -104,6 +104,7 @@ void Network_OnScreenUnload(lv_event_t* /*e*/) {
     }
     Network_State().transfer_scan_pending = false;
     Network_State().transfer_scan_message.clear();
+    Network_State().transfer_adopted = false;
     Network_ClosePasswordPage();
     Network_CloseStatusOverlay();
     Network_StopForScreen();
@@ -278,6 +279,7 @@ lv_obj_t* NetworkScreen::Create() {
     CloseTransfer();
     Network_State().generation.fetch_add(1);
     Network_State().transfer_mode = false;
+    Network_State().transfer_adopted = false;
     Network_State().retry_ssid.clear();
     Network_State().transfer_info = {};
     Network_State().screen_active = true;
@@ -397,6 +399,7 @@ void NetworkScreen::BuildTransfer(lv_obj_t* parent) {
     st.generation.fetch_add(1);
     st.settings_mode = false;
     st.transfer_mode = true;
+    st.transfer_adopted = false;
     st.transfer_info = {};
     st.transfer_scan_pending = false;
     st.transfer_scan_message.clear();
@@ -436,7 +439,7 @@ void NetworkScreen::BuildTransfer(lv_obj_t* parent) {
     lv_obj_set_size(st.ui.pwd_page, LV_PCT(100), LV_PCT(100));
     lv_obj_add_flag(st.ui.pwd_page, LV_OBJ_FLAG_FLOATING);
     Network_BindWifiSetup(parent);
-    Network_ScheduleScan();
+    Network_ScheduleAdopt();
     Network_RebuildListPage();
 }
 

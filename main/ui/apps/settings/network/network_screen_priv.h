@@ -101,6 +101,7 @@ struct NetworkUiState {
     bool settings_detail = false;  // 正在查看网络详情，扫描结果不替换详情
     bool settings_list_dirty = false;  // 手指释放后再更新扫描列表
     bool transfer_mode = false;      // 连接后提供局域网文件传输
+    bool transfer_adopted = false;   // 复用已连接 STA 直接开启传输（未重新扫描）
     ApTransferInfo transfer_info{};  // 已启动服务的网址
     std::atomic<bool> screen_active{false};
     std::atomic<bool> scan_in_progress{false};
@@ -128,6 +129,9 @@ void Network_RebuildListPage();
 
 /** @brief 进入后自动扫一次 */
 void Network_ScheduleScan();
+
+/** @brief 进入后若已连接则直接复用现有 STA 开启传输，否则回退扫描 */
+void Network_ScheduleAdopt();
 
 /** @brief 调度连接指定 SSID */
 void Network_ScheduleConnect(const std::string& ssid, const std::string& password);

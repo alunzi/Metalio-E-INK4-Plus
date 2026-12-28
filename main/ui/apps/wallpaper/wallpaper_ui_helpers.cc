@@ -8,6 +8,7 @@
 #include "assets/lang_wallpaper.h"
 #include "business/reader/reader.h"
 #include "business/reader/text_encoding.h"
+#include "business/wallpaper/wallpaper_active.h"
 #include "ui/common/drawing/font/ui_fonts.h"
 #include "ui/common/widgets/screen_text.h"
 #include "ui/common/widgets/storage_error_text.h"
@@ -98,7 +99,7 @@ void StyleActionBtn(lv_obj_t* btn, lv_obj_t* lbl, bool filled, bool enabled) {
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(btn, UiColorForeground(), 0);
     lv_obj_set_style_border_width(btn, kBorderW, 0);
-    lv_obj_set_style_radius(btn, kBtnRadius, 0);
+    lv_obj_set_style_radius(btn, kWpBtnR, 0);
     if (enabled) {
         lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_clear_state(btn, LV_STATE_DISABLED);
@@ -113,108 +114,170 @@ void StyleActionBtn(lv_obj_t* btn, lv_obj_t* lbl, bool filled, bool enabled) {
     }
 }
 
-void UpdatePreviewMeta() {
-    if (!Wallpaper_State().screen_alive || Wallpaper_State().ui.preview_meta == nullptr) {
+void WallpaperStyleCheck(lv_obj_t* box, bool on) {
+    if (box == nullptr) {
         return;
     }
-    lv_obj_clean(Wallpaper_State().ui.preview_meta);
-    if (Wallpaper_State().preview.idx < 0 ||
-        Wallpaper_State().preview.idx >= static_cast<int>(Wallpaper_State().list.files.size())) {
+    // 已为同一状态时不再改样式，避免重复局刷
+    if ((lv_obj_get_user_data(box) != nullptr) == on) {
         return;
     }
-    const FileEntry& fe = Wallpaper_State().list.files[static_cast<size_t>(Wallpaper_State().preview.idx)];
-
-    // 删除/保存状态放在文件大小左侧，不盖预览图
-    const char* left_hint = nullptr;
-    if (Wallpaper_OperationPending(WallpaperOperation::Save)) {
-        left_hint = LangString_WALLPAPER_SAVING;
-    } else if (Wallpaper_OperationPending(WallpaperOperation::Delete)) {
-        left_hint = LangString_WALLPAPER_DELETING;
-    }
-    if (left_hint != nullptr) {
-        lv_obj_t* hint = lv_label_create(Wallpaper_State().ui.preview_meta);
-        lv_label_set_text(hint, left_hint);
-        lv_obj_set_style_text_font(hint, Wallpaper_UiFont(), 0);
-        lv_obj_set_style_text_color(hint, UiColorForeground(), 0);
-        lv_obj_clear_flag(hint, LV_OBJ_FLAG_CLICKABLE);
-    }
-
-    auto make_chip = [&](const char* text, bool filled) {
-        lv_obj_t* chip = lv_obj_create(Wallpaper_State().ui.preview_meta);
-        lv_obj_remove_style_all(chip);
-        lv_obj_set_height(chip, kPreviewChipH);
-        lv_obj_set_width(chip, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(chip, 12, 0);
-        lv_obj_set_style_border_width(chip, kBorderW, 0);
-        lv_obj_set_style_border_color(chip, UiColorForeground(), 0);
-        lv_obj_set_style_radius(chip, kBtnRadius, 0);
-        lv_obj_set_style_bg_color(chip, filled ? UiColorForeground() : UiColorBackground(), 0);
-        lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
-        lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_clear_flag(chip, LV_OBJ_FLAG_CLICKABLE);
-        Wallpaper_DisableScroll(chip);
-        lv_obj_t* lbl = lv_label_create(chip);
-        lv_label_set_text(lbl, text);
-        lv_obj_set_style_text_font(lbl, Wallpaper_UiFont(), 0);
-        lv_obj_set_style_text_color(lbl, filled ? UiColorBackground() : UiColorForeground(), 0);
-        lv_obj_clear_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
-    };
-
-    char size_buf[24];
-    FormatFileSize(size_buf, sizeof(size_buf), fe.size_bytes);
-    make_chip(size_buf, false);
-    if (Wallpaper_State().shutdown_name == fe.name) {
-        make_chip(LangString_WALLPAPER_CHIP_SHUTDOWN, true);
-    }
-    if (Wallpaper_State().standby_name == fe.name) {
-        make_chip(LangString_WALLPAPER_CHIP_STANDBY, true);
+    lv_obj_set_user_data(box, on ? reinterpret_cast<void*>(1) : nullptr);
+    lv_obj_set_style_bg_color(box, on ? UiColorForeground() : UiColorBackground(), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_t* check = lv_obj_get_child(box, 0);
+    if (check != nullptr) {
+        if (on) {
+            lv_obj_clear_flag(check, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(check, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 }
 
+void UpdatePreviewMeta() {
+    auto& state = Wallpaper_State();
+    if (!state.screen_alive || state.ui.preview_meta == nullptr) {
+        return;
+    }
+    const int index = state.preview.idx;
+    if (index < 0 || index >= static_cast<int>(state.list.files.size())) {
+        lv_obj_clean(state.ui.preview_meta);
+        state.preview.meta_index = -1;
+        state.preview.meta_hint = 0;
+        return;
+    }
+    const uint8_t meta_hint = Wallpaper_OperationPending(WallpaperOperation::Save)  ? 1
+                              : Wallpaper_OperationPending(WallpaperOperation::Delete) ? 2
+                                                                                       : 0;
+    if (index == state.preview.meta_index && meta_hint == state.preview.meta_hint) {
+        return;  // 同一张壁纸且提示未变，不重建标签
+    }
+    state.preview.meta_index = index;
+    state.preview.meta_hint = meta_hint;
+    lv_obj_clean(state.ui.preview_meta);
+    const FileEntry& fe = state.list.files[static_cast<size_t>(index)];
+    const lv_font_t* name_font = UiFont(UiFontRole::CaptionEmphasis);
+    const lv_font_t* small_font = UiFont(UiFontRole::Caption);
+    if (name_font == nullptr) {
+        name_font = small_font != nullptr ? small_font : Wallpaper_UiFont();
+    }
+    if (small_font == nullptr) {
+        small_font = Wallpaper_UiFont();
+    }
+    auto make_label = [&](const char* text, const lv_font_t* font) {
+        lv_obj_t* lbl = lv_label_create(state.ui.preview_meta);
+        lv_obj_set_style_text_font(lbl, font, 0);
+        lv_obj_set_style_text_color(lbl, UiColorForeground(), 0);
+        lv_obj_clear_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
+        lv_label_set_text(lbl, text);
+        return lbl;
+    };
+
+    const char* hint = nullptr;
+    if (Wallpaper_OperationPending(WallpaperOperation::Save)) {
+        hint = LangString_WALLPAPER_SAVING;
+    } else if (Wallpaper_OperationPending(WallpaperOperation::Delete)) {
+        hint = LangString_WALLPAPER_DELETING;
+    }
+    char size_buf[24];
+    FormatFileSize(size_buf, sizeof(size_buf), fe.size_bytes);
+
+    const lv_coord_t gap = 12;
+    const lv_coord_t content_w = Wallpaper_ContentWidth();
+    const lv_coord_t size_w = ScreenMeasureTextWidth(small_font, size_buf);
+    const lv_coord_t hint_w = hint != nullptr ? ScreenMeasureTextWidth(small_font, hint) : 0;
+    const int items = hint != nullptr ? 3 : 2;
+    lv_coord_t name_w = content_w - size_w - hint_w - (items - 1) * gap;
+    if (name_w < UiSx(80)) {
+        name_w = UiSx(80);
+    }
+
+    auto* name_lbl = make_label(fe.name, name_font);
+    lv_obj_set_width(name_lbl, name_w);
+    lv_obj_set_height(name_lbl, name_font->line_height);
+    lv_label_set_long_mode(name_lbl, LV_LABEL_LONG_DOT);
+
+    if (hint != nullptr) {
+        auto* hint_lbl = make_label(hint, small_font);
+        lv_obj_set_width(hint_lbl, hint_w);
+        lv_obj_set_height(hint_lbl, small_font->line_height);
+    }
+    // 大小直接以辅助字号右对齐，不再套描边方框，避免抢文件名
+    auto* size_lbl = make_label(size_buf, small_font);
+    lv_obj_set_width(size_lbl, size_w);
+    lv_obj_set_height(size_lbl, small_font->line_height);
+    lv_obj_set_style_text_align(size_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+}
+
+static void WpSetFlag(lv_obj_t* obj, lv_obj_flag_t flag, bool on) {
+    if (obj == nullptr || lv_obj_has_flag(obj, flag) == on) {
+        return;
+    }
+    if (on) {
+        lv_obj_add_flag(obj, flag);
+    } else {
+        lv_obj_clear_flag(obj, flag);
+    }
+}
+
+static void WpSetLabelText(lv_obj_t* label, const char* text) {
+    if (label == nullptr || text == nullptr) {
+        return;
+    }
+    const char* cur = lv_label_get_text(label);
+    if (cur != nullptr && std::strcmp(cur, text) == 0) {
+        return;
+    }
+    lv_label_set_text(label, text);
+}
+
 void UpdateEnableButtonUi() {
-    const auto& state = Wallpaper_State();
+    auto& state = Wallpaper_State();
     if (!state.screen_alive) {
         return;
     }
     UpdatePreviewMeta();
     const int index = state.preview.idx;
     const bool valid = index >= 0 && index < static_cast<int>(state.list.files.size());
-    const char* name = valid ? state.list.files[index].name : nullptr;
+    const char* name = valid ? state.list.files[static_cast<size_t>(index)].name : nullptr;
     const bool busy = Wallpaper_OperationPending(WallpaperOperation::Select) ||
                       Wallpaper_OperationPending(WallpaperOperation::Delete) ||
                       Wallpaper_OperationPending(WallpaperOperation::Save) ||
                       state.workers.load_busy.load() || state.preview.adjust_open;
 
-    auto paint = [&](lv_obj_t* btn, lv_obj_t* lbl, const std::string& selected,
-                     const char* idle_text, const char* on_text) {
-        if (btn == nullptr || lbl == nullptr) {
-            return;
-        }
-        const bool is_on = valid && selected == name;
-        lv_label_set_text(lbl, is_on ? on_text : idle_text);
-        StyleActionBtn(btn, lbl, is_on, valid && !busy);
+    auto apply = [&](lv_obj_t* row, lv_obj_t* box, lv_obj_t* tag, lv_obj_t* tag_lbl, bool on, bool for_standby) {
+        WpSetFlag(row, LV_OBJ_FLAG_CLICKABLE, valid && !busy);
+        WallpaperStyleCheck(box, on);
+        WpSetFlag(box, LV_OBJ_FLAG_CLICKABLE, valid && !busy);
+        WpSetLabelText(tag_lbl, Wallpaper_IsOverlay(for_standby) ? LangString_WALLPAPER_MODE_OVERLAY_SHORT
+                                                                 : LangString_WALLPAPER_MODE_FULL_SHORT);
+        WpSetFlag(tag, LV_OBJ_FLAG_HIDDEN, !on);
+        WpSetFlag(tag, LV_OBJ_FLAG_CLICKABLE, on && valid && !busy);
     };
 
-    paint(state.ui.enable_shutdown_btn, state.ui.enable_shutdown_lbl, state.shutdown_name,
-          LangString_WALLPAPER_SET_SHUTDOWN, LangString_WALLPAPER_SHUTDOWN_ON);
-    paint(state.ui.enable_standby_btn, state.ui.enable_standby_lbl, state.standby_name,
-          LangString_WALLPAPER_SET_STANDBY, LangString_WALLPAPER_STANDBY_ON);
-    paint(state.ui.enable_reading_btn, state.ui.enable_reading_lbl, state.reading_name,
-          LangString_WALLPAPER_SET_READING, LangString_WALLPAPER_READING_ON);
+    const bool shutdown_on = valid && state.shutdown_name == name;
+    const bool standby_on = valid && state.standby_name == name;
+    const bool reading_on = valid && state.reading_name == name;
+    apply(state.ui.shutdown_row, state.ui.shutdown_check, state.ui.shutdown_tag, state.ui.shutdown_tag_lbl,
+          shutdown_on, false);
+    apply(state.ui.standby_row, state.ui.standby_check, state.ui.standby_tag, state.ui.standby_tag_lbl, standby_on,
+          true);
+    apply(state.ui.reading_row, state.ui.reading_check, nullptr, nullptr, reading_on, false);
 }
 
 void UpdateDeleteButtonUi() {
-    if (!Wallpaper_State().screen_alive || Wallpaper_State().ui.delete_btn == nullptr ||
-        Wallpaper_State().ui.delete_lbl == nullptr) {
+    auto& state = Wallpaper_State();
+    if (!state.screen_alive || state.ui.delete_btn == nullptr) {
         return;
     }
-    const bool ok_idx = Wallpaper_State().preview.idx >= 0 &&
-                        Wallpaper_State().preview.idx < static_cast<int>(Wallpaper_State().list.files.size());
-    const bool busy = Wallpaper_OperationPending(WallpaperOperation::Delete) || Wallpaper_OperationPending(WallpaperOperation::Select) ||
-                      Wallpaper_State().workers.load_busy.load() || Wallpaper_OperationPending(WallpaperOperation::Save) ||
-                      Wallpaper_State().preview.adjust_open;
-    StyleActionBtn(Wallpaper_State().ui.delete_btn, Wallpaper_State().ui.delete_lbl, false, ok_idx && !busy);
+    const bool ok_idx = state.preview.idx >= 0 &&
+                        state.preview.idx < static_cast<int>(state.list.files.size());
+    const bool busy = Wallpaper_OperationPending(WallpaperOperation::Delete) ||
+                      Wallpaper_OperationPending(WallpaperOperation::Select) ||
+                      state.workers.load_busy.load() || Wallpaper_OperationPending(WallpaperOperation::Save) ||
+                      state.preview.adjust_open;
+    WpSetFlag(state.ui.delete_btn, LV_OBJ_FLAG_CLICKABLE, ok_idx && !busy);
 }
 
 // 创建角标底座；外框与内框留白后用于绘制图标。

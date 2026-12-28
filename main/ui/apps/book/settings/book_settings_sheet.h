@@ -79,6 +79,9 @@ void ResetReadingSheetLiveRefs();
 /** @brief 获取阅读卡片统一标题栏高度。 */
 int ReadingSheetHeaderHeight();
 
+/** @brief 字体行即时选中态：界面先切勾选/粗体，实际字体加载由排版防抖延后应用。 */
+void SheetPreviewFontSelection(const char* file);
+
 /** @brief 构建阅读卡片标题、返回及可选恢复按钮，统一分配可用宽度。 */
 void BuildReadingSheetHeader(lv_obj_t* header, const char* title, lv_event_cb_t back_event, bool back_arrow,
                              lv_event_cb_t reset_event);

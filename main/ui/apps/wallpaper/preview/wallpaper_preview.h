@@ -14,6 +14,12 @@ void RequestPreviewLoadAfterFrame();
 /** @brief 打开壁纸预览 */
 void OpenPreview(int index);
 
+/** @brief 列表点击：后台预解码完成后直接进入预览，避免空页与中间帧 */
+void RequestOpenPreview(int index);
+
+/** @brief 取消尚未完成的预解码进入 */
+void CancelPreviewOpen();
+
 /** @brief 关闭壁纸预览 */
 void ClosePreview();
 

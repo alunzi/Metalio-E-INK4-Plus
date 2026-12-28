@@ -1543,6 +1543,9 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(WALLPAPER_SAVE, "保存", "Save")                                                                                                                                                      \
     X(WALLPAPER_SAVE_AS, "另存为", "Save as")                                                                                                                                              \
     X(WALLPAPER_SAVE_FAIL, "保存失败", "Save failed")                                                                                                                                      \
+    X(WALLPAPER_ROTATED_FMT, "已旋转 %d°", "Rotated %d°")                                                                                                                                  \
+    X(WALLPAPER_MIRRORED_ON, "已镜像", "Mirrored")                                                                                                                                         \
+    X(WALLPAPER_MIRRORED_OFF, "未镜像", "Not mirrored")                                                                                                                                    \
     X(WALLPAPER_SAVING, "正在保存…", "Saving…")                                                                                                                                            \
     X(WALLPAPER_SELECTED_FMT, "已选 %d", "Selected %d")                                                                                                                                    \
     X(WALLPAPER_SET_SHUTDOWN, "设为关机", "Set as power-off")                                                                                                                              \
@@ -1554,6 +1557,12 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(WALLPAPER_MODE_FULLSCREEN, "全屏壁纸", "Fullscreen wallpaper")                                                                                                                       \
     X(WALLPAPER_MODE_OVERLAY, "透明壁纸", "Transparent wallpaper")                                                                                                                         \
     X(WALLPAPER_CLEAR_SELECTION, "取消设置", "Clear selection")                                                                                                                            \
+    X(WALLPAPER_DETAIL_TITLE, "壁纸详情", "Wallpaper details")                                                                                                                              \
+    X(WALLPAPER_GROUP_SET, "设为壁纸", "Set wallpaper")                                                                                                                                     \
+    X(WALLPAPER_GROUP_ACTIONS, "操作", "Actions")                                                                                                                                           \
+    X(WALLPAPER_MULTI_HINT, "可多选", "Multi-select")                                                                                                                                       \
+    X(WALLPAPER_MODE_FULL_SHORT, "全屏", "Full")                                                                                                                                            \
+    X(WALLPAPER_MODE_OVERLAY_SHORT, "透明", "Overlay")                                                                                                                                      \
     X(WALLPAPER_SHUTDOWN_ON, "已设为关机", "Power-off selected")                                                                                                                           \
     X(WALLPAPER_STANDBY_ON, "已设为待机", "Standby selected") \
     X(SETTINGS_DEVICE_INFORMATION, "用户信息", "User information") \
@@ -1732,7 +1741,17 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(FILES_SORT_SIZE_ASC, "按文件大小（从小到大）", "File size (smallest first)") \
     X(FILES_NAME_INVALID, "文件名含无效字符", "File name contains invalid characters") \
     X(FILES_NAME_TOO_LONG, "文件名超过 246 字节，请缩短名称（中文通常占 3 字节）", "File name exceeds 246 bytes. Shorten it (a Chinese character usually uses 3 bytes).") \
-    X(WORKBUDDY_TITLE, "WorkBuddy", "WorkBuddy")
+    X(WORKBUDDY_TITLE, "WorkBuddy", "WorkBuddy") \
+    X(BOOK_GROUP_LAYOUT, "阅读版式", "Layout") \
+    X(BOOK_GROUP_DISPLAY, "显示效果", "Display") \
+    X(BOOK_GROUP_INTERACTION, "界面与交互", "Interface") \
+    X(BOOK_FONT_SIZE_LABEL, "字号", "Size") \
+    X(BOOK_AUDIOBOOK_VOICE_SECTION, "音色", "Voice") \
+    X(BOOK_AUDIOBOOK_TIMER_SECTION, "定时时长", "Timer length") \
+    X(BOOK_AUDIOBOOK_PREVIEWING, "试听中", "Playing") \
+    X(COMMON_MULTI_SELECT, "多选", "Select") \
+    X(BOOK_BOOKMARK_ADD, "添加", "Add") \
+    X(BOOK_BOOKMARK_REMOVE, "移除", "Remove")
 
 // 构建时导出，网页及协议文案不进入固件运行时语言指针表。
 #define LANG_EXTERNAL_LITERAL_LIST(X) \
@@ -1764,21 +1783,17 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(WEB_FILEMAN_CLOUDZAO_FILE_MANAGER, "CloudZao文件管理", "CloudZao File Manager") \
     X(WEB_FILEMAN_SWITCH_THEME, "切换外观", "Switch theme") \
     X(WEB_FILEMAN_READING_SD_CARD_STATUS, "正在读取 SD 卡状态…", "Reading SD card status...") \
-    X(WEB_FILEMAN_UPLOAD_FILES_TO_THEIR_DESIGNATED_FOLDERS, "需注意上传的文件需放在指定目录下", "Upload files to their designated folders") \
     X(WEB_FILEMAN_FONTS_TO_CONVERT, "待转换字体", "Fonts to convert") \
     X(WEB_FILEMAN_BOOKS, "书籍", "Books") \
     X(WEB_FILEMAN_WALLPAPERS, "壁纸", "Wallpapers") \
     X(WEB_FILEMAN_FONTS, "字体", "Fonts") \
     X(WEB_FILEMAN_AUTO_SORT, "自动分类", "Auto-sort") \
-    X(WEB_FILEMAN_DETECT_FILE_TYPES_AND_UPLOAD_THEM_TO_THEIR_DESIGNATED_FOLDERS, "开启后自动识别文件后缀，上传时自动保存到对应目录", "Detect file types and upload them to their designated folders.") \
-    X(WEB_FILEMAN_SELECTED_0, "已选 0 项", "Selected 0") \
     X(WEB_FILEMAN_FILE_NAME_CONTAINS_INVALID_CHARACTERS, "文件名含无效字符", "File name contains invalid characters") \
     X(WEB_FILEMAN_FILE_NAME_EXCEEDS_246_BYTES_SHORTEN_IT_A_CHINESE_CHARACTER_USUALL, "文件名超过 246 字节，请缩短名称（中文通常占 3 字节）", "File name exceeds 246 bytes. Shorten it (a Chinese character usually uses 3 bytes).") \
     X(WEB_FILEMAN_SAVE_PATH_IS_TOO_LONG_CHOOSE_A_FOLDER_CLOSER_TO_THE_ROOT, "保存路径过长，请选择更浅的目录", "Save path is too long. Choose a folder closer to the root.") \
     X(WEB_FILEMAN_OPERATION_INCOMPLETE, "操作未完成", "Operation incomplete") \
     X(WEB_FILEMAN_RELOAD, "重新加载", "Reload") \
     X(WEB_FILEMAN_ROOT_FOLDER, "根目录", "Root folder") \
-    X(WEB_FILEMAN_UPLOAD_FILES, "上传文件", "Upload files") \
     X(WEB_FILEMAN_NEW_FOLDER, "新建文件夹", "New folder") \
     X(WEB_FILEMAN_FOLDER_NAME, "文件夹名称", "Folder name") \
     X(WEB_FILEMAN_FOLDER, "文件夹", "Folder") \
@@ -1791,13 +1806,9 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(WEB_FILEMAN_LOADING, "载入中", "Loading") \
     X(WEB_FILEMAN_CANNOT_READ_FOLDER, "无法读取目录", "Cannot read folder") \
     X(WEB_FILEMAN_PARENT_FOLDER, "上级目录", "Parent folder") \
-    X(WEB_FILEMAN_SAVE_TO, "保存到：", "Save to: ") \
-    X(WEB_FILEMAN_SAVE_TO_2, "保存到", "Save to") \
     X(WEB_FILEMAN_CHOOSE_FILES, "选择文件", "Choose files") \
-    X(WEB_FILEMAN_NO_MORE_FOLDERS, "已到底~", "No more folders") \
     X(WEB_FILEMAN_OPERATION_FAILED_REFRESH_TO_CHECK_THEN_RETRY, "操作失败，请刷新确认后重试", "Operation failed. Refresh to check, then retry.") \
     X(WEB_FILEMAN_WAIT_FOR_THE_UPLOAD_TO_FINISH_BEFORE_DOWNLOADING, "上传期间暂不支持下载，请完成后重试", "Wait for the upload to finish before downloading.") \
-    X(WEB_FILEMAN_SELECTED, "已选 ", "Selected ") \
     X(WEB_FILEMAN_ITEMS, " 项", " items") \
     X(WEB_FILEMAN_THIS_FOLDER_IS_EMPTY, "当前为空目录", "This folder is empty") \
     X(WEB_FILEMAN_SD_CARD_FREE, "SD 卡剩余 ", "SD card free: ") \
@@ -1814,16 +1825,9 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(WEB_FILEMAN_FAILED, "失败", "Failed") \
     X(WEB_FILEMAN_NAME_CONFLICTS, "同名文件 · ", "Name conflicts · ") \
     X(WEB_FILEMAN_UPLOAD_HISTORY, "上传记录 ", "Upload history ") \
-    X(WEB_FILEMAN_COMPLETED_2, "完成 ", "Completed ") \
-    X(WEB_FILEMAN_FAILED_2, " · 失败 ", " · Failed ") \
-    X(WEB_FILEMAN_CANCELLED_2, " · 取消 ", " · Cancelled ") \
     X(WEB_FILEMAN_CANCEL_REMAINING_UPLOADS, "取消剩余上传", "Cancel remaining uploads") \
     X(WEB_FILEMAN_CLEAR_HISTORY, "清除记录", "Clear history") \
-    X(WEB_FILEMAN_THE_CURRENT_FILE_IS_BEING_SAVED_AND_CANNOT_BE_CANCELLED_QUEUED_UP, "当前文件正在设备保存，无法取消；可取消后续等待任务。", "The current file is being saved and cannot be cancelled. Queued uploads can be cancelled.") \
-    X(WEB_FILEMAN_FILES_UPLOAD_AND_SAVE_IN_ORDER_KEEP_THIS_PAGE_IN_THE_FOREGROUND, "依次上传并保存，传输期间请保持页面在前台。", "Files upload and save in order. Keep this page in the foreground.") \
-    X(WEB_FILEMAN_DEVICE_PROGRESS_UNAVAILABLE_RETRYING, "设备进度暂不可用，正在重试…", "Device progress unavailable. Retrying...") \
     X(WEB_FILEMAN_CAPACITY_CHECK_FAILED_TRY_AGAIN, "容量校验失败，请重试", "Capacity check failed. Try again.") \
-    X(WEB_FILEMAN_UPLOADING, "上传中", "Uploading") \
     X(WEB_FILEMAN_UPLOAD_FAILED, "上传失败", "Upload failed") \
     X(WEB_FILEMAN_CAPACITY_CHECK_TIMED_OUT_CONNECT_TO_THE_DEVICE_HOTSPOT_OR_THE_WI, "容量检查超时，请确认已连接设备热点或传输页所示 WIFI 后重试", "Capacity check timed out. Connect to the device hotspot or the Wi-Fi shown on the transfer page and retry.") \
     X(WEB_FILEMAN_CANNOT_CONNECT_TO_THE_DEVICE_CONNECT_TO_ITS_HOTSPOT_OR_THE_WI_FI, "无法连接设备，请确认已连接设备热点或传输页所示 WIFI 后重试", "Cannot connect to the device. Connect to its hotspot or the Wi-Fi shown on the transfer page and retry.") \
@@ -1878,11 +1882,50 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(WEB_FILEMAN_FILES_OR_FOLDERS_PROCESSED, " 个文件或文件夹，已处理 ", " files or folders; processed ") \
     X(WEB_FILEMAN_OK, "确定", "OK") \
     X(WEB_FILEMAN_REFRESH, "刷新", "Refresh") \
-    X(WEB_FILEMAN_NEW, "新建", "New") \
     X(WEB_FILEMAN_RETRY, "重试", "Retry") \
-    X(WEB_FILEMAN_UPLOAD, "上传", "Upload") \
     X(WEB_FILEMAN_DELETE_2, "删除", "Delete") \
     X(WEB_FILEMAN_CANCEL, "取消", "Cancel") \
+    X(WEB_FILEMAN_WEB_TRANSFER_TITLE, "网页传书", "Web Transfer") \
+    X(WEB_FILEMAN_ALL_FILES, "全部文件", "All files") \
+    X(WEB_FILEMAN_SAVED_DIRECTLY_HERE, "上传后直接保存到这里，不用再进目录", "Uploads go straight into this folder — no folder navigation needed") \
+    X(WEB_FILEMAN_DROP_FILES_HERE, "把文件拖到这里", "Drop files here") \
+    X(WEB_FILEMAN_SUPPORTED_FORMATS, "可多选 · 支持 ", "Multiple files · supports ") \
+    X(WEB_FILEMAN_DROP_TO_CURRENT, "拖入文件或点击选择，上传到当前目录", "Drop or tap to choose files for the current folder:") \
+    X(WEB_FILEMAN_AUTO_SORT_NOTE, "开启后，上传的文件会按类型自动存到 书籍 / 壁纸 / 字体 / 待转换字体 对应目录", "When on, uploads are sorted into the Books / Wallpapers / Fonts / TTF folders by type") \
+    X(WEB_FILEMAN_BOOKS_TITLE, "设备上的书籍", "Books on device") \
+    X(WEB_FILEMAN_WALLPAPERS_TITLE, "设备上的壁纸", "Wallpapers on device") \
+    X(WEB_FILEMAN_FONTS_TITLE, "设备上的字体", "Fonts on device") \
+    X(WEB_FILEMAN_TTF_TITLE, "TTF / OTF 字体", "TTF / OTF fonts") \
+    X(WEB_FILEMAN_NO_BOOKS_TITLE, "还没有书籍", "No books yet") \
+    X(WEB_FILEMAN_NO_BOOKS_SUB, "把文件拖到上方，或点击「选择文件」上传第一本", "Drop files above or tap Choose files to upload your first book") \
+    X(WEB_FILEMAN_NO_WALLPAPERS_TITLE, "还没有壁纸", "No wallpapers yet") \
+    X(WEB_FILEMAN_NO_WALLPAPERS_SUB, "把图片拖到上方，上传后在设备「壁纸」里设为关机 / 待机 / 阅读背景", "Drop images above, then pick them under Wallpaper on the device") \
+    X(WEB_FILEMAN_NO_FONTS_TITLE, "还没有字体包", "No font packages yet") \
+    X(WEB_FILEMAN_NO_FONTS_SUB, "这里放设备直接可用的 .ef / .fontpack 字体", ".ef / .fontpack fonts that the device uses directly go here") \
+    X(WEB_FILEMAN_NO_TTF_TITLE, "还没有 TTF / OTF", "No TTF / OTF yet") \
+    X(WEB_FILEMAN_NO_TTF_SUB, "拖入字体文件后，可到设备「阅读设置 → 字体」中使用", "Upload a font, then use it in Reading Settings → Fonts on the device") \
+    X(WEB_FILEMAN_BOOKS_HINT, "上传完成后，在设备「书架」中即可看到。", "Uploaded books show up in Bookshelf on the device.") \
+    X(WEB_FILEMAN_WALLPAPERS_HINT, "上传后到设备「壁纸」里设为关机 / 待机 / 阅读背景，也可在壁纸详情中调整。", "After uploading, set it as shutdown / standby / reading background in Wallpaper; fine-tune it in wallpaper details.") \
+    X(WEB_FILEMAN_FONTS_HINT, "在设备「阅读设置 → 字体」里选择要用的字体；删除字体后会自动回退到内置字体。", "Choose fonts in Reading Settings → Fonts on the device; deleting a font falls back to the built-in one.") \
+    X(WEB_FILEMAN_TTF_HINT, "字体文件较大，上传期间请保持本页在前台。", "Font files are large; keep this page in the foreground while uploading.") \
+    X(WEB_FILEMAN_TTF_NOTICE, "这些字体不会自动安装成 .ef。可在设备「阅读设置 → 字体」中直接选用：固件会用 FreeType 按字号实时渲染矢量字形（约 20–80px，带字形缓存）；也可以用设备上的「导入 TTF」把某个字号转成 .ef 位图字体。", "These fonts are not installed as .ef automatically. They can be used directly in Reading Settings → Fonts: FreeType renders the vector glyphs at the chosen size (about 20–80px, with glyph cache). You can also use Import TTF on the device to convert one size into an .ef bitmap font.") \
+    X(WEB_FILEMAN_ALL_HINT, "全部文件适合整理目录、移动或清理；日常传书直接用上面几个分类标签更快。", "All files is for tidying folders, moving or cleaning up; the category tabs above are faster for everyday transfers.") \
+    X(WEB_FILEMAN_ALL_EMPTY_SUB, "可以把文件拖到上方，或回到上一级目录", "Drop files above or go back to the parent folder") \
+    X(WEB_FILEMAN_DELETE_SELECTED, "删除所选", "Delete selected") \
+    X(WEB_FILEMAN_NAME, "名称", "Name") \
+    X(WEB_FILEMAN_SIZE, "大小", "Size") \
+    X(WEB_FILEMAN_ACTIONS, "操作", "Actions") \
+    X(WEB_FILEMAN_SELECT_ALL, "全选", "Select all") \
+    X(WEB_FILEMAN_CURRENT_PATH, "当前路径", "Current path") \
+    X(WEB_FILEMAN_PAGE_PREV, "上一页", "Previous page") \
+    X(WEB_FILEMAN_PAGE_NEXT, "下一页", "Next page") \
+    X(WEB_FILEMAN_VIEW_IMAGE, "查看大图", "View image") \
+    X(WEB_FILEMAN_CLOSE, "关闭", "Close") \
+    X(WEB_FILEMAN_IMAGE_LOAD_FAILED, "图片加载失败", "Could not load image") \
+    X(WEB_FILEMAN_LOADING_IMAGE, "正在加载原图…", "Loading image...") \
+    X(WEB_FILEMAN_DOWNLOAD_ORIGINAL, "下载原图", "Download original") \
+    X(WEB_FILEMAN_SHOW_REMAINING_UPLOADS, "展开其余 ", "Show remaining ") \
+    X(WEB_FILEMAN_COLLAPSE_UPLOAD_LIST, "收起列表", "Show less") \
     X(WEB_FILEMAN_TEXT, "。", ".")
 
 static const WeatherPhenom kPhenoms[] = {

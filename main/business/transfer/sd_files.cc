@@ -264,8 +264,7 @@ SdFileStatus SdFileList(const char* directory, SdFileEntry* items, int capacity,
             failed = errno != 0;
             break;
         }
-        if (std::strcmp(entry->d_name, ".") == 0 || std::strcmp(entry->d_name, "..") == 0 ||
-            SdFileIsTransferName(entry->d_name)) {
+        if (entry->d_name[0] == '.' || SdFileIsTransferName(entry->d_name)) {
             continue;
         }
         if (found >= limit) {
@@ -291,6 +290,7 @@ SdFileStatus SdFileList(const char* directory, SdFileEntry* items, int capacity,
         std::memcpy(items[found].name, entry->d_name, name_len + 1);
         items[found].directory = S_ISDIR(st.st_mode);
         items[found].size = items[found].directory ? 0 : static_cast<uint64_t>(st.st_size);
+        items[found].mtime = items[found].directory ? 0 : static_cast<int64_t>(st.st_mtime);
         ++found;
     }
     if (closedir(dir) != 0) {

@@ -472,11 +472,12 @@ void OnSheetFontSelect(lv_event_t* e) {
     }
     const auto& selected = st.settings.font_entries[static_cast<size_t>(idx)];
     const char* file = selected.file.c_str();
-    if (!PrepareBookFont(file, IsTtfFileName(file)
+    if (PrepareBookFont(file, IsTtfFileName(file)
                                    ? std::max(20, BookReaderPrefsFontSize() > 0 ? BookReaderPrefsFontSize() : 40)
                                    : 0)) {
-        return;
+        // 控件态（黑勾/粗体/字号可调）立即切换；正文字体与重排由防抖延后应用
+        SheetPreviewFontSelection(file);
+        RequestSettingsSheetPaint();
+        ScheduleLayoutApply(true);
     }
-    RequestSettingsSheetPaint();
-    ScheduleLayoutApply(true);
 }

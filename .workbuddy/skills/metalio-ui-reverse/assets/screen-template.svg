@@ -1,0 +1,14 @@
+<svg viewBox="0 0 684 1216" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>界面还原模板</title>
+<desc>684×1216 竖屏骨架，含状态栏与底栏分隔线；将实际控件填入 content 组。</desc>
+<rect x="0" y="0" width="684" height="1216" fill="var(--background)" stroke="var(--border)" stroke-width="2"/>
+<text x="342" y="32" text-anchor="middle" font-family="var(--font-sans)" font-size="22" fill="var(--foreground)">15:48</text>
+<rect x="596" y="18" width="34" height="18" rx="3" fill="none" stroke="var(--foreground)" stroke-width="2"/>
+<rect x="600" y="22" width="24" height="10" fill="var(--foreground)"/>
+<rect x="631" y="23" width="3" height="8" fill="var(--foreground)"/>
+<path d="M552 34 a12 12 0 0 1 18 0 M556 39 a7 7 0 0 1 10 0" fill="none" stroke="var(--foreground)" stroke-width="2"/>
+<line x1="2" y1="48" x2="682" y2="48" stroke="var(--foreground)" stroke-width="1.5" stroke-opacity="0.35"/>
+<g id="content"/>
+<line x1="2" y1="1157" x2="682" y2="1157" stroke="var(--foreground)" stroke-width="1.5" stroke-opacity="0.35"/>
+<text x="342" y="1194" text-anchor="middle" font-family="var(--font-sans)" font-size="26" fill="var(--foreground)">1/1</text>
+</svg>

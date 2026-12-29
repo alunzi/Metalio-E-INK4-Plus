@@ -15,9 +15,20 @@ from .config import Settings
 from .fetcher import FeedArticle
 
 log = logging.getLogger("news.extractor")
-_BAD_IMAGE_RE = re.compile(r"(logo|icon|avatar|sprite|qrcode|qr_|advert|banner_|pixel)", re.I)
+_BAD_IMAGE_RE = re.compile(
+    r"(logo|icon|avatar|sprite|qrcode|qr_|advert|banner_|pixel|toparr|/ad\d|/ad2008/|/2022homepage/"
+    r"|/images/v2/t\.|/default/|share|weixin|weibo|qzone|watermark|spacer|placeholder|blank\.|loading\.)",
+    re.I,
+)
 _IMAGE_EXT_RE = re.compile(r"\.(jpe?g|png|webp)(\?|#|$)", re.I)
-_MAX_CANDIDATES = 5
+# Body containers first: CNR/CNS use .left_zw, most CMS use article/.entry-content, WeChat uses .rich_media_content.
+_CONTAINER_SELECTORS = (
+    "article", ".left_zw", ".article-content", ".article_content", ".entry-content", ".post-content",
+    ".post_content", ".rich_media_content", "#artibody", ".article-body", ".content_body",
+)
+# Lazy-load attrs must win over src: IT之家/中新网 put a placeholder (t.png) in src and the real URL in data-original.
+_LAZY_ATTRS = ("data-original", "data-src", "data-lazy-src", "data-actualsrc", "data-url", "data-echo")
+_MAX_CANDIDATES = 8
 _MAX_HTML_BYTES = 3 * 1024 * 1024
 
 
@@ -59,42 +70,79 @@ def _extract_body(html_text: str, url: str) -> str:
     return joined.strip()
 
 
+def _img_source(img) -> str | None:
+    """Pick the real image URL: lazy-load attrs first, then src, then srcset."""
+    for attr in _LAZY_ATTRS:
+        value = (img.get(attr) or "").strip()
+        if value and not value.startswith("data:"):
+            return value
+    src = (img.get("src") or "").strip()
+    if src and not src.startswith("data:"):
+        return src
+    srcset = (img.get("srcset") or "").strip()
+    if srcset:
+        first = srcset.split(",")[0].strip().split(" ")[0]
+        if first:
+            return first
+    return None
+
+
 def _collect_candidates(html_text: str, base_url: str) -> list[CandidateImage]:
     soup = BeautifulSoup(html_text, "html.parser")
-    urls: list[tuple[str, int, int, str]] = []
+    entries: list[tuple[str, int, int, str]] = []
+
+    def add(raw: str | None, width: int = 0, height: int = 0, alt: str = "") -> None:
+        value = (raw or "").strip()
+        if not value or value.startswith("data:"):
+            return
+        absolute = urljoin(base_url, value)
+        if not absolute.startswith(("http://", "https://")):
+            return
+        if not _IMAGE_EXT_RE.search(urlparse(absolute).path or ""):
+            return
+        entries.append((absolute, width, height, alt))
 
     for key in ("og:image", "twitter:image"):
         for meta in soup.find_all("meta"):
-            if (meta.get("property") or meta.get("name") or "").lower() != key:
-                continue
-            content = (meta.get("content") or "").strip()
-            if content.startswith(("http://", "https://", "//")):
-                urls.append((urljoin(base_url, content), 0, 0, ""))
+            if (meta.get("property") or meta.get("name") or "").lower() == key:
+                add(meta.get("content"))
 
-    for img in soup.find_all("img"):
-        src = img.get("src") or img.get("data-src") or img.get("data-original") or ""
-        src = src.strip()
-        if not src or src.startswith("data:"):
-            continue
-        absolute = urljoin(base_url, src)
-        if not absolute.startswith(("http://", "https://")):
-            continue
-        if not _IMAGE_EXT_RE.search(urlparse(absolute).path or ""):
-            continue
+    def add_imgs(scope) -> None:
+        for img in scope.find_all("img"):
+            raw = _img_source(img)
+            try:
+                width = int(img.get("width") or 0)
+                height = int(img.get("height") or 0)
+            except (TypeError, ValueError):
+                width = height = 0
+            if width and height and (width < 300 or height < 200):
+                continue
+            add(raw, width, height, (img.get("alt") or "").strip()[:80])
+
+    seen_containers: set[int] = set()
+    containers_hit = False
+    for selector in _CONTAINER_SELECTORS:
         try:
-            width = int(img.get("width") or 0)
-            height = int(img.get("height") or 0)
-        except (TypeError, ValueError):
-            width = height = 0
-        if width and height and (width < 300 or height < 200):
+            nodes = soup.select(selector)
+        except Exception:  # noqa: BLE001 - skip malformed selectors
             continue
-        urls.append((absolute, width, height, (img.get("alt") or "").strip()[:80]))
+        for container in nodes:
+            key = id(container)
+            if key in seen_containers:
+                continue
+            seen_containers.add(key)
+            containers_hit = True
+            add_imgs(container)
+    # Only sweep the whole page when no article body container was identified;
+    # otherwise sidebars/recommendation thumbnails would be mistaken for article images.
+    if not containers_hit:
+        add_imgs(soup)
 
     result: list[CandidateImage] = []
     seen: set[str] = set()
-    for url, width, height, alt in urls:
+    for url, width, height, alt in entries:
         key = url.split("#")[0]
-        if key in seen or _BAD_IMAGE_RE.search(key):
+        if key in seen or _BAD_IMAGE_RE.search(urlparse(key).path or key):
             continue
         seen.add(key)
         result.append(CandidateImage(index=len(result), url=key, width=width, height=height, alt=alt))

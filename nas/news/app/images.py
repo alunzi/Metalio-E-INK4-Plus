@@ -16,6 +16,10 @@ log = logging.getLogger("news.images")
 MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024
 MIN_WIDTH = 80
 MIN_HEIGHT = 60
+# Several CDNs (e.g. image.cns.com.cn / i2.chinanews.com.cn) return 403 to bot-like UAs,
+# so image downloads always present a plain browser UA.
+_IMAGE_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+             "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
 
 def _process_image(data: bytes, dest: Path, target_width: int, max_kb: int,
@@ -72,7 +76,9 @@ def _process_image(data: bytes, dest: Path, target_width: int, max_kb: int,
 
 async def fetch_image_bytes(client: httpx.AsyncClient, url: str,
                             referer: str | None = None) -> bytes | None:
-    headers = {"Referer": referer} if referer else None
+    headers = {"User-Agent": _IMAGE_UA}
+    if referer:
+        headers["Referer"] = referer
     try:
         async with client.stream("GET", url, headers=headers, timeout=10.0) as response:
             if response.status_code != 200:

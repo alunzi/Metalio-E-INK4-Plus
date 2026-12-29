@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -30,6 +31,7 @@ log = logging.getLogger("news.api")
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _IMAGE_RE = re.compile(r"^[A-Za-z0-9._-]+\.jpg$")
+_ARTICLE_FILE_RE = re.compile(r"^\d{8}-\d{3}\.json$")
 _today_cache: dict[str, object] = {"key": None, "body": b""}
 _bg_tasks: set[asyncio.Task] = set()
 
@@ -50,7 +52,8 @@ def _read_today(settings) -> bytes | None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
-    for directory in (settings.out_dir, settings.images_dir, settings.archive_dir, settings.data_dir):
+    for directory in (settings.out_dir, settings.images_dir, settings.archive_dir,
+                      settings.articles_dir, settings.data_dir):
         directory.mkdir(parents=True, exist_ok=True)
     init_db(settings.db_path)
     start_scheduler()
@@ -91,6 +94,9 @@ def health() -> dict:
         "ai_enabled": settings.ai_enabled,
         "ai_model": settings.ai_model if settings.ai_enabled else None,
         "sources": settings.sources_yaml.exists(),
+        "max_items": settings.max_items,
+        "ai_max_items": settings.ai_max_items,
+        "archive_days": settings.archive_days,
     }
 
 
@@ -113,6 +119,63 @@ async def refresh(request: Request) -> JSONResponse:
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
     return JSONResponse(status_code=202, content={"job": job, "status": "running"})
+
+
+@app.get("/api/news/edition/{date}/index.json")
+def edition_index(date: str) -> FileResponse:
+    """v2 light index (no blocks) for today or any retained date."""
+    settings = get_settings()
+    if date == "today":
+        path = settings.index_json
+    elif _DATE_RE.match(date):
+        path = settings.archive_dir / date / "index.json"
+    else:
+        raise HTTPException(status_code=404, detail="not found")
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="not found")
+    return FileResponse(path, media_type="application/json", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/news/article/{filename}")
+def article_detail(filename: str) -> FileResponse:
+    """v2 single article detail, fetched on demand when a row is opened."""
+    if not _ARTICLE_FILE_RE.match(filename):
+        raise HTTPException(status_code=404, detail="not found")
+    settings = get_settings()
+    path = settings.articles_dir / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="not found")
+    return FileResponse(path, media_type="application/json", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/news/archive")
+def archive_list() -> Response:
+    """Retained edition dates, newest first."""
+    settings = get_settings()
+    if settings.archive_json.is_file():
+        return Response(content=settings.archive_json.read_bytes(), media_type="application/json",
+                        headers={"Cache-Control": "no-cache"})
+    entries: list[dict] = []
+    if settings.archive_dir.exists():
+        for entry in sorted(settings.archive_dir.iterdir(), reverse=True):
+            if not entry.is_dir() or not _DATE_RE.match(entry.name):
+                continue
+            index_path = entry / "index.json"
+            if not index_path.is_file():
+                continue
+            try:
+                data = json.loads(index_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            entries.append({
+                "date": entry.name,
+                "updated_at": data.get("updated_at", ""),
+                "total": data.get("total", 0),
+            })
+            if len(entries) >= settings.archive_days:
+                break
+    body = json.dumps({"dates": entries}, ensure_ascii=False).encode("utf-8")
+    return Response(content=body, media_type="application/json", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/news/archive/{date}/today.json")

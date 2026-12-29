@@ -1,34 +1,80 @@
 defaults:
   fetch_timeout_s: 12
-  per_source_limit: 8
+  per_source_limit: 20
   max_age_hours: 24
 
-# rss: 直接 RSS 地址；route: RSSHub 路由（需 --profile rsshub 启用 RSSHub）
-# 路由与 RSS 地址随站点改版可能变化，部署后请按 /api/news/health 的 last_run.summary 检查各源结果。
+# rss: 直接 RSS 地址；route: RSSHub 路由（需启用 rsshub 服务）
+# 站点栏目/地址可能改版，部署后按 /api/news/health 的 last_run.summary.fetch_errors 检查。
 sources:
+  # 要闻 / 国内（中国新闻网直连 RSS，更新频繁）
+  - name: 中国新闻网-要闻
+    category: 要闻
+    weight: 1.0
+    rss: https://www.chinanews.com.cn/rss/scroll-news.xml
+  - name: 中国新闻网-国内
+    category: 国内
+    weight: 0.9
+    rss: https://www.chinanews.com.cn/rss/china.xml
+  # 国际
+  - name: 中国新闻网-国际
+    category: 国际
+    weight: 0.8
+    rss: https://www.chinanews.com.cn/rss/world.xml
+  # 财经
+  - name: 中国新闻网-财经
+    category: 财经
+    weight: 0.9
+    rss: https://www.chinanews.com.cn/rss/finance.xml
+  # 科技 / 商业
+  - name: IT之家
+    category: 科技
+    weight: 0.8
+    rss: https://www.ithome.com/rss/
   - name: 少数派
     category: 科技
     weight: 0.6
     rss: https://sspai.com/feed
-  - name: IT之家
+  - name: 爱范儿
     category: 科技
     weight: 0.6
-    rss: https://www.ithome.com/rss/
+    rss: https://www.ifanr.com/feed
+  - name: 虎嗅
+    category: 科技
+    weight: 0.7
+    rss: https://www.huxiu.com/rss/0.xml
+  # 体育 / 健康
+  - name: 中国新闻网-体育
+    category: 体育
+    weight: 0.5
+    rss: https://www.chinanews.com.cn/rss/sports.xml
+  - name: 中国新闻网-健康
+    category: 健康
+    weight: 0.4
+    rss: https://www.chinanews.com.cn/rss/health.xml
+  # 以下走 RSSHub，默认关闭；启用 rsshub 服务后去掉 enabled: false
   - name: 澎湃新闻
     category: 要闻
     weight: 1.0
     route: /thepaper/featured
+    enabled: false
   - name: 36氪
     category: 科技
     weight: 0.8
     route: /36kr/newsflashes
+    enabled: false
   - name: 财新
     category: 财经
     weight: 0.8
     route: /caixin/latest
+    enabled: false
 
-# 分类最少/最多条数；不足时按权重从剩余条目补齐到 NEWS_MAX_ITEMS
+# 每类最多条数（目标整版 NEWS_MAX_ITEMS=120）；不足时按权重从剩余条目补齐
+# 要闻 20 + 国内 20 + 国际 14 + 财经 14 + 科技 24 + 体育 10 + 健康 10 = 112，其余由剩余条目补齐
 quotas:
-  要闻: {min: 5, max: 7}
-  科技: {min: 2, max: 4}
-  财经: {min: 2, max: 4}
+  要闻: {min: 10, max: 20}
+  国内: {min: 10, max: 20}
+  国际: {min: 6, max: 14}
+  财经: {min: 6, max: 14}
+  科技: {min: 12, max: 24}
+  体育: {min: 4, max: 10}
+  健康: {min: 4, max: 10}

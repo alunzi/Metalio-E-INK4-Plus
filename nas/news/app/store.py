@@ -97,6 +97,27 @@ def save_edition(db_path: Path, date: str, published_at: str, item_count: int,
         )
 
 
+def purge_before(db_path: Path, cutoff_date: str) -> int:
+    """Delete editions/articles dated strictly before cutoff_date; returns rows removed."""
+    if not db_path.exists():
+        return 0
+    with _connect(db_path) as conn:
+        removed = conn.execute("DELETE FROM articles WHERE edition_date < ?", (cutoff_date,)).rowcount
+        removed += conn.execute("DELETE FROM editions WHERE date < ?", (cutoff_date,)).rowcount
+    return removed
+
+
+def list_editions(db_path: Path, limit: int) -> list[dict]:
+    if not db_path.exists():
+        return []
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT date, published_at, item_count FROM editions ORDER BY date DESC LIMIT ?",
+            (max(1, limit),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def latest_edition(db_path: Path) -> dict | None:
     if not db_path.exists():
         return None

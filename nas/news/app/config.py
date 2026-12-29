@@ -58,12 +58,15 @@ def _env_bool(name: str, default: bool) -> bool:
 class Settings:
     tz: str = "Asia/Shanghai"
     cron: str = "30 6 * * *"
-    max_items: int = 14
+    max_items: int = 120
+    ai_max_items: int = 40
     max_blocks: int = 24
     max_body_chars: int = 6000
     image_width: int = 640
     image_max_kb: int = 120
-    retention_days: int = 7
+    thumb_width: int = 320
+    thumb_max_kb: int = 30
+    archive_days: int = 7
     public_base_url: str = "http://192.168.31.118:8080"
     rsshub_base: str = "http://rsshub:1200"
     admin_token: str = ""
@@ -77,15 +80,27 @@ class Settings:
     ai_temperature: float | None = 0.3
     ai_max_tokens: int = 1200
     ai_timeout_s: float = 40.0
-    ai_concurrency: int = 3
+    ai_concurrency: int = 6
     fetch_timeout_s: float = 12.0
-    extract_concurrency: int = 4
-    image_concurrency: int = 2
+    extract_concurrency: int = 8
+    image_concurrency: int = 4
     user_agent: str = "Mozilla/5.0 (compatible; MetalioNewsBot/1.0)"
 
     @property
     def today_json(self) -> Path:
         return self.out_dir / "today.json"
+
+    @property
+    def index_json(self) -> Path:
+        return self.out_dir / "index.json"
+
+    @property
+    def archive_json(self) -> Path:
+        return self.out_dir / "archive.json"
+
+    @property
+    def articles_dir(self) -> Path:
+        return self.out_dir / "articles"
 
     @property
     def images_dir(self) -> Path:
@@ -117,12 +132,15 @@ def get_settings() -> Settings:
     return Settings(
         tz=_env("NEWS_TZ", "Asia/Shanghai"),
         cron=_env("NEWS_CRON", "30 6 * * *"),
-        max_items=min(30, max(3, _env_int("NEWS_MAX_ITEMS", 14))),
+        max_items=min(300, max(3, _env_int("NEWS_MAX_ITEMS", 120))),
+        ai_max_items=max(0, _env_int("NEWS_AI_MAX_ITEMS", 40)),
         max_blocks=max(1, _env_int("NEWS_MAX_BLOCKS", 24)),
         max_body_chars=max(500, _env_int("NEWS_MAX_BODY_CHARS", 6000)),
         image_width=max(160, _env_int("NEWS_IMAGE_WIDTH", 640)),
         image_max_kb=max(20, _env_int("NEWS_IMAGE_MAX_KB", 120)),
-        retention_days=max(1, _env_int("NEWS_RETENTION_DAYS", 7)),
+        thumb_width=min(640, max(120, _env_int("NEWS_THUMB_WIDTH", 320))),
+        thumb_max_kb=max(10, _env_int("NEWS_THUMB_MAX_KB", 30)),
+        archive_days=min(30, max(1, _env_int("NEWS_ARCHIVE_DAYS", _env_int("NEWS_RETENTION_DAYS", 7)))),
         public_base_url=_env("NEWS_PUBLIC_BASE_URL", "http://192.168.31.118:8080"),
         rsshub_base=_env("NEWS_RSSHUB_BASE", "http://rsshub:1200").rstrip("/"),
         admin_token=_env("ADMIN_TOKEN"),
@@ -136,9 +154,9 @@ def get_settings() -> Settings:
         ai_temperature=_env_optional_float("AI_TEMPERATURE", 0.3),
         ai_max_tokens=max(256, _env_int("AI_MAX_TOKENS", 1200)),
         ai_timeout_s=max(5.0, _env_float("AI_TIMEOUT_S", 40.0) or 40.0),
-        ai_concurrency=max(1, _env_int("AI_CONCURRENCY", 3)),
+        ai_concurrency=max(1, _env_int("AI_CONCURRENCY", 6)),
         fetch_timeout_s=max(3.0, _env_float("NEWS_FETCH_TIMEOUT_S", 12.0) or 12.0),
-        extract_concurrency=max(1, _env_int("NEWS_EXTRACT_CONCURRENCY", 4)),
-        image_concurrency=max(1, _env_int("NEWS_IMAGE_CONCURRENCY", 2)),
+        extract_concurrency=max(1, _env_int("NEWS_EXTRACT_CONCURRENCY", 8)),
+        image_concurrency=max(1, _env_int("NEWS_IMAGE_CONCURRENCY", 4)),
         user_agent=_env("NEWS_USER_AGENT", "Mozilla/5.0 (compatible; MetalioNewsBot/1.0)"),
     )

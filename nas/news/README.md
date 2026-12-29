@@ -1,10 +1,14 @@
 # 今日头条 NAS 服务（news）
 
-配合规划文档：[`docs/20261229_01-今日头条功能与NAS服务规划.md`](../../docs/20261229_01-今日头条功能与NAS服务规划.md)
+配合规划与设计文档：
+[`docs/20261229_01-今日头条功能与NAS服务规划.md`](../../docs/20261229_01-今日头条功能与NAS服务规划.md)、
+[`docs/20261229_03-今日头条列表与数据架构重设计.md`](../../docs/20261229_03-今日头条列表与数据架构重设计.md)
 
-- 每天定时抓取 RSS → 抽取正文与候选配图 → 去重选条 → 在线 AI（OpenAI 兼容）重排为图文档 → 压缩配图 → 原子发布 `out/today.json`。
-- 供设备「今日头条」应用拉取：`GET /api/news/today`、`GET /news/img/<file>`。
+- 每天定时抓取 RSS → 抽取正文与候选配图 → 去重选条（默认 120 条）→ 在线 AI 精排前 40 条、其余规则摘要 → 生成缩略图与正文图 → 原子发布。
+- 数据契约 v2（固件用）：轻索引 `index.json`、按需正文 `articles/<id>.json`、往期 `archive/<date>/index.json` + `archive.json`、缩略图与正文图。
+- 兼容 v1 `today.json`（前 30 条含正文），供 M0 固件继续读取。
 - AI 未配置或调用失败时自动回退规则排版，仍然有可读内容。
+- 往期保留 `NEWS_ARCHIVE_DAYS` 天（默认 7），过期自动删除归档、正文、图片与数据库记录。
 
 ## 目录
 
@@ -15,7 +19,7 @@ nas/news/
 ├─ config/sources.yaml       # 新闻源与分类配额
 ├─ app/                      # FastAPI + APScheduler 服务代码
 ├─ sample/today.example.json # 契约样例（联调用）
-├─ data/  out/               # 运行时生成（news.db、today.json、images、archive）
+├─ data/  out/               # 运行时生成（news.db、today.json、index.json、articles/、archive/、images/）
 ```
 
 ## 部署到 fnOS（NAS）
@@ -38,7 +42,7 @@ nas/news/
 5. **验证**：容器列表里 `news` 为运行中/健康；浏览器打开 `http://192.168.31.118:8080/api/news/health` 或公网 `https://news.<域名>:<高位端口>/api/news/health`。
    - 已过 `NEWS_CRON` 且当天没有版本时，启动会自动补跑一次（约 1–2 分钟），`/api/news/health` 的 `last_run.status` 从 `running` 变 `ok` 后 `/api/news/today` 就有内容。
    - 想重跑：在 Docker「容器」里点 `news` 的「重启」（仍缺当天版本会再次补跑），或用下方 curl `refresh`。
-6. **RSSHub（可选，后期再加）**：默认只起 `news`；直连源（少数派、IT之家）已可用。需要澎湃/36氪/财新时，在项目编辑里删掉 `rsshub`、`redis` 两个服务的 `profiles` 行再启动（会拉取 chromium 版 RSSHub，较大）；也可改 `config/sources.yaml` 换直连源。
+6. **RSSHub（可选，后期再加）**：默认只起 `news`；直连源已够用（中国新闻网要闻/国内/国际/财经/体育/健康、IT之家、少数派、爱范儿、虎嗅，每日目标 120 条、AI 精排前 40 条）。需要澎湃/36氪/财新时，在 `config/sources.yaml` 去掉对应项的 `enabled: false`，并在项目编辑里删掉 `rsshub`、`redis` 两个服务的 `profiles` 行后重启（会拉取 chromium 版 RSSHub，镜像较大）。
 
 ### 方式 B：SSH 命令行
 
@@ -98,24 +102,34 @@ curl -s http://192.168.31.118:8080/api/news/today | python3 -m json.tool | head 
 - `AI_JSON_MODE`：服务不支持 `response_format={"type":"json_object"}` 时设 `false`。
 - `AI_TEMPERATURE`：推理模型不接受 `temperature` 字段时留空（不发送该字段），一般对话模型保持 `0.3` 左右即可。
 - `NEWS_CRON`：默认 `30 6 * * *`（每天 06:30，`NEWS_TZ` 时区）。
-- `NEWS_PUBLIC_BASE_URL`：拼 `cover.url` 与正文图片 URL。
+- `NEWS_PUBLIC_BASE_URL`：拼图片 URL（`thumb.url`、`cover.url`、正文图片）。
+- `NEWS_MAX_ITEMS`（默认 120，上限 300）：每日整版条数上限；实际条数受源容量影响。
+- `NEWS_AI_MAX_ITEMS`（默认 40）：按 `score` 取前 N 条走在线 AI，其余用规则摘要（`ai: false`）。
+- `NEWS_THUMB_WIDTH` / `NEWS_THUMB_MAX_KB`（默认 320 / 30）：列表缩略图（4:3 裁剪）；正文图见 `NEWS_IMAGE_WIDTH` / `NEWS_IMAGE_MAX_KB`。
+- `NEWS_ARCHIVE_DAYS`（默认 7，1–30）：往期保留天数（含今天），过期清理；旧变量 `NEWS_RETENTION_DAYS` 仍兼容读取。
+- `NEWS_EXTRACT_CONCURRENCY` / `NEWS_IMAGE_CONCURRENCY` / `AI_CONCURRENCY`：默认 8 / 4 / 6。
 - `ADMIN_TOKEN`：`POST /api/news/refresh` 的 `X-Admin-Token`；留空则不校验（仅内网使用）。
 
 ## 接口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/news/today` | 当天内容；无当期版本返回 503 `{"error":"no_edition"}` |
-| GET | `/news/img/{file}` | 配图 JPEG（`Cache-Control: public, max-age=86400`） |
+| GET | `/api/news/today` | v1 当天内容（前 30 条含 blocks，M0 固件用）；无当期版本返回 503 `{"error":"no_edition"}` |
+| GET | `/api/news/edition/{date}/index.json` | v2 轻索引（无 blocks）；`{date}` 可为 `today` 或 `YYYY-MM-DD` |
+| GET | `/api/news/article/{id}.json` | v2 单篇正文；`id` 形如 `20261229-001` |
+| GET | `/api/news/archive` | v2 往期日期列表 `{"dates":[{date,updated_at,total}]}`，倒序，仅保留 `NEWS_ARCHIVE_DAYS` 天内 |
+| GET | `/news/img/{file}` | 配图 JPEG：`<id>-thumb.jpg` 缩略图、`<id>-0.jpg` 正文图（`Cache-Control: public, max-age=86400`） |
 | POST | `/api/news/refresh` | 手动触发一次生成，202 / 409 busy / 401 token |
-| GET | `/api/news/health` | 当前版本、最近一次运行、AI 配置状态 |
-| GET | `/api/news/archive/{date}/today.json` | 归档（保留 `NEWS_RETENTION_DAYS` 天） |
+| GET | `/api/news/health` | 当前版本、最近一次运行、AI 配置状态、保留策略 |
+| GET | `/api/news/archive/{date}/today.json` | v1 归档（兼容） |
 
 ## 运维与排错
 
-- 看最近一次运行：`GET /api/news/health` 的 `last_run.summary`（含 `fetched/selected/ai_items/fallback_items/fetch_errors`）与 `last_run.error`。
+- 看最近一次运行：`GET /api/news/health` 的 `last_run.summary`（含 `fetched/selected/ai_eligible/ai_items/fallback_items/fetch_errors`、`bytes`/`today_bytes`）与 `last_run.error`。
 - 某源失败不影响整轮；源路由失效时改 `config/sources.yaml` 后 `docker compose restart news`。
-- 全部源失败或可用条目 < 3 时不覆盖旧 `today.json`，保留上一版。
+- 全部源失败或可用条目 < 3 时不覆盖旧版本，保留上一版。
+- 整版耗时随条数增长（120 条约 2–4 分钟，抽取并发 8 / AI 并发 6 / 图片并发 4）；失败或超时可下调 `NEWS_MAX_ITEMS`、`NEWS_AI_MAX_ITEMS`。
+- 往期清理在每次发布成功后执行（手动 `refresh` 也会顺带清理），失败只记日志不中断发布；空间不足时先查 `out/archive`、`out/articles`、`out/images` 的旧日期文件。
 - 日志：`docker logs -f news`。
 
 ## 本地语法检查（无需装依赖）

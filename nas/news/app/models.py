@@ -19,10 +19,13 @@ LIMIT_TEXT_QUOTE = 400
 LIMIT_LIST_ITEM = 240
 LIMIT_LIST_COUNT = 5
 LIMIT_CAPTION = 160
-MAX_ITEMS = 30
+MAX_ITEMS = 300
+V1_MAX_ITEMS = 30
 MAX_BLOCKS = 40
 MAX_IMAGES_PER_ITEM = 3
 MAX_FEED_BYTES = 256 * 1024
+MAX_INDEX_BYTES = 200 * 1024
+MAX_ARTICLE_BYTES = 32 * 1024
 
 
 def truncate_utf8(text: str, max_bytes: int) -> str:
@@ -59,6 +62,9 @@ class FeedItem(BaseModel):
     published_at: str | None = None
     url: str | None = None
     digest: str = ""
+    read_min: int = 1
+    ai: bool = True
+    thumb: FeedImage | None = None
     cover: FeedImage | None = None
     blocks: list[FeedBlock] = Field(default_factory=list)
 
@@ -67,3 +73,56 @@ class NewsFeed(BaseModel):
     date: str
     updated_at: str
     items: list[FeedItem]
+
+
+class IndexItem(BaseModel):
+    """Lightweight per-article entry for the v2 edition index."""
+
+    id: str
+    title: str
+    source: str
+    category: str = "要闻"
+    published_at: str | None = None
+    digest: str = ""
+    read_min: int = 1
+    ai: bool = True
+    thumb: FeedImage | None = None
+
+
+class CategoryCount(BaseModel):
+    name: str
+    count: int
+
+
+class NewsIndex(BaseModel):
+    date: str
+    updated_at: str
+    total: int
+    categories: list[CategoryCount] = Field(default_factory=list)
+    items: list[IndexItem] = Field(default_factory=list)
+
+
+class ArticleDetail(BaseModel):
+    """Single article detail served on demand by /api/news/article/{id}.json."""
+
+    id: str
+    title: str
+    source: str
+    category: str = "要闻"
+    published_at: str | None = None
+    url: str | None = None
+    digest: str = ""
+    read_min: int = 1
+    ai: bool = True
+    cover: FeedImage | None = None
+    blocks: list[FeedBlock] = Field(default_factory=list)
+
+
+class ArchiveEntry(BaseModel):
+    date: str
+    updated_at: str
+    total: int
+
+
+class ArchiveList(BaseModel):
+    dates: list[ArchiveEntry] = Field(default_factory=list)

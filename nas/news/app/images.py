@@ -18,7 +18,8 @@ MIN_WIDTH = 80
 MIN_HEIGHT = 60
 
 
-def _process_image(data: bytes, dest: Path, target_width: int, max_kb: int) -> tuple[int, int] | None:
+def _process_image(data: bytes, dest: Path, target_width: int, max_kb: int,
+                   crop_aspect: float | None = None) -> tuple[int, int] | None:
     try:
         with Image.open(io.BytesIO(data)) as source:
             image = ImageOps.exif_transpose(source)
@@ -27,6 +28,17 @@ def _process_image(data: bytes, dest: Path, target_width: int, max_kb: int) -> t
             width, height = image.size
             if width < MIN_WIDTH or height < MIN_HEIGHT:
                 return None
+            if crop_aspect:
+                want_h = round(width / crop_aspect)
+                if height > want_h:
+                    top = (height - want_h) // 2
+                    image = image.crop((0, top, width, top + want_h))
+                else:
+                    want_w = round(height * crop_aspect)
+                    if want_w < width:
+                        left = (width - want_w) // 2
+                        image = image.crop((left, 0, left + want_w, height))
+                width, height = image.size
             if width > target_width:
                 height = max(1, round(height * target_width / width))
                 width = target_width
@@ -58,8 +70,8 @@ def _process_image(data: bytes, dest: Path, target_width: int, max_kb: int) -> t
         return None
 
 
-async def fetch_and_store_image(client: httpx.AsyncClient, url: str, dest: Path,
-                                settings: Settings, referer: str | None = None) -> tuple[int, int] | None:
+async def fetch_image_bytes(client: httpx.AsyncClient, url: str,
+                            referer: str | None = None) -> bytes | None:
     headers = {"Referer": referer} if referer else None
     try:
         async with client.stream("GET", url, headers=headers, timeout=10.0) as response:
@@ -80,5 +92,17 @@ async def fetch_and_store_image(client: httpx.AsyncClient, url: str, dest: Path,
         return None
     if not chunks:
         return None
-    data = b"".join(chunks)
+    return b"".join(chunks)
+
+
+def store_image_variant(data: bytes, dest: Path, target_width: int, max_kb: int,
+                        crop_aspect: float | None = None) -> tuple[int, int] | None:
+    return _process_image(data, dest, target_width, max_kb, crop_aspect)
+
+
+async def fetch_and_store_image(client: httpx.AsyncClient, url: str, dest: Path,
+                                settings: Settings, referer: str | None = None) -> tuple[int, int] | None:
+    data = await fetch_image_bytes(client, url, referer)
+    if data is None:
+        return None
     return await asyncio.to_thread(_process_image, data, dest, settings.image_width, settings.image_max_kb)

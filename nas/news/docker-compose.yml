@@ -7,6 +7,8 @@ services:
     ports:
       - "${NEWS_PORT:-8080}:8080"
     volumes:
+      # 代码目录挂载：替换 app/ 文件后只需重建容器，无需重新构建镜像
+      - ./app:/app/app:ro
       - ./config:/app/config:ro
       - ./data:/app/data
       - ./out:/app/out

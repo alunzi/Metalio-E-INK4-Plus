@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今日头条 · 固件界面设计（Metalio E-Ink4-Plus）</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.6;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1280px;margin:0 auto;padding:26px 26px 80px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:8px}
+  .page-head h1{margin:0;font-size:22px;letter-spacing:.01em}
+  .page-head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .badges{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .note-bar{margin:14px 0 26px;font-size:12.5px;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+  .note-bar b{color:var(--ink)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:30px 34px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{
+    padding:12px;border-radius:30px;background:var(--dark);
+    box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .viewport{
+    width:calc(684px * var(--s)); height:calc(1216px * var(--s));
+    overflow:hidden; border-radius:18px; background:var(--paper); position:relative;
+  }
+  .scr{
+    position:relative; width:684px; height:1216px; background:var(--paper); color:var(--ink);
+    transform:scale(var(--s)); transform-origin:top left; overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .inner{position:absolute;left:2px;top:2px;width:680px;height:1212px;overflow:hidden}
+
+  /* 基础排版工具（与 ui-preview/pages 相同坐标体系） */
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink);overflow:hidden}
+  .t{display:flex;align-items:center;white-space:nowrap}
+  .tc{justify-content:center;text-align:center}
+  .tr{justify-content:flex-end;text-align:right}
+  .wrap2{white-space:normal;word-break:break-word}
+  .b{font-weight:700}
+  .muted{color:var(--sub)}
+  .hair{background:#c9c7c0}
+
+  /* 图片占位：网点 + 斜纹，示意墨水屏抖动灰 */
+  .ph{
+    background-color:#eceae4;
+    background-image:
+      radial-gradient(rgba(20,20,18,.22) .9px, transparent 1.1px),
+      linear-gradient(135deg, rgba(20,20,18,.07) 25%, transparent 25%, transparent 50%, rgba(20,20,18,.07) 50%, rgba(20,20,18,.07) 75%, transparent 75%);
+    background-size:5px 5px, 14px 14px;
+    overflow:hidden;
+  }
+  .ph .cap{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-size:20px;letter-spacing:.04em;color:#4c4b46;background:rgba(255,255,255,.78);
+    border:1px solid rgba(20,20,18,.18);border-radius:6px;padding:3px 10px;white-space:nowrap;
+  }
+  .chip{display:inline-flex;align-items:center;border:2px solid var(--ink);border-radius:999px;font-size:22px;padding:1px 13px;line-height:1.5}
+  .chip.inv{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .btn-outline{display:flex;align-items:center;justify-content:center;border:2px solid var(--ink);border-radius:999px}
+  .scrollbar{background:var(--ink);opacity:.55;border-radius:3px;width:5px}
+
+  .cap-below{margin:12px 8px 0}
+  .cap-below .idx{font-size:11px;letter-spacing:.12em;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:8px;vertical-align:2px}
+  .cap-below h2{display:inline;font-size:15px;margin:0}
+  .cap-below p{margin:6px 0 0;font-size:12.5px;color:var(--sub);line-height:1.65}
+  .cap-below p b{color:var(--ink)}
+
+  /* 设计说明区 */
+  .spec{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h3{margin:0 0 10px;font-size:13.5px;letter-spacing:.02em}
+  .card table{width:100%;border-collapse:collapse;font-size:12px;color:var(--sub)}
+  .card td{padding:4px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .card td:first-child{color:var(--ink);width:44%;padding-right:10px}
+  .card tr:last-child td{border-bottom:0}
+  .card ul{margin:0;padding-left:16px;font-size:12px;color:var(--sub);line-height:1.75}
+  .card ul b{color:var(--ink)}
+  .card code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ebeae4;padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .states{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+  .state{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:9px 12px;font-size:12px;color:var(--sub)}
+  .state .pill{font-size:11px;border:1px solid var(--ink);border-radius:999px;padding:1px 8px;color:var(--ink);white-space:nowrap}
+  .ask{margin-top:18px;border:1px dashed #b9b7af;border-radius:14px;padding:14px 18px;background:var(--panel)}
+  .ask h3{margin:0 0 8px;font-size:13.5px}
+  .ask ol{margin:0;padding-left:18px;font-size:12.5px;color:var(--sub);line-height:1.8}
+  .ask b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>今日头条 · 固件界面设计</h1>
+      <p>Metalio E-Ink4-Plus · 屏幕 684×1216（四周 inset 2）· 阅读主题 · 单色墨水屏 · 预览按 60% 缩放</p>
+    </div>
+    <div class="badges">
+      <span class="badge">状态栏 59px（时钟模式）</span>
+      <span class="badge">页头 60–118</span>
+      <span class="badge">左右边距 28 · 内容宽 624</span>
+      <span class="badge">灰色 = 1-bit 抖动示意</span>
+    </div>
+  </div>
+
+  <div class="note-bar">
+    <b>设计取向</b>：信息流用「1 条大图卡 + 缩略图行」模拟手机新闻 App 的节奏；文章页不做翻页，<b>连续纵向滚动</b>，图片按 16:9 圆角整宽铺开、文字 28px 行距 1.72，手停后整屏刷新清残影。图中照片、壁纸均为网点占位示意（非真实图片）。
+  </div>
+
+  <div class="grid">
+
+    <!-- ============ 01 信息流 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <!-- 状态栏 -->
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <!-- 页头 -->
+          <div class="el t tc b" style="left:24px;top:60px;width:68px;height:58px;font-size:36px;">‹</div>
+          <div class="el t b" style="left:98px;top:60px;width:280px;height:58px;font-size:30px;">今日头条</div>
+          <div class="el t tr" style="left:360px;top:60px;width:292px;height:58px;font-size:24px;gap:10px;color:var(--sub);">
+            <span>12-29 · 06:30</span>
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="#141412" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 14a8.5 8.5 0 1 1-2.6-6.1"/><path d="M22.5 4.5v5h-5"/></svg>
+          </div>
+
+          <!-- 大图卡（条目 01） -->
+          <div class="el ph" style="left:28px;top:146px;width:624px;height:336px;border-radius:14px;">
+            <span class="cap">封面图 · 16:9 示意</span>
+          </div>
+          <div class="el chip inv" style="left:44px;top:162px;font-size:22px;padding:2px 14px;line-height:1.5;">要闻</div>
+          <div class="el t muted" style="left:28px;top:494px;width:520px;height:36px;font-size:24px;">新华社 · 07:20</div>
+          <div class="el wrap2 b" style="left:28px;top:536px;width:624px;font-size:34px;line-height:1.36;">国常会部署明年经济工作，明确扩大内需重点方向</div>
+          <div class="el wrap2 muted" style="left:28px;top:640px;width:624px;font-size:26px;line-height:1.55;">会议提出，明年要把恢复和扩大消费摆在优先位置，多渠道增加居民收入，稳定就业预期。</div>
+
+          <div class="el hair" style="left:28px;top:724px;width:624px;height:2px;"></div>
+
+          <!-- 缩略图行 A（条目 02） -->
+          <div class="el ph" style="left:28px;top:752px;width:180px;height:135px;border-radius:12px;">
+            <span class="cap" style="font-size:17px;padding:2px 7px;">配图</span>
+          </div>
+          <div class="el t muted" style="left:228px;top:752px;width:424px;height:32px;font-size:24px;">IT之家 · 科技 · 10:51</div>
+          <div class="el wrap2 b" style="left:228px;top:788px;width:424px;font-size:29px;line-height:1.4;">摩尔线程发布 MTT T1000 推理 GPU</div>
+          <div class="el t muted" style="left:228px;top:878px;width:424px;height:32px;font-size:24px;">搭载 192GB 显存，支持原生 FP4 精度</div>
+
+          <div class="el hair" style="left:28px;top:918px;width:624px;height:2px;"></div>
+
+          <!-- 缩略图行 B（条目 03） -->
+          <div class="el ph" style="left:28px;top:946px;width:180px;height:135px;border-radius:12px;">
+            <span class="cap" style="font-size:17px;padding:2px 7px;">配图</span>
+          </div>
+          <div class="el t muted" style="left:228px;top:946px;width:424px;height:32px;font-size:24px;">IT之家 · 科技 · 10:48</div>
+          <div class="el wrap2 b" style="left:228px;top:982px;width:424px;font-size:29px;line-height:1.4;">兰博基尼 Temerario Spyder 敞篷超跑发布</div>
+          <div class="el t muted" style="left:228px;top:1072px;width:424px;height:32px;font-size:24px;">4.0 V8 插混，综合输出 920 马力</div>
+
+          <!-- 底部统计 + 滚动条 -->
+          <div class="el t tc muted" style="left:28px;top:1144px;width:624px;height:34px;font-size:23px;">共 12 条 · 更新于 06:30</div>
+          <div class="el scrollbar" style="left:665px;top:148px;height:300px;"></div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">01</span><h2>信息流（首页）</h2>
+        <p>首屏 <b>1 条大图卡 + 2 条缩略图行</b>，滚动后全是缩略图行。点击整卡进文章页；右上「12-29 · 06:30 ⟳」是刷新热区（272×58），刷新中变成「正在更新…」。底部固定一行「共 12 条 · 更新于 06:30」，底端无「加载更多」。右侧 5px 细滚动条，停手 1 秒后隐藏。</p>
+      </div>
+    </article>
+
+    <!-- ============ 02 文章页首屏 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <!-- 状态栏 -->
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <!-- 页头：返回 + 来源·分类 -->
+          <div class="el t tc b" style="left:24px;top:60px;width:56px;height:58px;font-size:36px;">‹</div>
+          <div class="el t" style="left:74px;top:60px;width:90px;height:58px;font-size:27px;">返回</div>
+          <div class="el t tr muted" style="left:360px;top:60px;width:292px;height:58px;font-size:25px;">IT之家 · 科技</div>
+
+          <!-- 标题 / 元信息 -->
+          <div class="el wrap2 b" style="left:28px;top:146px;width:624px;font-size:38px;line-height:1.36;">敞篷超跑 Temerario Spyder 发布：V8 插混 2.8 秒破百</div>
+          <div class="el t muted" style="left:28px;top:262px;width:624px;height:32px;font-size:24px;">12-29 07:20 · AI 整理 · 约 3 分钟</div>
+
+          <!-- 封面 -->
+          <div class="el ph" style="left:28px;top:306px;width:624px;height:336px;border-radius:14px;">
+            <span class="cap">封面图 · 16:9 示意</span>
+          </div>
+          <div class="el t tc muted" style="left:28px;top:652px;width:624px;height:30px;font-size:23px;">图：Temerario Spyder 官图（来源：IT之家）</div>
+
+          <!-- 正文 p -->
+          <div class="el wrap2" style="left:28px;top:696px;width:624px;font-size:28px;line-height:1.72;">IT之家 12 月 29 日消息，兰博基尼发布 Temerario Spyder 敞篷超跑，采用 4.0 升 V8 插混系统，综合输出 920 马力。</div>
+
+          <!-- AI 划重点框 -->
+          <div class="el" style="left:28px;top:870px;width:624px;height:222px;border:2px solid var(--ink);border-radius:12px;"></div>
+          <div class="el t b" style="left:52px;top:890px;width:400px;height:36px;font-size:26px;">
+            <span style="display:inline-block;width:10px;height:22px;background:var(--ink);margin-right:12px;"></span>AI 划重点
+          </div>
+          <div class="el t" style="left:52px;top:940px;width:576px;height:36px;font-size:25px;">▪&nbsp; 4.0L V8 插混，综合 920 马力</div>
+          <div class="el t" style="left:52px;top:984px;width:576px;height:36px;font-size:25px;">▪&nbsp; 0-100 km/h 加速 2.8 秒</div>
+          <div class="el t" style="left:52px;top:1028px;width:576px;height:36px;font-size:25px;">▪&nbsp; 硬顶 17 秒开合，50 km/h 内可操作</div>
+
+          <!-- h 小标题（首屏底部露出，提示可继续下滑） -->
+          <div class="el" style="left:28px;top:1124px;width:8px;height:34px;background:var(--ink);"></div>
+          <div class="el t b" style="left:50px;top:1118px;width:580px;height:42px;font-size:32px;">动力与底盘</div>
+          <div class="el wrap2" style="left:28px;top:1172px;width:624px;font-size:28px;line-height:1.72;">全新敞篷版沿用硬顶版动力总成，并针对车身刚性进行了加强。</div>
+
+          <div class="el scrollbar" style="left:665px;top:156px;height:250px;"></div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">02</span><h2>文章页 · 首屏</h2>
+        <p>标题 38px 粗体最多 2 行，元信息一行（<b>「AI 整理」与「约 3 分钟」</b> 为派生信息，见下方待确认）。正文首段后接「AI 划重点」描边圆角框（最多 5 条，实机只画前 3–5 条）。底部露出下一个 <b>h 小标题</b>（左黑条 + 32px 粗体），自然暗示可下滑。</p>
+      </div>
+    </article>
+
+    <!-- ============ 03 文章页滚动后 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <!-- 状态栏 -->
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <!-- 页头固定 -->
+          <div class="el t tc b" style="left:24px;top:60px;width:56px;height:58px;font-size:36px;">‹</div>
+          <div class="el t" style="left:74px;top:60px;width:90px;height:58px;font-size:27px;">返回</div>
+          <div class="el t tr muted" style="left:360px;top:60px;width:292px;height:58px;font-size:25px;">IT之家 · 科技</div>
+
+          <!-- h -->
+          <div class="el" style="left:28px;top:156px;width:8px;height:34px;background:var(--ink);"></div>
+          <div class="el t b" style="left:50px;top:150px;width:580px;height:42px;font-size:32px;">设计与配置</div>
+          <div class="el wrap2" style="left:28px;top:206px;width:624px;font-size:28px;line-height:1.72;">车内采用黑色真皮搭配白色缝线，并配有碳纤维饰件，座椅支持加热与通风功能。</div>
+
+          <!-- 正文插图 -->
+          <div class="el ph" style="left:28px;top:326px;width:624px;height:300px;border-radius:14px;">
+            <span class="cap">正文插图 · 示意</span>
+          </div>
+          <div class="el t tc muted" style="left:28px;top:638px;width:624px;height:30px;font-size:23px;">图：内饰官图（来源：IT之家）</div>
+
+          <!-- p -->
+          <div class="el wrap2" style="left:28px;top:684px;width:624px;font-size:28px;line-height:1.72;">官方表示，新车风挡上沿经过重新设计，可有效降低高速行驶时车内的湍流噪音。</div>
+
+          <!-- quote 引语 -->
+          <div class="el" style="left:28px;top:812px;width:6px;height:112px;background:var(--ink);"></div>
+          <div class="el wrap2" style="left:52px;top:804px;width:600px;font-size:28px;line-height:1.7;">“我们希望在保留 V8 声浪的同时，让敞篷驾驶同样从容。”</div>
+
+          <!-- h -->
+          <div class="el" style="left:28px;top:966px;width:8px;height:34px;background:var(--ink);"></div>
+          <div class="el t b" style="left:50px;top:960px;width:580px;height:42px;font-size:32px;">交付与售价</div>
+          <div class="el wrap2" style="left:28px;top:1016px;width:624px;font-size:28px;line-height:1.72;">新车将在 2027 年春季开始交付，官方尚未公布国内售价。</div>
+
+          <!-- 来源尾注 -->
+          <div class="el hair" style="left:28px;top:1130px;width:624px;height:2px;"></div>
+          <div class="el t muted" style="left:28px;top:1150px;width:624px;height:34px;font-size:24px;">来源：IT之家 · 原文：www.ithome.com/1/048/920.htm</div>
+
+          <div class="el scrollbar" style="left:665px;top:600px;height:300px;"></div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">03</span><h2>文章页 · 滚动后（续读）</h2>
+        <p>页头与状态栏固定，标题已滚出视口。正文里依次出现 <b>正文插图（整宽圆角 + 居中图注）</b>、<b>quote 引语（左竖线 + 缩进）</b>、下一个 h 小标题；文末固定追加 <b>来源 + 原文链接</b>（单行省略，超出部分截断）。滚动中右侧显示细滚动条，停手后整屏刷新清残影。</p>
+      </div>
+    </article>
+
+    <!-- ============ 04 空态 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <!-- 状态栏 -->
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <!-- 页头 -->
+          <div class="el t tc b" style="left:24px;top:60px;width:68px;height:58px;font-size:36px;">‹</div>
+          <div class="el t b" style="left:98px;top:60px;width:280px;height:58px;font-size:30px;">今日头条</div>
+          <div class="el t tr muted" style="left:360px;top:60px;width:292px;height:58px;font-size:24px;gap:8px;">
+            <span>刷新</span>
+            <svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="#141412" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 14a8.5 8.5 0 1 1-2.6-6.1"/><path d="M22.5 4.5v5h-5"/></svg>
+          </div>
+
+          <!-- 空态插画：简笔报纸 -->
+          <svg style="position:absolute;left:292px;top:388px;" width="100" height="100" viewBox="0 0 100 100" fill="none" stroke="#141412" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="14" y="20" width="72" height="60" rx="6"/>
+            <line x1="28" y1="38" x2="58" y2="38"/>
+            <line x1="28" y1="52" x2="72" y2="52"/>
+            <line x1="28" y1="64" x2="60" y2="64"/>
+            <rect x="64" y="30" width="12" height="14" rx="2" stroke-width="3.5"/>
+          </svg>
+          <div class="el t tc b" style="left:40px;top:530px;width:600px;height:46px;font-size:32px;">今日头条还没更新</div>
+          <div class="el t tc muted" style="left:40px;top:590px;width:600px;height:36px;font-size:25px;">连接网络后点右上角刷新</div>
+          <div class="el btn-outline" style="left:230px;top:672px;width:220px;height:68px;font-size:27px;">立即刷新</div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">04</span><h2>空态（无缓存 / 无网络 / 请求中）</h2>
+        <p>同一条居中提示区域承载三种文案：<b>「今日头条还没更新」</b>（无缓存且 503/无网）、<b>「正在获取今日头条…」</b>（首次请求中）、<b>「连接网络后刷新」</b>（Wi-Fi 配网模式）。下方描边胶囊按钮「立即刷新」与右上刷新等价，3 秒节流。</p>
+      </div>
+    </article>
+
+  </div>
+
+  <!-- ============ 设计与参数说明 ============ -->
+  <div class="spec">
+
+    <div class="card">
+      <h3>版式与字号（对应固件角色）</h3>
+      <table>
+        <tr><td>状态栏 / 页头</td><td>59px / y 60–118；标题 <code>ScreenListTitleFont()</code> 30px 粗体</td></tr>
+        <tr><td>左右边距 / 内容宽</td><td>28px（阅读主题 <code>kScreenListSideInset</code>）/ 624px</td></tr>
+        <tr><td>大图卡标题</td><td>34px 粗体，最多 2 行；摘要 26px 最多 2 行</td></tr>
+        <tr><td>缩略图行</td><td>左图 180×135 圆角 12；标题 29px 粗体 ≤2 行；元信息 24px</td></tr>
+        <tr><td>文章标题</td><td>38px 粗体 ≤2 行；元信息 24px</td></tr>
+        <tr><td>正文 / 行距</td><td>28px，行高 1.72（约 48px）；段间距 22px</td></tr>
+        <tr><td>h 小标题</td><td>32px 粗体，左 8×34 黑条，上距 22 / 下距 12</td></tr>
+        <tr><td>引语 / 图注</td><td>引语 28px + 左 6px 竖线；图注 23px 居中</td></tr>
+        <tr><td>圆角 / 描边</td><td>图片 14px、划重点框 12px（2px 描边）、chip 胶囊</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>交互与状态</h3>
+      <ul>
+        <li><b>点击</b>：整卡 <code>LV_EVENT_SHORT_CLICKED</code> 进文章页（拖动不触发）；文章页左上「‹ 返回」/ <code>vk_prev</code> 到顶回列表。</li>
+        <li><b>连续滚动</b>：信息流与文章页各一个纵向 viewport；<code>SCROLL_BEGIN → EpdSetUiScrolling(true)</code>，<code>SCROLL_END → false + EpdRequestUiScrollSettle()</code>，停手整屏刷新。</li>
+        <li><b>按键</b>：<code>vk_next/vk_prev</code> 调用 <code>ScreenScrollViewportPage</code> 整屏翻；文章页到顶再按返回列表。</li>
+        <li><b>刷新标题行</b>：更新中 →「正在更新…」；失败且有缓存 →「更新失败，稍后重试」；成功 →「12-29 · 06:30 ⟳」。3 秒节流。</li>
+        <li><b>图片懒加载</b>：视口内才解码；占位块按 w/h 等比（缺省 16:9）；失败留灰块不重试；滑动中解码完成等 <code>SCROLL_END</code> 再提交。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>标题行 / 图片的状态示意</h3>
+      <div class="states">
+        <div class="state"><span class="pill">默认</span><span>今日头条&nbsp;&nbsp;&nbsp;12-29 · 06:30 ⟳</span></div>
+        <div class="state"><span class="pill">更新中</span><span>今日头条&nbsp;&nbsp;&nbsp;正在更新…</span></div>
+        <div class="state"><span class="pill">失败有缓存</span><span>今日头条&nbsp;&nbsp;&nbsp;更新失败，稍后重试</span></div>
+        <div class="state"><span class="pill">图片占位</span><span>网点灰块 + 比例高度（封面 16:9 / 缩略图 4:3），解码完成替换为实图</span></div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="ask">
+    <h3>以下 4 点需要你拍板（确认后我按此写固件 M0）</h3>
+    <ol>
+      <li><b>信息流首屏版式</b>：采用本稿「1 大图卡 + 缩略图行」，还是全部用缩略图行（首屏能多看 1–2 条）？大图封面在列表页会额外下载并解码一张 640 宽 JPEG（约 40–80 KB）。</li>
+      <li><b>文章页元信息里的「AI 整理」与「约 3 分钟」</b>：当前 JSON 契约没有 <code>ai</code> 标记和字数统计。可选：① 去掉「AI 整理」，时长按正文字数 ÷ 300 字/分估算；② 设备端从 <code>blocks</code> 是否含 <code>h/li</code> 推断是否 AI 整理（不精确但零改接口）；③ 下次改 NAS 契约时加一个可选字段 <code>ai</code>。你选哪个？</li>
+      <li><b>无封面时的缩略图</b>：按文档取 <code>blocks</code> 里第一张 <code>image</code> 的 URL 做 180×135 缩略图（列表页会额外拉一张图），还是无 <code>cover</code> 就退化为纯文字卡（省流量更稳）？</li>
+      <li><b>文字密度</b>：信息流是否保留摘要 1–2 行？文章页字号 28px 行距 1.72 的手感是否合适（觉得偏大可降到 26px / 1.68，一屏多读两行）？</li>
+    </ol>
+  </div>
+
+</div>
+</body>
+</html>

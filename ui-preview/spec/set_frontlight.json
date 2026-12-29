@@ -1,0 +1,282 @@
+{
+  "meta": {
+    "id": "set_frontlight",
+    "title": "前光",
+    "group": "设置",
+    "entry": "SettingsScreen",
+    "source": "main/ui/apps/settings/settings_screen.cc",
+    "level": "approx",
+    "note": "行高/边距/组圆角按 settings_common.cc 换算；行项文案与值按常见状态示意",
+    "status": "current",
+    "elements": 24,
+    "links": [
+      "set_frontlight",
+      "settings"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "settings.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "前光",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 40,
+      "y": 142,
+      "w": 400,
+      "h": 50,
+      "text": "亮度",
+      "size": 28,
+      "bold": true,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "progress",
+      "x": 40,
+      "y": 208,
+      "w": 600,
+      "h": 18,
+      "pct": 0,
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 28,
+      "y": 262,
+      "w": 624,
+      "h": 231,
+      "radius": 20,
+      "bw": 3,
+      "bg": "#fff",
+      "border": "#000"
+    },
+    {
+      "kind": "text",
+      "x": 44,
+      "y": 262,
+      "w": 504,
+      "h": 77,
+      "text": "前光开关",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "switch",
+      "x": 567,
+      "y": 280,
+      "w": 69,
+      "h": 41,
+      "on": false,
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 28,
+      "y": 262,
+      "w": 624,
+      "h": 77,
+      "text": "前光开关",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 44,
+      "y": 338,
+      "w": 592,
+      "h": 1,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 44,
+      "y": 339,
+      "w": 404,
+      "h": 77,
+      "text": "色温",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 340,
+      "y": 339,
+      "w": 268,
+      "h": 77,
+      "text": "冷光优先",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 618,
+      "y": 339,
+      "w": 30,
+      "h": 77,
+      "text": "›",
+      "size": 28,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 28,
+      "y": 339,
+      "w": 624,
+      "h": 77,
+      "text": "色温",
+      "link": "set_frontlight.html"
+    },
+    {
+      "kind": "box",
+      "x": 44,
+      "y": 415,
+      "w": 592,
+      "h": 1,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 44,
+      "y": 416,
+      "w": 504,
+      "h": 77,
+      "text": "随环境光自动调节",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "switch",
+      "x": 567,
+      "y": 434,
+      "w": 69,
+      "h": 41,
+      "on": false,
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 28,
+      "y": 416,
+      "w": 624,
+      "h": 77,
+      "text": "随环境光自动调节",
+      "link": ""
+    }
+  ]
+}

@@ -1,0 +1,288 @@
+{
+  "meta": {
+    "id": "test_battery",
+    "title": "电池测试",
+    "group": "设置与测试",
+    "entry": "电池测试",
+    "source": "main/ui/apps/settings/settings_test/",
+    "level": "approx",
+    "note": "测试页按源码测试类型绘制典型控件，详细文案为示意",
+    "status": "current",
+    "elements": 24,
+    "links": [
+      "set_test",
+      "test_battery"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "set_test.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "电池测试",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 0,
+      "y": 170,
+      "w": 680,
+      "h": 100,
+      "text": "92%",
+      "size": 64,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "progress",
+      "x": 60,
+      "y": 300,
+      "w": 560,
+      "h": 40,
+      "pct": 92,
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 40,
+      "y": 390,
+      "w": 600,
+      "h": 231,
+      "radius": 20,
+      "bw": 3,
+      "bg": "#fff",
+      "border": "#000"
+    },
+    {
+      "kind": "text",
+      "x": 56,
+      "y": 390,
+      "w": 380,
+      "h": 77,
+      "text": "当前电压",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 340,
+      "y": 390,
+      "w": 256,
+      "h": 77,
+      "text": "4.21 V",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 40,
+      "y": 390,
+      "w": 600,
+      "h": 77,
+      "text": "当前电压",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 56,
+      "y": 466,
+      "w": 568,
+      "h": 1,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 56,
+      "y": 467,
+      "w": 380,
+      "h": 77,
+      "text": "放电曲线",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 340,
+      "y": 467,
+      "w": 256,
+      "h": 77,
+      "text": "校准完成",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 40,
+      "y": 467,
+      "w": 600,
+      "h": 77,
+      "text": "放电曲线",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 56,
+      "y": 543,
+      "w": 568,
+      "h": 1,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 56,
+      "y": 544,
+      "w": 380,
+      "h": 77,
+      "text": "充电电流",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 340,
+      "y": 544,
+      "w": 256,
+      "h": 77,
+      "text": "0 mA",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 40,
+      "y": 544,
+      "w": 600,
+      "h": 77,
+      "text": "充电电流",
+      "link": ""
+    },
+    {
+      "kind": "button",
+      "x": 60,
+      "y": 800,
+      "w": 560,
+      "h": 80,
+      "text": "开始放电测试",
+      "size": 26,
+      "filled": false,
+      "radius": 6,
+      "link": "test_battery.html"
+    }
+  ]
+}

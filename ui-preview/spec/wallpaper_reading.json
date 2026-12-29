@@ -1,0 +1,349 @@
+{
+  "meta": {
+    "id": "wallpaper_reading",
+    "title": "壁纸列表（阅读主题）",
+    "group": "壁纸",
+    "entry": "WallpaperScreen::Create()ForReading()",
+    "source": "main/ui/apps/wallpaper/wallpaper_screen_priv.h",
+    "level": "approx",
+    "note": "3×3 九宫格；页码显示独立计数状态（已修复的省略号逻辑）",
+    "status": "current",
+    "elements": 30,
+    "links": [
+      "bookshelf_reading",
+      "home",
+      "reading_apps",
+      "settings",
+      "wallpaper_preview"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "home.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "壁纸",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "button",
+      "x": 540,
+      "y": 68,
+      "w": 112,
+      "h": 42,
+      "text": "管理",
+      "size": 25,
+      "filled": false,
+      "radius": 6,
+      "link": ""
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 28,
+      "y": 150,
+      "w": 194,
+      "h": 310,
+      "text": "山水墨韵",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 243,
+      "y": 150,
+      "w": 194,
+      "h": 310,
+      "text": "极简几何",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 458,
+      "y": 150,
+      "w": 194,
+      "h": 310,
+      "text": "远山淡影",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 28,
+      "y": 490,
+      "w": 194,
+      "h": 310,
+      "text": "书法留白",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 243,
+      "y": 490,
+      "w": 194,
+      "h": 310,
+      "text": "雪景松林",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 458,
+      "y": 490,
+      "w": 194,
+      "h": 310,
+      "text": "青石纹理",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 28,
+      "y": 830,
+      "w": 194,
+      "h": 310,
+      "text": "墨迹抽象",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 243,
+      "y": 830,
+      "w": 194,
+      "h": 310,
+      "text": "竹林风声",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 458,
+      "y": 830,
+      "w": 194,
+      "h": 310,
+      "text": "云海日出",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 1100,
+      "w": 624,
+      "h": 60,
+      "text": "01/05",
+      "size": 25,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 1100,
+      "w": 45,
+      "h": 60,
+      "text": "⏮",
+      "size": 24,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 76,
+      "y": 1100,
+      "w": 45,
+      "h": 60,
+      "text": "◀",
+      "size": 24,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 548,
+      "y": 1100,
+      "w": 45,
+      "h": 60,
+      "text": "▶",
+      "size": 24,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 596,
+      "y": 1100,
+      "w": 45,
+      "h": 60,
+      "text": "⏭",
+      "size": 24,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 28,
+      "y": 1107,
+      "w": 624,
+      "h": 79,
+      "radius": 40,
+      "bw": 0,
+      "bg": "#fff",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 34,
+      "y": 1114,
+      "w": 144,
+      "h": 66,
+      "radius": 33,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 34,
+      "y": 1114,
+      "w": 144,
+      "h": 66,
+      "text": "⌂",
+      "size": 28,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 190,
+      "y": 1114,
+      "w": 144,
+      "h": 66,
+      "text": "▤",
+      "size": 28,
+      "bold": false,
+      "align": "center",
+      "link": "bookshelf_reading.html"
+    },
+    {
+      "kind": "text",
+      "x": 346,
+      "y": 1114,
+      "w": 144,
+      "h": 66,
+      "text": "⊞",
+      "size": 28,
+      "bold": false,
+      "align": "center",
+      "link": "reading_apps.html"
+    },
+    {
+      "kind": "text",
+      "x": 502,
+      "y": 1114,
+      "w": 144,
+      "h": 66,
+      "text": "⚙",
+      "size": 28,
+      "bold": false,
+      "align": "center",
+      "link": "settings.html"
+    }
+  ]
+}

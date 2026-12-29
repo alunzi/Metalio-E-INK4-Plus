@@ -1,0 +1,233 @@
+{
+  "meta": {
+    "id": "cloud_upload",
+    "title": "传输（文件传输队列）",
+    "group": "文件与传输",
+    "entry": "CloudScreen 传输中",
+    "source": "main/ui/apps/cloud/cloud_screen.cc",
+    "level": "approx",
+    "note": "",
+    "status": "current",
+    "elements": 19,
+    "links": [
+      "cloud"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "cloud.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "正在传输",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 40,
+      "y": 180,
+      "w": 600,
+      "h": 44,
+      "text": "不消费的一年.epub",
+      "size": 26,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "progress",
+      "x": 40,
+      "y": 236,
+      "w": 540,
+      "h": 16,
+      "pct": 100,
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 590,
+      "y": 220,
+      "w": 60,
+      "h": 44,
+      "text": "100%",
+      "size": 22,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 40,
+      "y": 350,
+      "w": 600,
+      "h": 44,
+      "text": "人类简史.epub",
+      "size": 26,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "progress",
+      "x": 40,
+      "y": 406,
+      "w": 540,
+      "h": 16,
+      "pct": 64,
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 590,
+      "y": 390,
+      "w": 60,
+      "h": 44,
+      "text": "64%",
+      "size": 22,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 40,
+      "y": 520,
+      "w": 600,
+      "h": 44,
+      "text": "山间来信.epub",
+      "size": 26,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "progress",
+      "x": 40,
+      "y": 576,
+      "w": 540,
+      "h": 16,
+      "pct": 21,
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 590,
+      "y": 560,
+      "w": 60,
+      "h": 44,
+      "text": "21%",
+      "size": 22,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "button",
+      "x": 40,
+      "y": 940,
+      "w": 600,
+      "h": 80,
+      "text": "完成，返回传输页",
+      "size": 26,
+      "filled": true,
+      "radius": 6,
+      "link": "cloud.html"
+    }
+  ]
+}

@@ -1,0 +1,159 @@
+{
+  "meta": {
+    "id": "app_runtime",
+    "title": "第三方应用运行页",
+    "group": "百问 / 待办 / 商店",
+    "entry": "AppRuntime（AppStoreRuntime）",
+    "source": "main/ui/apps/app_store/app_store_runtime.cc:486",
+    "level": "approx",
+    "note": "",
+    "status": "current",
+    "elements": 12,
+    "links": [
+      "app_runtime",
+      "store"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "store.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "番茄钟",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 0,
+      "y": 360,
+      "w": 680,
+      "h": 140,
+      "text": "25:00",
+      "size": 96,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "button",
+      "x": 140,
+      "y": 560,
+      "w": 180,
+      "h": 90,
+      "text": "开始",
+      "size": 30,
+      "filled": true,
+      "radius": 45,
+      "link": "app_runtime.html"
+    },
+    {
+      "kind": "button",
+      "x": 360,
+      "y": 560,
+      "w": 180,
+      "h": 90,
+      "text": "重置",
+      "size": 30,
+      "filled": false,
+      "radius": 45,
+      "link": "app_runtime.html"
+    }
+  ]
+}

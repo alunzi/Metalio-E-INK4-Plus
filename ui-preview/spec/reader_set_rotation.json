@@ -1,0 +1,311 @@
+{
+  "meta": {
+    "id": "reader_set_rotation",
+    "title": "阅读设置 · 阅读方向（二级 · v12c 极简线条列表）",
+    "group": "阅读应用",
+    "entry": "kSettingsRotation（首页点击「阅读方向」进入）",
+    "source": "main/ui/apps/book/settings/book_settings_sheet.cc",
+    "level": "exact",
+    "note": "v12c：放弃卡片（竖卡过长、2×2 卡内空洞），改为与首页同语言的 4 行极简线条列表：行宽 616（x=32..648）、行高 112、步进 128，整体垂直居中于内容区（y0=522，末行底 1018，上下留白 74）；每行左侧 140×92 纯线条方向示意图（竖屏/左横/右横/自动），标签 30px（选中粗体，行右缘 8px 实心圆点），未选常规无框无圆；整行可点。无恢复默认按钮。",
+    "status": "candidate",
+    "elements": 26,
+    "links": [
+      "book_audiobook",
+      "book_settings",
+      "book_toc",
+      "reader_bookmarks",
+      "reader_font",
+      "reader_set_rotation"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 32,
+      "y": 88,
+      "w": 616,
+      "h": 48,
+      "text": "人一旦开始计较真正拥有的东西，",
+      "size": 40,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 32,
+      "y": 150,
+      "w": 616,
+      "h": 48,
+      "text": "就会发现欲望原本比货架上的商品",
+      "size": 40,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 32,
+      "y": 212,
+      "w": 616,
+      "h": 48,
+      "text": "少得多。她合上抽屉，把去年买的",
+      "size": 40,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 32,
+      "y": 274,
+      "w": 616,
+      "h": 48,
+      "text": "还没拆封的盒子一件件放回桌面。",
+      "size": 40,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 4,
+      "y": 360,
+      "w": 672,
+      "h": 852,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#fff",
+      "border": ""
+    },
+    {
+      "kind": "sheet-back",
+      "x": 24,
+      "y": 374,
+      "w": 64,
+      "h": 60,
+      "link": "book_settings.html"
+    },
+    {
+      "kind": "text",
+      "x": 96,
+      "y": 384,
+      "w": 372,
+      "h": 40,
+      "text": "阅读方向",
+      "size": 30,
+      "bold": true,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 5,
+      "y": 1140,
+      "w": 132,
+      "h": 38,
+      "text": "目录",
+      "size": 25,
+      "bold": false,
+      "align": "center",
+      "link": "book_toc.html"
+    },
+    {
+      "kind": "text",
+      "x": 139,
+      "y": 1140,
+      "w": 132,
+      "h": 38,
+      "text": "字体",
+      "size": 25,
+      "bold": false,
+      "align": "center",
+      "link": "reader_font.html"
+    },
+    {
+      "kind": "text",
+      "x": 273,
+      "y": 1140,
+      "w": 132,
+      "h": 38,
+      "text": "听书",
+      "size": 25,
+      "bold": false,
+      "align": "center",
+      "link": "book_audiobook.html"
+    },
+    {
+      "kind": "text",
+      "x": 407,
+      "y": 1140,
+      "w": 132,
+      "h": 38,
+      "text": "书签",
+      "size": 25,
+      "bold": false,
+      "align": "center",
+      "link": "reader_bookmarks.html"
+    },
+    {
+      "kind": "text",
+      "x": 541,
+      "y": 1140,
+      "w": 132,
+      "h": 38,
+      "text": "设置",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": "book_settings.html"
+    },
+    {
+      "kind": "box",
+      "x": 583,
+      "y": 1202,
+      "w": 48,
+      "h": 3,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 32,
+      "y": 360,
+      "w": 616,
+      "h": 1,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "divider",
+      "x": 32,
+      "y": 360,
+      "w": 616,
+      "h": 1
+    },
+    {
+      "kind": "rotation-row",
+      "x": 32,
+      "y": 522,
+      "w": 616,
+      "h": 112,
+      "text": "竖屏",
+      "selected": true,
+      "link": "reader_set_rotation.html"
+    },
+    {
+      "kind": "rotation-row",
+      "x": 32,
+      "y": 650,
+      "w": 616,
+      "h": 112,
+      "text": "左横",
+      "selected": false,
+      "link": "reader_set_rotation.html"
+    },
+    {
+      "kind": "rotation-row",
+      "x": 32,
+      "y": 778,
+      "w": 616,
+      "h": 112,
+      "text": "右横",
+      "selected": false,
+      "link": "reader_set_rotation.html"
+    },
+    {
+      "kind": "rotation-row",
+      "x": 32,
+      "y": 906,
+      "w": 616,
+      "h": 112,
+      "text": "自动",
+      "selected": false,
+      "link": "reader_set_rotation.html"
+    }
+  ]
+}

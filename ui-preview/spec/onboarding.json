@@ -1,0 +1,159 @@
+{
+  "meta": {
+    "id": "onboarding",
+    "title": "首次开机引导",
+    "group": "首页与系统",
+    "entry": "OnboardingScreen::Create()",
+    "source": "main/ui/apps/settings/settings_onboarding.cc:367",
+    "level": "approx",
+    "note": "",
+    "status": "current",
+    "elements": 12,
+    "links": [
+      "home",
+      "network_standalone"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "欢迎使用",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 40,
+      "y": 200,
+      "w": 600,
+      "h": 60,
+      "text": "欢迎使用 Metalio E-Ink4 Plus",
+      "size": 30,
+      "bold": true,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 40,
+      "y": 280,
+      "w": 600,
+      "h": 120,
+      "text": "1. 连接 Wi-Fi 以同步时间与书籍\n2. 选择偏好的阅读主题与字号\n3. 按 Home 键随时回到桌面",
+      "size": 25,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "button",
+      "x": 40,
+      "y": 900,
+      "w": 600,
+      "h": 80,
+      "text": "连接 Wi-Fi",
+      "size": 25,
+      "filled": true,
+      "radius": 10,
+      "link": "network_standalone.html"
+    },
+    {
+      "kind": "button",
+      "x": 40,
+      "y": 1000,
+      "w": 600,
+      "h": 80,
+      "text": "跳过，进入桌面",
+      "size": 25,
+      "filled": false,
+      "radius": 10,
+      "link": "home.html"
+    }
+  ]
+}

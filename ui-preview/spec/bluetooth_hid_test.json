@@ -1,0 +1,170 @@
+{
+  "meta": {
+    "id": "bluetooth_hid_test",
+    "title": "蓝牙 HID 测试",
+    "group": "设置与测试",
+    "entry": "CreateHidTestScreen()",
+    "source": "main/ui/apps/settings/bluetooth/bluetooth_screen.cc:645",
+    "level": "approx",
+    "note": "验证蓝牙翻页器按键映射",
+    "status": "current",
+    "elements": 13,
+    "links": [
+      "bluetooth_hid_test",
+      "set_bluetooth"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "set_bluetooth.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "HID 测试",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 28,
+      "y": 150,
+      "w": 624,
+      "h": 240,
+      "radius": 16,
+      "bw": 3,
+      "bg": "#fff",
+      "border": "#000"
+    },
+    {
+      "kind": "text",
+      "x": 48,
+      "y": 160,
+      "w": 580,
+      "h": 220,
+      "text": "最近按键：KEY_PAGE_DOWN\n映射动作：下一页",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "button",
+      "x": 28,
+      "y": 430,
+      "w": 300,
+      "h": 90,
+      "text": "模拟上一页",
+      "size": 26,
+      "filled": false,
+      "radius": 6,
+      "link": "bluetooth_hid_test.html"
+    },
+    {
+      "kind": "button",
+      "x": 352,
+      "y": 430,
+      "w": 300,
+      "h": 90,
+      "text": "模拟下一页",
+      "size": 26,
+      "filled": false,
+      "radius": 6,
+      "link": "bluetooth_hid_test.html"
+    }
+  ]
+}

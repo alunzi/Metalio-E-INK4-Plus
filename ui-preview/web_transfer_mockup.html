@@ -1,0 +1,1334 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>网页传书 · 改版原型</title>
+<style>
+:root{
+  --bg:#f3f3ee; --card:#fff; --ink:#1b1b19; --muted:#7a7871; --faint:#a4a29b;
+  --line:#e5e3dc; --line-strong:#cfcdc5; --soft:#f4f3ee;
+  --accent:#c8f24d; --accent-ink:#1c2209; --accent-soft:#f2f8de; --accent-line:#a9cc35;
+  --danger:#b33d36; --danger-soft:#fcf1ef;
+  --shadow:0 8px 28px rgba(25,25,15,.05);
+  --radius:16px;
+}
+html[data-theme="night"]{
+  color-scheme:dark;
+  --bg:#121311; --card:#1c1d1a; --ink:#efeee9; --muted:#a4a29a; --faint:#77756f;
+  --line:#2d2e2a; --line-strong:#43443f; --soft:#242521;
+  --accent:#c8f24d; --accent-ink:#1c2209; --accent-soft:#252d17; --accent-line:#8aa82c;
+  --danger:#ef8f86; --danger-soft:#33211f;
+  --shadow:0 8px 28px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+}
+button,input{font-family:inherit}
+button{cursor:pointer}
+svg{display:block}
+.hide{display:none!important}
+a{color:inherit}
+
+/* ── 顶部 ───────────────────────────────────────────────── */
+.sticky{
+  position:sticky; top:0; z-index:20;
+  background:color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);
+}
+.topbar{
+  max-width:940px; margin:0 auto; padding:14px 22px 10px;
+  display:flex; align-items:center; gap:12px;
+}
+.brand{display:flex; align-items:center; gap:11px; min-width:0}
+.mark{
+  width:38px; height:38px; border-radius:12px; background:var(--ink); color:var(--bg);
+  display:flex; align-items:center; justify-content:center; flex:none;
+  font-weight:800; font-size:19px; letter-spacing:-.02em;
+}
+.brand h1{margin:0; font-size:17px; font-weight:700; letter-spacing:.01em; line-height:1.25; white-space:nowrap}
+.brand p{margin:1px 0 0; font-size:11.5px; color:var(--muted); white-space:nowrap}
+.top-right{margin-left:auto; display:flex; align-items:center; gap:8px; min-width:0}
+.status{
+  display:inline-flex; align-items:center; gap:6px; padding:5px 10px;
+  border:1px solid var(--line); border-radius:999px; background:var(--card);
+  font-size:12px; color:var(--muted); white-space:nowrap;
+}
+.status .dot{width:7px; height:7px; border-radius:50%; background:#4f9e3c; box-shadow:0 0 0 3px rgba(79,158,60,.14)}
+.status b{color:var(--ink); font-weight:600}
+.icon-btn{
+  width:34px; height:34px; border-radius:50%; border:1px solid var(--line);
+  background:var(--card); color:var(--ink); display:flex; align-items:center; justify-content:center;
+  flex:none; padding:0;
+}
+.icon-btn:hover{background:var(--soft)}
+
+/* ── Tab 导航 ────────────────────────────────────────────── */
+.tabs{
+  max-width:940px; margin:0 auto; padding:0 14px;
+  display:flex; gap:2px; overflow-x:auto; scrollbar-width:none;
+}
+.tabs::-webkit-scrollbar{display:none}
+.tab{
+  appearance:none; border:0; background:transparent; color:var(--muted);
+  display:inline-flex; align-items:center; gap:7px; padding:10px 12px 11px;
+  font-size:14px; font-weight:500; white-space:nowrap; flex:none;
+  border-bottom:3px solid transparent; border-radius:9px 9px 0 0;
+}
+.tab svg{width:17px; height:17px; flex:none}
+.tab .n{
+  font-style:normal; font-size:11px; padding:1px 6px; border-radius:999px;
+  background:var(--soft); color:var(--muted); font-weight:600; line-height:1.5;
+}
+.tab:hover{color:var(--ink)}
+.tab.act{color:var(--ink); font-weight:700; border-bottom-color:var(--accent)}
+.tab.act svg{color:var(--ink)}
+.tab.act .n{background:var(--accent); color:var(--accent-ink)}
+
+/* ── 主体 ────────────────────────────────────────────────── */
+main{max-width:940px; margin:0 auto; padding:20px 22px 72px}
+.panel{display:flex; flex-direction:column; gap:16px}
+.card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow)}
+.uploader{padding:16px 18px 18px}
+.targetbar{
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;
+}
+.pathchip{
+  display:inline-flex; align-items:center; gap:6px; padding:4px 10px 4px 8px;
+  border-radius:999px; background:var(--soft); border:1px solid var(--line);
+  font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--ink);
+  max-width:100%; overflow-wrap:anywhere;
+}
+.pathchip svg{width:14px; height:14px; color:var(--muted); flex:none}
+.targetbar .note{font-size:12px; color:var(--muted)}
+.targetbar .spacer{flex:1}
+.mini-btn{
+  display:inline-flex; align-items:center; gap:5px; border:1px solid var(--line);
+  background:var(--card); color:var(--ink); border-radius:9px; padding:5px 10px;
+  font-size:12.5px; font-weight:500;
+}
+.mini-btn:hover{background:var(--soft)}
+.mini-btn svg{width:14px; height:14px}
+
+.drop{
+  border:2px dashed var(--line-strong); border-radius:14px; background:var(--soft);
+  padding:18px 20px; display:flex; align-items:center; gap:14px; cursor:pointer;
+  transition:border-color .15s, background .15s;
+}
+.drop:hover, .drop.over{border-color:var(--accent-line); background:var(--accent-soft)}
+.drop .upic{
+  width:44px; height:44px; border-radius:13px; background:var(--accent); color:var(--accent-ink);
+  display:flex; align-items:center; justify-content:center; flex:none;
+}
+.drop .upic svg{width:22px; height:22px}
+.drop .utext{flex:1; min-width:0}
+.drop .utext strong{display:block; font-size:15px; font-weight:600; letter-spacing:.01em}
+.drop .utext span{display:block; margin-top:2px; font-size:12.5px; color:var(--muted)}
+.drop .pick{
+  flex:none; appearance:none; border:0; border-radius:11px; background:var(--ink); color:var(--bg);
+  padding:10px 16px; font-size:13.5px; font-weight:600; white-space:nowrap;
+}
+.drop .pick:hover{opacity:.9}
+
+.queue{list-style:none; margin:12px 0 0; padding:0; display:flex; flex-direction:column; gap:9px}
+.queue li{
+  border:1px solid var(--line); border-radius:11px; padding:9px 12px; background:var(--card);
+}
+.qrow{display:flex; align-items:center; gap:10px; font-size:12.5px}
+.qrow .qname{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500}
+.qrow .qstat{color:var(--muted); font-variant-numeric:tabular-nums; flex:none}
+.qrow .qstat.ok{color:#3f8c30}
+.queue li.err .qstat{color:var(--danger)}
+.bar{height:4px; border-radius:4px; background:var(--line); margin-top:7px; overflow:hidden}
+.bar i{display:block; height:100%; width:0; border-radius:4px; background:var(--accent-line); transition:width .12s linear}
+.queue li.err .bar i{background:var(--danger)}
+.queue li.done .bar{display:none}
+
+/* ── 列表卡片 ────────────────────────────────────────────── */
+.listcard{overflow:hidden}
+.listhead{
+  display:flex; align-items:center; gap:10px; padding:14px 18px;
+  border-bottom:1px solid var(--line); flex-wrap:wrap;
+}
+.listhead h2{margin:0; font-size:15px; font-weight:700; letter-spacing:.01em}
+.listhead .cnt{font-size:12px; color:var(--muted); margin-left:2px}
+.listhead .acts{margin-left:auto; display:flex; align-items:center; gap:8px}
+.btn{
+  appearance:none; border:1px solid var(--line); background:var(--card); color:var(--ink);
+  border-radius:9px; padding:7px 12px; font-size:13px; font-weight:500;
+  display:inline-flex; align-items:center; gap:5px; white-space:nowrap;
+}
+.btn:hover:not([disabled]){background:var(--soft)}
+.btn[disabled]{opacity:.42; cursor:default}
+.btn.danger{color:var(--danger); border-color:color-mix(in srgb, var(--danger) 28%, var(--line))}
+.btn.danger:hover:not([disabled]){background:var(--danger-soft)}
+.btn svg{width:14px; height:14px}
+
+table{width:100%; border-collapse:collapse; table-layout:auto}
+thead th{
+  font-size:11.5px; font-weight:600; color:var(--faint); text-align:left;
+  padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap;
+  background:color-mix(in srgb, var(--soft) 55%, var(--card));
+}
+tbody td{padding:11px 12px; border-bottom:1px solid var(--line); vertical-align:middle; font-size:14px}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:color-mix(in srgb, var(--soft) 70%, transparent)}
+th.c,td.c{width:38px; text-align:center; padding-left:14px; padding-right:4px}
+th.size,td.size{width:92px; color:var(--muted); font-size:12.5px; white-space:nowrap; font-variant-numeric:tabular-nums}
+th.ops,td.ops{text-align:right; white-space:nowrap; width:1%}
+td.ops .ob{
+  appearance:none; border:0; background:transparent; color:var(--muted);
+  padding:5px 7px; border-radius:7px; font-size:13px; line-height:1.2;
+}
+td.ops .ob:hover{background:var(--soft); color:var(--ink)}
+td.ops .ob.del:hover{background:var(--danger-soft); color:var(--danger)}
+td.ops .ob + .ob{margin-left:1px}
+input[type=checkbox]{
+  width:16px; height:16px; accent-color:var(--ink); cursor:pointer; margin:0; vertical-align:middle;
+}
+html[data-theme="night"] input[type=checkbox]{accent-color:var(--accent)}
+
+.ncell{display:flex; align-items:center; gap:10px; min-width:0}
+.ficon{
+  width:34px; height:34px; border-radius:10px; background:var(--soft); color:var(--ink);
+  display:flex; align-items:center; justify-content:center; flex:none;
+}
+.ficon svg{width:18px; height:18px}
+.ficon.folder{background:var(--accent-soft); color:var(--accent-line)}
+.ficon.img{background:#f0f2f4}
+html[data-theme="night"] .ficon.img{background:#262b30}
+.nwrap{min-width:0; flex:1}
+.nm{
+  display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500;
+  font-size:14px; letter-spacing:.005em;
+}
+.meta-m{display:none; margin-top:2px; font-size:12px; color:var(--muted)}
+.badge{
+  display:inline-block; font-size:10.5px; font-weight:600; letter-spacing:.03em;
+  padding:1px 6px; border-radius:5px; border:1px solid var(--line); color:var(--muted);
+  vertical-align:1px; margin-left:6px;
+}
+.badge.epub{border-color:color-mix(in srgb, #3f8c30 40%, var(--line)); color:#3f8c30}
+html[data-theme="night"] .badge.epub{color:#9bd28a}
+.badge.txt{color:var(--muted)}
+.badge.img{border-color:var(--line); color:var(--ink)}
+.badge.font{border-color:var(--line); color:var(--ink)}
+.badge.ttf{border-color:var(--accent-line); color:var(--accent-line)}
+.thumbcell{width:64px; padding-right:0}
+.wpthumb{
+  width:42px; height:56px; border-radius:7px; overflow:hidden; border:1px solid var(--line);
+  background:var(--soft); flex:none;
+}
+.wpthumb svg{width:100%; height:100%}
+
+.folder-name{appearance:none;border:0;background:transparent;padding:0;color:inherit;font:inherit;font-weight:500;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.folder-name:hover{text-decoration:underline}
+
+.empty{
+  padding:34px 20px 38px; text-align:center; color:var(--muted);
+}
+.empty .eic{
+  width:52px; height:52px; margin:0 auto 10px; border-radius:16px; background:var(--soft);
+  display:flex; align-items:center; justify-content:center; color:var(--faint);
+}
+.empty .eic svg{width:26px; height:26px}
+.empty strong{display:block; color:var(--ink); font-size:14px; font-weight:600; margin-bottom:3px}
+.empty span{font-size:12.5px}
+
+.hintline{
+  display:flex; align-items:flex-start; gap:7px; font-size:12px; color:var(--muted);
+  padding:0 4px; line-height:1.6;
+}
+.hintline svg{width:14px; height:14px; flex:none; margin-top:2px; color:var(--faint)}
+
+.notice{
+  display:flex; gap:10px; align-items:flex-start; padding:12px 14px;
+  border:1px solid var(--line); border-radius:12px; background:var(--card);
+  font-size:12.5px; color:var(--muted); line-height:1.65;
+}
+.notice .nic{width:28px; height:28px; border-radius:9px; background:var(--accent-soft); color:var(--accent-line); display:flex; align-items:center; justify-content:center; flex:none}
+.notice .nic svg{width:15px; height:15px}
+.notice b{color:var(--ink); font-weight:600}
+
+/* ── 全部文件：面包屑与开关 ─────────────────────────────── */
+.crumb{
+  display:flex; align-items:center; gap:2px; flex-wrap:wrap; font-size:13px; min-width:0;
+}
+.crumb button{
+  appearance:none; border:0; background:transparent; color:var(--muted);
+  padding:4px 7px; border-radius:7px; font-size:13px;
+}
+.crumb button:hover{background:var(--soft); color:var(--ink)}
+.crumb button.cur{color:var(--ink); font-weight:600; cursor:default}
+.crumb .sep{color:var(--faint); font-size:11px; padding:0 1px}
+.optrow{display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap}
+.switch{
+  position:relative; width:40px; height:24px; border-radius:999px; border:0; padding:0;
+  background:var(--line-strong); transition:background .15s; flex:none;
+}
+.switch::after{
+  content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%;
+  background:#fff; transition:transform .15s; box-shadow:0 1px 3px rgba(0,0,0,.2);
+}
+.switch[aria-checked="true"]{background:var(--accent)}
+.switch[aria-checked="true"]::after{transform:translateX(16px); background:var(--accent-ink)}
+.optrow .olabel{font-size:13px; font-weight:500}
+.optrow .onote{font-size:12px; color:var(--muted)}
+.drag-area-upload{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.compact-drop{
+  flex:1; min-width:220px; display:flex; align-items:center; gap:10px;
+  border:2px dashed var(--line-strong); border-radius:12px; background:var(--soft);
+  padding:8px 12px; cursor:pointer; font-size:13px; color:var(--muted);
+}
+.compact-drop:hover,.compact-drop.over{border-color:var(--accent-line); background:var(--accent-soft)}
+.compact-drop svg{width:18px; height:18px; color:var(--accent-line); flex:none}
+.compact-drop b{color:var(--ink); font-weight:600}
+.link-btn{border:0;background:transparent;padding:0;color:var(--ink);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+
+/* ── 弹窗与轻提示 ────────────────────────────────────────── */
+.modal{
+  position:fixed; inset:0; z-index:60; background:rgba(15,15,12,.42);
+  display:flex; align-items:center; justify-content:center; padding:22px;
+}
+.modal .dialog{
+  width:100%; max-width:360px; background:var(--card); border:1px solid var(--line);
+  border-radius:18px; box-shadow:0 20px 60px rgba(0,0,0,.25); overflow:hidden;
+  animation:pop .16s ease-out;
+}
+@keyframes pop{from{transform:translateY(8px) scale(.98); opacity:0} to{transform:none; opacity:1}}
+.dialog h3{margin:0; padding:18px 20px 0; font-size:16px; font-weight:700}
+.dialog p{margin:8px 20px 18px; font-size:13px; line-height:1.65; color:var(--muted); overflow-wrap:anywhere}
+.dialog p b{color:var(--ink); font-weight:600}
+.dialog .dacts{display:flex; border-top:1px solid var(--line)}
+.dialog .dacts button{
+  flex:1; border:0; background:transparent; padding:13px 10px; font-size:14px; font-weight:600; color:var(--ink);
+}
+.dialog .dacts button + button{border-left:1px solid var(--line)}
+.dialog .dacts button.ok{color:var(--danger)}
+.dialog .dacts button:hover{background:var(--soft)}
+
+#toast{
+  position:fixed; left:50%; bottom:26px; transform:translate(-50%, 14px); z-index:70;
+  background:var(--ink); color:var(--bg); padding:9px 15px; border-radius:999px;
+  font-size:13px; opacity:0; pointer-events:none; transition:opacity .18s, transform .18s;
+  max-width:calc(100vw - 40px); text-align:center;
+}
+#toast.show{opacity:1; transform:translate(-50%,0)}
+
+.protoribbon{
+  display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:6px;
+  background:var(--accent-soft); color:var(--accent-line); font-size:11px; font-weight:600;
+  border:1px solid color-mix(in srgb, var(--accent-line) 30%, transparent);
+}
+
+/* ── 响应式 ──────────────────────────────────────────────── */
+@media (max-width:700px){
+  .topbar{padding:12px 14px 8px; gap:8px}
+  .brand p{display:none}
+  .brand h1{font-size:16px}
+  .status .storage-t{display:none}
+  .status{padding:5px 9px}
+  .tabs{padding:0 6px}
+  .tab{padding:9px 9px 10px; font-size:13.5px; gap:5px}
+  main{padding:14px 12px 60px}
+  .panel{gap:12px}
+  .uploader{padding:13px 12px 14px}
+  .targetbar{margin-bottom:10px}
+  .drop{padding:14px 12px; gap:10px; flex-wrap:wrap}
+  .drop .pick{width:100%; text-align:center; padding:11px 12px}
+  .drop .upic{width:38px; height:38px; border-radius:11px}
+  .listhead{padding:12px 12px}
+  table,tbody,tr,td{display:block; width:100%}
+  thead{display:none}
+  tbody tr{
+    display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;
+    padding:11px 12px; border-bottom:1px solid var(--line); position:relative;
+  }
+  tbody tr:last-child{border-bottom:0}
+  tbody td{border:0; padding:0; width:auto}
+  td.c{width:20px; flex:none; padding:0}
+  td.thumbcell{width:42px; flex:none; padding:0}
+  td.name{flex:1; min-width:0}
+  td.name .nwrap{display:flex; flex-direction:column; gap:2px}
+  td.name .nm{white-space:normal; word-break:break-all; overflow:visible}
+  .badge{margin-left:0}
+  td.size{display:none}
+  .meta-m{display:block}
+  td.ops{
+    width:100%; flex:none; text-align:right; padding-left:28px; margin-top:-2px;
+  }
+  td.ops .ob{padding:4px 8px; font-size:12.5px}
+  .ficon{width:30px; height:30px; border-radius:9px}
+  .ficon svg{width:16px; height:16px}
+  .listhead .acts{margin-left:0; width:100%; justify-content:flex-end}
+  .listhead h2{flex:1}
+  .crumb button{padding:4px 5px}
+  .optrow .onote{width:100%}
+  .notice{padding:10px 12px}
+}
+</style>
+</head>
+<body>
+<div class="sticky">
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">M</div>
+      <div>
+        <h1>网页传书</h1>
+        <p>Metalio E-Ink4-Plus</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="status"><i class="dot"></i>已连接<span class="storage-t">&nbsp;· SD 剩余 <b>13.60 GB</b> / 14.64 GB</span></span>
+      <button class="icon-btn" id="themeBtn" aria-label="切换外观" title="切换外观">
+        <svg id="themeIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="文件分类">
+    <button class="tab act" data-tab="books" role="tab" aria-selected="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v17h4.5A2.5 2.5 0 0 1 20 22z"/></svg>
+      书籍<span class="n" data-count="books">3</span>
+    </button>
+    <button class="tab" data-tab="wallpaper" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="M21 15l-5-5-6 6-2.5-2.5L3 18"/></svg>
+      壁纸<span class="n" data-count="wallpaper">4</span>
+    </button>
+    <button class="tab" data-tab="fonts" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20l6-16 6 16"/><path d="M7.5 14.5h7"/><path d="M17 5h4M19 5v4"/></svg>
+      字体<span class="n" data-count="fonts">3</span>
+    </button>
+    <button class="tab" data-tab="ttf" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7h8M8 17h8"/><path d="M4 21h16"/><path d="M4 3h16"/></svg>
+      待转换字体<span class="n" data-count="ttf">2</span>
+    </button>
+    <button class="tab" data-tab="all" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+      全部文件
+    </button>
+  </nav>
+</div>
+
+<main>
+  <!-- ════════ 书籍 ════════ -->
+  <section class="panel" id="panel-books" role="tabpanel">
+    <div class="card uploader">
+      <div class="targetbar">
+        <span class="pathchip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+          metalio/e-ink/books
+        </span>
+        <span class="note">上传后直接保存到这里，不用再进目录</span>
+      </div>
+      <div class="drop" data-drop="books">
+        <div class="upic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>
+        </div>
+        <div class="utext">
+          <strong>把书籍拖到这里</strong>
+          <span>或点击选择文件 · 可多选 · 支持 EPUB / TXT / EBOOK</span>
+        </div>
+        <button class="pick" type="button">选择文件</button>
+      </div>
+      <ul class="queue" data-queue="books"></ul>
+    </div>
+
+    <div class="card listcard">
+      <div class="listhead">
+        <h2>设备上的书籍</h2>
+        <span class="cnt" data-summary="books"></span>
+        <div class="acts">
+          <button class="btn danger" data-batch-del="books" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l1 12a1 1 0 0 0 1 .9h7a1 1 0 0 0 1-.9l1-12"/></svg>
+            删除所选
+          </button>
+          <button class="btn" data-refresh="books">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 4.5V9h-4.5"/></svg>
+            刷新
+          </button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th class="c"><input type="checkbox" data-all="books" aria-label="全选"></th><th>名称</th><th class="size">大小</th><th class="ops">操作</th></tr></thead>
+        <tbody data-body="books"></tbody>
+      </table>
+      <div class="empty hide" data-empty="books">
+        <div class="eic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v17h4.5A2.5 2.5 0 0 1 20 22z"/></svg></div>
+        <strong>还没有书籍</strong>
+        <span>把文件拖到上方，或点击「选择文件」上传第一本</span>
+      </div>
+    </div>
+    <p class="hintline">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+      上传完成后，在设备「书架」中即可看到；支持的文件格式以设备说明为准。
+    </p>
+  </section>
+
+  <!-- ════════ 壁纸 ════════ -->
+  <section class="panel hide" id="panel-wallpaper" role="tabpanel">
+    <div class="card uploader">
+      <div class="targetbar">
+        <span class="pathchip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+          metalio/e-ink/wallpaper
+        </span>
+        <span class="note">上传后直接保存到这里，不用再进目录</span>
+      </div>
+      <div class="drop" data-drop="wallpaper">
+        <div class="upic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>
+        </div>
+        <div class="utext">
+          <strong>把壁纸图片拖到这里</strong>
+          <span>或点击选择文件 · 可多选 · 支持 JPG / PNG / WEBP / BMP</span>
+        </div>
+        <button class="pick" type="button">选择文件</button>
+      </div>
+      <ul class="queue" data-queue="wallpaper"></ul>
+    </div>
+
+    <div class="card listcard">
+      <div class="listhead">
+        <h2>设备上的壁纸</h2>
+        <span class="cnt" data-summary="wallpaper"></span>
+        <div class="acts">
+          <button class="btn danger" data-batch-del="wallpaper" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l1 12a1 1 0 0 0 1 .9h7a1 1 0 0 0 1-.9l1-12"/></svg>
+            删除所选
+          </button>
+          <button class="btn" data-refresh="wallpaper">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 4.5V9h-4.5"/></svg>
+            刷新
+          </button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th class="c"><input type="checkbox" data-all="wallpaper" aria-label="全选"></th><th class="thumbcell"></th><th>名称</th><th class="size">大小</th><th class="ops">操作</th></tr></thead>
+        <tbody data-body="wallpaper"></tbody>
+      </table>
+      <div class="empty hide" data-empty="wallpaper">
+        <div class="eic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="M21 15l-5-5-6 6-2.5-2.5L3 18"/></svg></div>
+        <strong>还没有壁纸</strong>
+        <span>传一张试试，比如一张 4:3 或竖版风景图</span>
+      </div>
+    </div>
+    <p class="hintline">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+      上传后到设备的「壁纸 → 详情」里设为关机 / 待机 / 阅读背景；这里也可以在壁纸详情中调整。
+    </p>
+  </section>
+
+  <!-- ════════ 字体 ════════ -->
+  <section class="panel hide" id="panel-fonts" role="tabpanel">
+    <div class="card uploader">
+      <div class="targetbar">
+        <span class="pathchip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+          metalio/e-ink/fonts
+        </span>
+        <span class="note">设备直接使用的字体文件</span>
+      </div>
+      <div class="drop" data-drop="fonts">
+        <div class="upic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>
+        </div>
+        <div class="utext">
+          <strong>把字体文件拖到这里</strong>
+          <span>或点击选择文件 · 可多选 · 支持 .ef / .fontpack</span>
+        </div>
+        <button class="pick" type="button">选择文件</button>
+      </div>
+      <ul class="queue" data-queue="fonts"></ul>
+    </div>
+
+    <div class="card listcard">
+      <div class="listhead">
+        <h2>设备上的字体</h2>
+        <span class="cnt" data-summary="fonts"></span>
+        <div class="acts">
+          <button class="btn danger" data-batch-del="fonts" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l1 12a1 1 0 0 0 1 .9h7a1 1 0 0 0 1-.9l1-12"/></svg>
+            删除所选
+          </button>
+          <button class="btn" data-refresh="fonts">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 4.5V9h-4.5"/></svg>
+            刷新
+          </button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th class="c"><input type="checkbox" data-all="fonts" aria-label="全选"></th><th>名称</th><th class="size">占用</th><th class="ops">操作</th></tr></thead>
+        <tbody data-body="fonts"></tbody>
+      </table>
+      <div class="empty hide" data-empty="fonts">
+        <div class="eic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20l6-16 6 16"/><path d="M7.5 14.5h7"/></svg></div>
+        <strong>还没有字体包</strong>
+        <span>这里放设备直接可用的 .ef / .fontpack 字体</span>
+      </div>
+    </div>
+    <p class="hintline">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+      在设备「阅读设置 → 字体」里选择要用的字体；删除字体后会自动回退到内置字体。
+    </p>
+  </section>
+
+  <!-- ════════ 待转换字体 ════════ -->
+  <section class="panel hide" id="panel-ttf" role="tabpanel">
+    <div class="card uploader">
+      <div class="targetbar">
+        <span class="pathchip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+          metalio/e-ink/fonts_ttf
+        </span>
+        <span class="note">TTF / OTF 字体源文件</span>
+      </div>
+      <div class="drop" data-drop="ttf">
+        <div class="upic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>
+        </div>
+        <div class="utext">
+          <strong>把 TTF / OTF 字体拖到这里</strong>
+          <span>或点击选择文件 · 可多选 · 支持 .ttf / .otf</span>
+        </div>
+        <button class="pick" type="button">选择文件</button>
+      </div>
+      <ul class="queue" data-queue="ttf"></ul>
+      <div class="notice" style="margin-top:12px">
+        <div class="nic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg></div>
+        <div>
+          <b>这些字体不会自动安装成 .ef。</b>可以在设备「阅读设置 → 字体」中直接选用它们——固件会通过 FreeType 按字号实时渲染矢量字形（20–80px 缩放，带字形缓存），无需预先转换；也可以用同页的「导入 TTF」把某个字号转换成 .ef 位图字体，显示最稳、加载最快。
+        </div>
+      </div>
+    </div>
+
+    <div class="card listcard">
+      <div class="listhead">
+        <h2>待转换 / 可直接使用的 TTF</h2>
+        <span class="cnt" data-summary="ttf"></span>
+        <div class="acts">
+          <button class="btn danger" data-batch-del="ttf" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l1 12a1 1 0 0 0 1 .9h7a1 1 0 0 0 1-.9l1-12"/></svg>
+            删除所选
+          </button>
+          <button class="btn" data-refresh="ttf">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 4.5V9h-4.5"/></svg>
+            刷新
+          </button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th class="c"><input type="checkbox" data-all="ttf" aria-label="全选"></th><th>名称</th><th class="size">大小</th><th class="ops">操作</th></tr></thead>
+        <tbody data-body="ttf"></tbody>
+      </table>
+      <div class="empty hide" data-empty="ttf">
+        <div class="eic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7h8M8 17h8"/><path d="M4 21h16"/><path d="M4 3h16"/></svg></div>
+        <strong>还没有 TTF / OTF</strong>
+        <span>拖入字体文件后，可到设备「阅读设置 → 字体」中使用</span>
+      </div>
+    </div>
+    <p class="hintline">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+      字体文件较大，上传期间请保持本页在前台。
+    </p>
+  </section>
+
+  <!-- ════════ 全部文件 ════════ -->
+  <section class="panel hide" id="panel-all" role="tabpanel">
+    <div class="card uploader">
+      <div class="targetbar">
+        <nav class="crumb" id="crumb" aria-label="当前路径"></nav>
+        <div class="spacer"></div>
+        <button class="mini-btn" id="newFolderBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          新建文件夹
+        </button>
+        <button class="mini-btn" id="allRefresh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 4.5V9h-4.5"/></svg>
+          刷新
+        </button>
+      </div>
+      <div class="drag-area-upload">
+        <div class="compact-drop" id="allDrop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>
+          <span><b>拖入文件</b>或点击选择，上传到当前目录 <span id="allDest" class="pathchip" style="padding:1px 6px;font-size:11.5px;vertical-align:1px"></span></span>
+        </div>
+      </div>
+      <div class="optrow">
+        <button class="switch" id="autoSwitch" role="switch" aria-checked="false" aria-label="按类型自动归类"></button>
+        <span class="olabel">按类型自动归类</span>
+        <span class="onote">开启后，上传时自动存到书籍 / 壁纸 / 字体 / 待转换字体对应目录，方便高级用户批量拖入</span>
+      </div>
+      <ul class="queue" data-queue="all"></ul>
+    </div>
+
+    <div class="card listcard">
+      <div class="listhead">
+        <h2 id="allTitle">全部文件</h2>
+        <span class="cnt" id="allSummary"></span>
+        <div class="acts">
+          <button class="btn danger" id="allBatchDel" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l1 12a1 1 0 0 0 1 .9h7a1 1 0 0 0 1-.9l1-12"/></svg>
+            删除所选
+          </button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th class="c"><input type="checkbox" data-all="all" aria-label="全选"></th><th>名称</th><th class="size">大小</th><th class="ops">操作</th></tr></thead>
+        <tbody id="allBody"></tbody>
+      </table>
+      <div class="empty hide" id="allEmpty">
+        <div class="eic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg></div>
+        <strong>这个目录是空的</strong>
+        <span>可以把文件拖到上方，或回到上一级目录</span>
+      </div>
+    </div>
+    <p class="hintline">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+      全部文件适合整理目录、移动或清理；日常传书直接用上面几个分类 Tab 更快。
+    </p>
+  </section>
+</main>
+
+<div class="modal hide" id="modal" role="dialog" aria-modal="true">
+  <div class="dialog">
+    <h3 id="mTitle">删除文件？</h3>
+    <p id="mText"></p>
+    <div class="dacts">
+      <button type="button" id="mCancel">取消</button>
+      <button type="button" class="ok" id="mOk">删除</button>
+    </div>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let seq = 100;
+
+  /* ── 模拟数据 ─────────────────────────────────────────── */
+  const CATS = {
+    books: {
+      title: '书籍', dir: 'metalio/e-ink/books', accept: '.epub,.txt,.ebook',
+      types: ['epub','txt','ebook','fb2','mobi','azw3'],
+      files: [
+        { id: 'b1', name: '三体全集.epub', size: 12.4 * 1048576 },
+        { id: 'b2', name: '小王子.epub', size: 2.1 * 1048576 },
+        { id: 'b3', name: '人类简史.txt', size: 1.3 * 1048576 }
+      ]
+    },
+    wallpaper: {
+      title: '壁纸', dir: 'metalio/e-ink/wallpaper', accept: '.jpg,.jpeg,.png,.webp,.bmp',
+      types: ['jpg','jpeg','png','webp','bmp'],
+      files: [
+        { id: 'w1', name: '山水墨韵.png', size: 4.2 * 1048576, thumb: 0 },
+        { id: 'w2', name: '雪夜松林.jpg', size: 3.6 * 1048576, thumb: 1 },
+        { id: 'w3', name: '晨雾山谷.png', size: 5.1 * 1048576, thumb: 2 },
+        { id: 'w4', name: '海边日落.jpg', size: 2.8 * 1048576, thumb: 3 }
+      ]
+    },
+    fonts: {
+      title: '字体', dir: 'metalio/e-ink/fonts', accept: '.ef,.fontpack',
+      types: ['ef','fontpack'],
+      files: [
+        { id: 'f1', name: 'misans_40_2.ef', size: 1.2 * 1048576 },
+        { id: 'f2', name: 'SourceHanSerif_30.ef', size: 3.4 * 1048576 },
+        { id: 'f3', name: 'LXGW_WenKai.fontpack', size: 6.8 * 1048576 }
+      ]
+    },
+    ttf: {
+      title: '待转换字体', dir: 'metalio/e-ink/fonts_ttf', accept: '.ttf,.otf',
+      types: ['ttf','otf'],
+      files: [
+        { id: 't1', name: '思源黑体-Regular.ttf', size: 8.4 * 1048576 },
+        { id: 't2', name: '霞鹜文楷-Light.ttf', size: 12.1 * 1048576 }
+      ]
+    }
+  };
+
+  for (const k in CATS) CATS[k].files.forEach(f => f.id = f.id || ('f' + (++seq)));
+
+  const TREE = {
+    '/': [
+      { id: 'd1', name: 'metalio', dir: true },
+      { id: 'd2', name: '上传前必读说明.txt', size: 2.4 * 1024 },
+      { id: 'd3', name: 'Read_Before_Upload.txt', size: 2.1 * 1024 }
+    ],
+    '/metalio': [
+      { id: 'd4', name: 'e-ink', dir: true }
+    ],
+    '/metalio/e-ink': [
+      { id: 'd5', name: 'books', dir: true, ref: 'books' },
+      { id: 'd6', name: 'fonts', dir: true, ref: 'fonts' },
+      { id: 'd7', name: 'fonts_ttf', dir: true, ref: 'ttf' },
+      { id: 'd8', name: 'wallpaper', dir: true, ref: 'wallpaper' },
+      { id: 'd9', name: 'settings', dir: true },
+      { id: 'd10', name: 'temp', dir: true },
+      { id: 'd11', name: '上传前必读说明.txt', size: 2.4 * 1024 }
+    ]
+  };
+
+  const state = {
+    tab: 'books',
+    allPath: '/metalio/e-ink',
+    allAuto: false,
+    selection: { books: new Set(), wallpaper: new Set(), fonts: new Set(), ttf: new Set(), all: new Set() }
+  };
+
+  /* ── 小工具 ──────────────────────────────────────────── */
+  function fmtSize(n){
+    if (n == null) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+    return (n / 1073741824).toFixed(2) + ' GB';
+  }
+  function extOf(name){
+    const i = name.lastIndexOf('.');
+    return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+  }
+  function toast(msg){
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._t);
+    t._t = setTimeout(() => t.classList.remove('show'), 1900);
+  }
+  function allFileItems(){
+    return CATS.books.files.concat(CATS.wallpaper.files, CATS.fonts.files, CATS.ttf.files);
+  }
+  function itemsAt(path){
+    if (path === '/metalio/e-ink/books') return CATS.books.files.map(f => ({...f}));
+    if (path === '/metalio/e-ink/wallpaper') return CATS.wallpaper.files.map(f => ({...f}));
+    if (path === '/metalio/e-ink/fonts') return CATS.fonts.files.map(f => ({...f}));
+    if (path === '/metalio/e-ink/fonts_ttf') return CATS.ttf.files.map(f => ({...f}));
+    if (TREE[path]) return TREE[path];
+    return [];
+  }
+
+  /* 图标与缩略图 */
+  const ICON = {
+    book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v17h4.5A2.5 2.5 0 0 1 20 22z"/></svg>',
+    image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="M21 15l-5-5-6 6-2.5-2.5L3 18"/></svg>',
+    font: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20l6-16 6 16"/><path d="M7.5 14.5h7"/></svg>',
+    ttf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7h8M8 17h8"/><path d="M4 21h16"/><path d="M4 3h16"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>'
+  };
+  const THUMBS = [
+    `<svg viewBox="0 0 42 56" preserveAspectRatio="xMidYMid slice"><rect width="42" height="56" fill="#eee"/><circle cx="30" cy="14" r="6" fill="#fff"/><path d="M0 38l10-9 8 6 8-12 16 14v19H0z" fill="#999"/><path d="M0 46l9-5 9 5 8-6 16 8v8H0z" fill="#4b4b47"/></svg>`,
+    `<svg viewBox="0 0 42 56" preserveAspectRatio="xMidYMid slice"><rect width="42" height="56" fill="#e2e5e8"/><circle cx="13" cy="13" r="5" fill="#fff"/><path d="M0 40l12-8 9 7 7-10 14 12v15H0z" fill="#8a9096"/><path d="M0 48l11-4 9 4 8-5 14 6v7H0z" fill="#3a3e42"/></svg>`,
+    `<svg viewBox="0 0 42 56" preserveAspectRatio="xMidYMid slice"><rect width="42" height="56" fill="#efeeee"/><path d="M0 30l9-7 8 5 8-10 17 11v27H0z" fill="#bcb9b2"/><path d="M0 44l10-5 9 5 8-7 15 8v11H0z" fill="#605d57"/></svg>`,
+    `<svg viewBox="0 0 42 56" preserveAspectRatio="xMidYMid slice"><rect width="42" height="56" fill="#eceae3"/><circle cx="21" cy="28" r="8" fill="#fff"/><path d="M0 42h42v14H0z" fill="#5e5c56"/><path d="M0 45q10-4 21 0t21 0v11H0z" fill="#2f2e2b"/></svg>`
+  ];
+
+  function badgeFor(name){
+    const e = extOf(name);
+    if (['epub','fb2','mobi','azw3'].includes(e)) return `<span class="badge epub">${esc(e.toUpperCase())}</span>`;
+    if (e === 'txt' || e === 'ebook') return `<span class="badge txt">${esc(e.toUpperCase())}</span>`;
+    if (['jpg','jpeg','png','webp','bmp'].includes(e)) return `<span class="badge img">${esc(e.toUpperCase())}</span>`;
+    if (e === 'ef' || e === 'fontpack') return `<span class="badge font">${esc(e.toUpperCase())}</span>`;
+    if (e === 'ttf' || e === 'otf') return `<span class="badge ttf">${esc(e.toUpperCase())}</span>`;
+    return e ? `<span class="badge">${esc(e.toUpperCase())}</span>` : '';
+  }
+  function iconFor(cat, item){
+    if (item.dir) return { cls: 'folder', svg: ICON.folder };
+    if (cat === 'books') return { cls: '', svg: ICON.book };
+    if (cat === 'wallpaper') return { cls: 'img', svg: ICON.image };
+    if (cat === 'fonts') return { cls: '', svg: ICON.font };
+    if (cat === 'ttf') return { cls: '', svg: ICON.ttf };
+    return { cls: '', svg: ICON.file };
+  }
+
+  /* ── 分类 Tab 渲染 ───────────────────────────────────── */
+  function renderCat(tab){
+    const cat = CATS[tab];
+    const body = $(`[data-body="${tab}"]`);
+    const empty = $(`[data-empty="${tab}"]`);
+    const sel = state.selection[tab];
+    const valid = new Set(cat.files.map(f => f.id));
+    for (const id of Array.from(sel)) if (!valid.has(id)) sel.delete(id);
+
+    const rows = cat.files.map(f => {
+      const ico = iconFor(tab, f);
+      const picked = sel.has(f.id);
+      const thumb = tab === 'wallpaper'
+        ? `<td class="thumbcell"><div class="wpthumb">${THUMBS[(f.thumb || 0) % THUMBS.length]}</div></td>` : '';
+      const mSize = `<td class="size">${fmtSize(f.size)}</td>`;
+      return `<tr data-id="${f.id}">
+        <td class="c"><input type="checkbox" class="rowpick" data-tab="${tab}" data-id="${f.id}" ${picked ? 'checked' : ''} aria-label="选择 ${esc(f.name)}"></td>
+        ${thumb}
+        <td class="name"><div class="ncell">
+          <span class="ficon ${ico.cls}">${ico.svg}</span>
+          <div class="nwrap">
+            <div><span class="nm">${esc(f.name)}</span>${badgeFor(f.name)}</div>
+            <span class="meta-m">${fmtSize(f.size)}</span>
+          </div>
+        </div></td>
+        ${mSize}
+        <td class="ops">
+          <button class="ob" data-op="download" data-tab="${tab}" data-id="${f.id}">下载</button>
+          <button class="ob" data-op="rename" data-tab="${tab}" data-id="${f.id}">重命名</button>
+          <button class="ob del" data-op="delete" data-tab="${tab}" data-id="${f.id}">删除</button>
+        </td>
+      </tr>`;
+    }).join('');
+    body.innerHTML = rows;
+    empty.classList.toggle('hide', cat.files.length > 0);
+
+    const total = cat.files.reduce((n, f) => n + (f.size || 0), 0);
+    $(`[data-summary="${tab}"]`).textContent = cat.files.length
+      ? `共 ${cat.files.length} 个文件${total ? ' · ' + fmtSize(total) : ''}` : '';
+    const n = $(`[data-count="${tab}"]`);
+    if (n) { n.textContent = cat.files.length; n.classList.toggle('hide', cat.files.length === 0); }
+    const all = $(`[data-all="${tab}"]`);
+    if (all) {
+      all.checked = cat.files.length > 0 && cat.files.every(f => sel.has(f.id));
+      all.indeterminate = sel.size > 0 && !all.checked;
+    }
+    const bdel = $(`[data-batch-del="${tab}"]`);
+    if (bdel) bdel.disabled = sel.size === 0;
+  }
+
+  /* ── 全部文件渲染 ────────────────────────────────────── */
+  function dirMeta(path){
+    const parts = path.split('/').filter(Boolean);
+    const last = parts[parts.length - 1] || '';
+    const map = { books: 'books', wallpaper: 'wallpaper', fonts: 'fonts', fonts_ttf: 'fonts_ttf' };
+    return map[last] || '';
+  }
+  function renderCrumb(){
+    const c = $('#crumb');
+    c.innerHTML = '';
+    const mk = (label, path, cur) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label;
+      if (cur) b.className = 'cur'; else b.onclick = () => navAll(path);
+      c.appendChild(b);
+    };
+    mk('根目录', '/', state.allPath === '/');
+    const parts = state.allPath.split('/').filter(Boolean);
+    let acc = '';
+    parts.forEach((p, i) => {
+      acc += '/' + p;
+      const sep = document.createElement('span'); sep.className = 'sep'; sep.textContent = '/';
+      c.appendChild(sep);
+      mk(p, acc, i === parts.length - 1);
+    });
+    $('#allDest').textContent = state.allPath;
+  }
+  function allItems(){
+    if (state.allPath === '/metalio/e-ink/books') return CATS.books.files;
+    if (state.allPath === '/metalio/e-ink/wallpaper') return CATS.wallpaper.files;
+    if (state.allPath === '/metalio/e-ink/fonts') return CATS.fonts.files;
+    if (state.allPath === '/metalio/e-ink/fonts_ttf') return CATS.ttf.files;
+    return TREE[state.allPath] || [];
+  }
+  function renderAll(){
+    renderCrumb();
+    const items = allItems();
+    const sel = state.selection.all;
+    const valid = new Set(items.map(i => i.id));
+    for (const id of Array.from(sel)) if (!valid.has(id)) sel.delete(id);
+    const body = $('#allBody');
+    body.innerHTML = items.map(it => {
+      const ico = iconFor('all', it);
+      const picked = sel.has(it.id);
+      const nameCell = it.dir
+        ? `<button class="folder-name" data-open="${esc(it.name)}" title="进入 ${esc(it.name)}">${esc(it.name)}</button>`
+        : `<span class="nm">${esc(it.name)}</span>${badgeFor(it.name)}`;
+      const ops = it.dir
+        ? `<button class="ob" data-aop="rename" data-id="${it.id}">重命名</button><button class="ob del" data-aop="delete" data-id="${it.id}">删除</button>`
+        : `<button class="ob" data-aop="download" data-id="${it.id}">下载</button><button class="ob" data-aop="move" data-id="${it.id}">移动</button><button class="ob" data-aop="rename" data-id="${it.id}">重命名</button><button class="ob del" data-aop="delete" data-id="${it.id}">删除</button>`;
+      const meta = it.dir ? '文件夹' : fmtSize(it.size);
+      return `<tr data-id="${it.id}">
+        <td class="c"><input type="checkbox" class="rowpick-all" data-id="${it.id}" ${picked ? 'checked' : ''} aria-label="选择 ${esc(it.name)}"></td>
+        <td class="name"><div class="ncell">
+          <span class="ficon ${ico.cls}">${ico.svg}</span>
+          <div class="nwrap"><div>${nameCell}</div><span class="meta-m">${meta}</span></div>
+        </div></td>
+        <td class="size">${meta}</td>
+        <td class="ops">${ops}</td>
+      </tr>`;
+    }).join('');
+    $('#allEmpty').classList.toggle('hide', items.length > 0);
+    const total = items.reduce((n, i) => n + (i.size || 0), 0);
+    const fileCount = items.filter(i => !i.dir).length;
+    const folderCount = items.length - fileCount;
+    $('#allSummary').textContent = items.length
+      ? [folderCount ? folderCount + ' 个文件夹' : '', fileCount ? fileCount + ' 个文件' : (total ? fmtSize(total) : '')].filter(Boolean).join(' · ')
+      : '';
+    const all = $('[data-all="all"]');
+    all.checked = items.length > 0 && items.every(i => sel.has(i.id));
+    all.indeterminate = sel.size > 0 && !all.checked;
+    $('#allBatchDel').disabled = sel.size === 0;
+  }
+  function navAll(path){
+    state.allPath = path;
+    state.selection.all.clear();
+    renderAll();
+  }
+
+  /* ── 弹窗 ────────────────────────────────────────────── */
+  let modalAction = null;
+  function openModal(title, text, okLabel, action){
+    $('#mTitle').textContent = title;
+    $('#mText').innerHTML = text;
+    $('#mOk').textContent = okLabel;
+    $('#mOk').style.color = '';
+    modalAction = action;
+    $('#modal').classList.remove('hide');
+  }
+  function closeModal(){ $('#modal').classList.add('hide'); modalAction = null; }
+  $('#mCancel').onclick = closeModal;
+  $('#mOk').onclick = () => { const a = modalAction; closeModal(); if (a) a(); };
+  $('#modal').onclick = e => { if (e.target === $('#modal')) closeModal(); };
+  $('#mCancel').addEventListener('click', closeModal);
+
+  /* ── 分类操作：删除/重命名 ───────────────────────────── */
+  function deleteCatFiles(tab, ids){
+    const cat = CATS[tab];
+    for (const id of ids){
+      const i = cat.files.findIndex(f => f.id === id);
+      if (i >= 0) cat.files.splice(i, 1);
+      state.selection[tab].delete(id);
+    }
+    renderCat(tab);
+    renderAll();
+  }
+  function askDeleteCat(tab, ids){
+    const cat = CATS[tab];
+    if (!ids.length) return;
+    if (ids.length === 1){
+      const f = cat.files.find(x => x.id === ids[0]);
+      openModal('删除文件？', `确定删除 <b>${esc(f ? f.name : '')}</b> 吗？设备上的这份文件会被永久删除。`, '删除', () => {
+        deleteCatFiles(tab, ids); toast('已删除 1 个文件（原型演示）');
+      });
+    } else {
+      openModal(`删除 ${ids.length} 个文件？`, `选中的 ${ids.length} 个文件会从设备永久删除。`, '删除', () => {
+        deleteCatFiles(tab, ids); toast(`已删除 ${ids.length} 个文件（原型演示）`);
+      });
+    }
+  }
+  function askRenameCat(tab, id){
+    const cat = CATS[tab];
+    const f = cat.files.find(x => x.id === id);
+    if (!f) return;
+    openModal('重命名文件', `原型演示：将 <b>${esc(f.name)}</b> 重命名为……（正式版会弹出输入框并校验非法字符 / 重名）`, '知道了', () => {});
+    $('#mOk').textContent = '关闭';
+    $('#mOk').style.color = 'var(--ink)';
+  }
+
+  /* ── 上传模拟 ────────────────────────────────────────── */
+  function extAllowed(tab, name){
+    const cat = CATS[tab];
+    if (tab === 'all') return true;
+    return cat.types.includes(extOf(name));
+  }
+  function detectCat(name){
+    const e = extOf(name);
+    if (['epub','txt','ebook','fb2','mobi','azw3'].includes(e)) return 'books';
+    if (['jpg','jpeg','png','webp','bmp'].includes(e)) return 'wallpaper';
+    if (e === 'ef' || e === 'fontpack') return 'fonts';
+    if (e === 'ttf' || e === 'otf') return 'ttf';
+    return null;
+  }
+  function simulateUpload(tab, fileList){
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const q = $(`[data-queue="${tab}"]`);
+    files.forEach((file, idx) => {
+      const name = file.name || ('未命名-' + (++seq));
+      const size = file.size || Math.round((0.4 + Math.random() * 4) * 1048576);
+      const li = document.createElement('li');
+      const allowed = tab === 'all' ? true : extAllowed(tab, name);
+      li.innerHTML = `<div class="qrow"><span class="qname">${esc(name)}</span><span class="qstat">${allowed ? '准备中…' : '格式不支持'}</span></div><div class="bar"><i></i></div>`;
+      q.appendChild(li);
+      if (!allowed){
+        li.classList.add('err');
+        li.querySelector('.qstat').textContent = `不支持 .${extOf(name) || '?'}（${CATS[tab].accept}）`;
+        setTimeout(() => { if (!q.contains(li)) return; }, 4000);
+        return;
+      }
+      const bar = li.querySelector('.bar i');
+      const stat = li.querySelector('.qstat');
+      let p = 0;
+      const timer = setInterval(() => {
+        p = Math.min(100, p + (18 + Math.random() * 26));
+        bar.style.width = p + '%';
+        stat.textContent = p < 100 ? Math.round(p) + '%' : '已完成';
+        if (p >= 100){
+          clearInterval(timer);
+          li.classList.add('done');
+          stat.classList.add('ok');
+          setTimeout(() => {
+            li.remove();
+            finishUpload(tab, name, size);
+          }, 500);
+        }
+      }, 180 + idx * 40);
+    });
+  }
+  function finishUpload(tab, name, size){
+    const clean = name.replace(/[\\/:*?"<>|]/g, '_');
+    let destTab = tab;
+    let destDirNote = '';
+    if (tab === 'all'){
+      if (state.allAuto){
+        const det = detectCat(clean);
+        if (det){
+          destTab = det;
+          destDirNote = '（已自动归类到 ' + CATS[det].dir.split('/').pop() + '）';
+          CATS[det].files.unshift({ id: 'n' + (++seq), name: clean, size, thumb: (seq % 4) });
+          renderCat(det); renderAll(); updateAllCounts();
+          toast(`「${clean}」已上传${destDirNote}`);
+          return;
+        }
+      }
+      // 上传到当前目录
+      const p = state.allPath;
+      const catRef = catRefKey(p);
+      if (catRef){
+        if (!CATS[catRef].types.includes(extOf(clean))){
+          toast(`当前目录不接收 .${extOf(clean) || '?'} 文件（${CATS[catRef].accept}）`);
+          return;
+        }
+        CATS[catRef].files.unshift({ id: 'n' + (++seq), name: clean, size, thumb: seq % 4 });
+        renderCat(catRef);
+      } else {
+        if (!TREE[p]) TREE[p] = [];
+        TREE[p].unshift({ id: 'n' + (++seq), name: clean, size });
+      }
+      renderAll(); updateAllCounts();
+      toast(`「${clean}」已上传到 ${p}`);
+      return;
+    }
+    if (clean && !CATS[tab].files.some(f => f.name === clean)){
+      CATS[tab].files.unshift({ id: 'n' + (++seq), name: clean, size, thumb: seq % 4 });
+    } else {
+      const f = { id: 'n' + (++seq), name: clean, size, thumb: seq % 4 };
+      CATS[tab].files.unshift(f);
+    }
+    renderCat(tab);
+    renderAll();
+    updateAllCounts();
+    toast(`「${clean}」已上传到 ${CATS[tab].dir}`);
+  }
+  function catRefKey(path){
+    return { '/metalio/e-ink/books':'books','/metalio/e-ink/wallpaper':'wallpaper','/metalio/e-ink/fonts':'fonts','/metalio/e-ink/fonts_ttf':'ttf' }[path] || null;
+  }
+  function updateAllCounts(){
+    for (const k of ['books','wallpaper','fonts','ttf']){
+      const n = $(`[data-count="${k}"]`);
+      if (n){ n.textContent = CATS[k].files.length; n.classList.toggle('hide', CATS[k].files.length === 0); }
+    }
+  }
+
+  // 隐藏 file input
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file'; fileInput.multiple = true; fileInput.hidden = true;
+  document.body.appendChild(fileInput);
+  let pendingTab = 'books';
+  function pickFor(tab){
+    pendingTab = tab;
+    fileInput.value = '';
+    fileInput.accept = tab === 'all' ? '' : CATS[tab].accept;
+    fileInput.click();
+  }
+  fileInput.onchange = () => { simulateUpload(pendingTab, fileInput.files); };
+
+  // 每个 drop 区交互
+  $$('.drop').forEach(drop => {
+    const tab = drop.dataset.drop;
+    drop.addEventListener('click', () => pickFor(tab));
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', e => {
+      e.preventDefault(); drop.classList.remove('over');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length){
+        simulateUpload(tab, e.dataTransfer.files);
+      } else {
+        pickFor(tab);
+      }
+    });
+  });
+
+  // 全部文件拖拽区
+  const allDrop = $('#allDrop');
+  allDrop.addEventListener('click', () => pickFor('all'));
+  allDrop.addEventListener('dragover', e => { e.preventDefault(); allDrop.classList.add('over'); });
+  allDrop.addEventListener('dragleave', () => allDrop.classList.remove('over'));
+  allDrop.addEventListener('drop', e => {
+    e.preventDefault(); allDrop.classList.remove('over');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length){
+      simulateUpload('all', e.dataTransfer.files);
+    }
+  });
+  $('#autoSwitch').addEventListener('click', () => {
+    state.allAuto = !state.allAuto;
+    $('#autoSwitch').setAttribute('aria-checked', state.allAuto ? 'true' : 'false');
+    toast(state.allAuto ? '自动归类已开启：按后缀存到对应目录' : '自动归类已关闭：上传到当前目录');
+  });
+
+  /* ── Tab 切换 ────────────────────────────────────────── */
+  function switchTab(tab){
+    state.tab = tab;
+    $$('.tab').forEach(b => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('act', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $$('.panel').forEach(p => p.classList.toggle('hide', p.id !== 'panel-' + tab));
+    if (tab === 'all') renderAll();
+    else renderCat(tab);
+  }
+  $$('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+  /* ── 主题切换 ────────────────────────────────────────── */
+  const sun = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/></svg>';
+  const moon = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>';
+  function applyTheme(t){
+    document.documentElement.setAttribute('data-theme', t);
+    $('#themeIcon').outerHTML = (t === 'night' ? sun : moon).replace('<svg ', '<svg id="themeIcon" ');
+  }
+  $('#themeBtn').addEventListener('click', () => {
+    const now = document.documentElement.getAttribute('data-theme');
+    applyTheme(now === 'night' ? 'day' : 'night');
+  });
+
+  /* ── 表格事件委托 ────────────────────────────────────── */
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.matches('.rowpick')){
+      const tab = t.dataset.tab;
+      const sel = state.selection[tab];
+      if (t.checked) sel.add(t.dataset.id); else sel.delete(t.dataset.id);
+      renderCat(tab);
+    } else if (t.matches('.rowpick-all')){
+      const sel = state.selection.all;
+      if (t.checked) sel.add(t.dataset.id); else sel.delete(t.dataset.id);
+      renderAll();
+    } else if (t.matches('[data-all]')){
+      const tab = t.dataset.all;
+      if (tab === 'all'){
+        state.selection.all.clear();
+        if (t.checked) allItems().forEach(i => state.selection.all.add(i.id));
+        renderAll();
+      } else {
+        const sel = state.selection[tab];
+        sel.clear();
+        if (t.checked) CATS[tab].files.forEach(f => sel.add(f.id));
+        renderCat(tab);
+      }
+    }
+  });
+
+  document.addEventListener('click', e => {
+    const opBtn = e.target.closest('[data-op]');
+    if (opBtn){
+      const { op, tab, id } = opBtn.dataset;
+      if (op === 'delete') askDeleteCat(tab, [id]);
+      else if (op === 'rename') askRenameCat(tab, id);
+      else if (op === 'download') toast('原型演示：开始下载 ' + id);
+      return;
+    }
+    const bdel = e.target.closest('[data-batch-del]');
+    if (bdel){
+      const tab = bdel.dataset.batchDel;
+      askDeleteCat(tab, Array.from(state.selection[tab]));
+      return;
+    }
+    const refresh = e.target.closest('[data-refresh]');
+    if (refresh){
+      const tab = refresh.dataset.refresh;
+      renderCat(tab);
+      toast('已刷新（原型演示）');
+      return;
+    }
+    const open = e.target.closest('[data-open]');
+    if (open){
+      const name = open.dataset.open;
+      let p = state.allPath === '/' ? '/' + name : state.allPath + '/' + name;
+      if (p === '/metalio/e-ink/settings' || p === '/metalio/e-ink/temp'){
+        openModal(name, '原型演示：正式版会进入此目录并列出文件；日常使用建议直接走分类 Tab。', '知道了', () => {});
+        $('#mOk').style.color = 'var(--ink)';
+        return;
+      }
+      navAll(p);
+      return;
+    }
+    const aop = e.target.closest('[data-aop]');
+    if (aop){
+      const op = aop.dataset.aop, id = aop.dataset.id;
+      const items = allItems();
+      const it = items.find(x => x.id === id);
+      if (!it) return;
+      if (op === 'download') toast('原型演示：下载 ' + it.name);
+      else if (op === 'move') openModal('移动文件', `原型演示：将 <b>${esc(it.name)}</b> 移动到其他目录（正式版保留现有移动流程）。`, '知道了', () => {});
+      else if (op === 'rename') openModal('重命名', `原型演示：重命名 <b>${esc(it.name)}</b>（正式版会弹出输入框并校验非法字符 / 重名）。`, '知道了', () => {});
+      else if (op === 'delete'){
+        openModal('删除文件？', `确定删除 <b>${esc(it.name)}</b> 吗？`, '删除', () => {
+          const p = state.allPath;
+          const catRef = catRefKey(p);
+          if (catRef){
+            const arr = CATS[catRef].files;
+            const j = arr.findIndex(x => x.id === id);
+            if (j >= 0) arr.splice(j, 1);
+            renderCat(catRef); updateAllCounts();
+          } else if (TREE[p]){
+            const j = TREE[p].findIndex(x => x.id === id);
+            if (j >= 0) TREE[p].splice(j, 1);
+          }
+          state.selection.all.delete(id);
+          renderAll();
+          toast('已删除（原型演示）');
+        });
+      }
+      return;
+    }
+    if (e.target.id === 'allBatchDel'){
+      const ids = Array.from(state.selection.all);
+      if (!ids.length) return;
+      openModal(`删除 ${ids.length} 项？`, `选中的 ${ids.length} 项会从设备永久删除。`, '删除', () => {
+        const p = state.allPath;
+        const catRef = catRefKey(p);
+        ids.forEach(id => {
+          if (catRef){
+            const arr = CATS[catRef].files;
+            const j = arr.findIndex(x => x.id === id);
+            if (j >= 0) arr.splice(j, 1);
+          } else if (TREE[p]){
+            const j = TREE[p].findIndex(x => x.id === id);
+            if (j >= 0) TREE[p].splice(j, 1);
+          }
+          state.selection.all.delete(id);
+        });
+        if (catRef){ renderCat(catRef); updateAllCounts(); }
+        renderAll();
+        toast(`已删除 ${ids.length} 项（原型演示）`);
+      });
+    }
+    if (e.target.id === 'newFolderBtn'){
+      openModal('新建文件夹', '原型演示：正式版会弹出输入框，在当前目录创建文件夹。', '知道了', () => {});
+    }
+    if (e.target.id === 'allRefresh'){
+      renderAll(); toast('已刷新（原型演示）');
+    }
+  });
+
+  /* ── 初始化 ──────────────────────────────────────────── */
+  for (const k of ['books','wallpaper','fonts','ttf']) renderCat(k);
+  renderAll();
+  updateAllCounts();
+})();
+</script>
+</body>
+</html>

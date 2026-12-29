@@ -1,0 +1,279 @@
+{
+  "meta": {
+    "id": "set_log",
+    "title": "日志",
+    "group": "设置",
+    "entry": "SettingsScreen",
+    "source": "main/ui/apps/settings/settings_screen.cc",
+    "level": "approx",
+    "note": "行高/边距/组圆角按 settings_common.cc 换算；行项文案与值按常见状态示意",
+    "status": "current",
+    "elements": 23,
+    "links": [
+      "set_log",
+      "settings"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "settings.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "日志",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 28,
+      "y": 142,
+      "w": 624,
+      "h": 231,
+      "radius": 20,
+      "bw": 3,
+      "bg": "#fff",
+      "border": "#000"
+    },
+    {
+      "kind": "text",
+      "x": 44,
+      "y": 142,
+      "w": 404,
+      "h": 77,
+      "text": "导出系统日志",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 340,
+      "y": 142,
+      "w": 268,
+      "h": 77,
+      "text": "到 SD 卡",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 618,
+      "y": 142,
+      "w": 30,
+      "h": 77,
+      "text": "›",
+      "size": 28,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 28,
+      "y": 142,
+      "w": 624,
+      "h": 77,
+      "text": "导出系统日志",
+      "link": "set_log.html"
+    },
+    {
+      "kind": "box",
+      "x": 44,
+      "y": 218,
+      "w": 592,
+      "h": 1,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 44,
+      "y": 219,
+      "w": 404,
+      "h": 77,
+      "text": "日志级别",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 340,
+      "y": 219,
+      "w": 268,
+      "h": 77,
+      "text": "Info",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 618,
+      "y": 219,
+      "w": 30,
+      "h": 77,
+      "text": "›",
+      "size": 28,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 28,
+      "y": 219,
+      "w": 624,
+      "h": 77,
+      "text": "日志级别",
+      "link": "set_log.html"
+    },
+    {
+      "kind": "box",
+      "x": 44,
+      "y": 295,
+      "w": 592,
+      "h": 1,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 44,
+      "y": 296,
+      "w": 404,
+      "h": 77,
+      "text": "清空历史日志",
+      "size": 28,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 618,
+      "y": 296,
+      "w": 30,
+      "h": 77,
+      "text": "›",
+      "size": 28,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "row",
+      "x": 28,
+      "y": 296,
+      "w": 624,
+      "h": 77,
+      "text": "清空历史日志",
+      "link": "set_log.html"
+    }
+  ]
+}

@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "id": "wallpaper_preview",
+    "title": "壁纸预览 / 详情",
+    "group": "壁纸",
+    "entry": "wallpaper_preview.cc",
+    "source": "main/ui/apps/wallpaper/wallpaper_preview.cc",
+    "level": "approx",
+    "note": "全屏预览当前壁纸 + 底部操作栏",
+    "status": "current",
+    "elements": 12,
+    "links": [
+      "wallpaper"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 28,
+      "y": 80,
+      "w": 624,
+      "h": 920,
+      "radius": 0,
+      "bw": 2,
+      "bg": "#ececea",
+      "border": "#000"
+    },
+    {
+      "kind": "text",
+      "x": 0,
+      "y": 480,
+      "w": 680,
+      "h": 100,
+      "text": "山 水 墨 韵",
+      "size": 52,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "button",
+      "x": 28,
+      "y": 1030,
+      "w": 300,
+      "h": 84,
+      "text": "设为壁纸",
+      "size": 25,
+      "filled": true,
+      "radius": 10,
+      "link": "wallpaper.html"
+    },
+    {
+      "kind": "button",
+      "x": 352,
+      "y": 1030,
+      "w": 300,
+      "h": 84,
+      "text": "删除",
+      "size": 25,
+      "filled": false,
+      "radius": 10,
+      "link": "wallpaper.html"
+    },
+    {
+      "kind": "button",
+      "x": 28,
+      "y": 1126,
+      "w": 624,
+      "h": 64,
+      "text": "返回壁纸列表",
+      "size": 25,
+      "filled": false,
+      "radius": 6,
+      "link": "wallpaper.html"
+    }
+  ]
+}

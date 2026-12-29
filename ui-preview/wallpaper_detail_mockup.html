@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>壁纸详情页 · 改版设计稿</title>
+<style>
+  :root {
+    --ink: #000;
+    --paper: #fff;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: #e9e9e5;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+    color: #1a1a1a;
+  }
+  .toolbar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 20; display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px; border-radius: 12px;
+    background: rgba(255,255,255,.92); border: 1px solid #d2d2cc;
+    box-shadow: 0 6px 24px rgba(0,0,0,.10); backdrop-filter: blur(6px);
+    font-size: 12px;
+  }
+  .toolbar .seg { display: flex; border: 1px solid #c9c9c2; border-radius: 8px; overflow: hidden; }
+  .toolbar button {
+    border: 0; background: transparent; padding: 6px 12px; font-size: 12px; color: #333;
+    cursor: pointer; font-family: inherit;
+  }
+  .toolbar .seg button.on { background: #111; color: #fff; }
+  .toolbar .zoom button { border: 1px solid #c9c9c2; border-radius: 8px; background: #fff; }
+  .toolbar .zoom button.on { background: #111; color: #fff; border-color: #111; }
+  .toolbar .label { color: #888; margin: 0 2px 0 6px; }
+
+  .stage {
+    min-height: 100vh; display: flex; align-items: flex-start; justify-content: center;
+    padding: 76px 24px 40px;
+  }
+  .device-outer { transform-origin: top center; }
+  .device {
+    position: relative; width: 684px; height: 1216px; overflow: hidden;
+    background: var(--paper); color: var(--ink);
+    border: 2px solid #000; border-radius: 2px;
+    box-shadow: 0 18px 60px rgba(0,0,0,.18);
+    user-select: none;
+  }
+
+  /* ---------- 状态栏 ---------- */
+  .statusbar {
+    position: relative; height: 58px; display: flex; align-items: center;
+    padding: 0 22px; border-bottom: 2px solid var(--ink);
+  }
+  .statusbar .home-ic { width: 34px; height: 34px; display: flex; align-items: center; }
+  .statusbar .time {
+    position: absolute; left: 0; right: 0; text-align: center;
+    font-size: 30px; font-weight: 600; letter-spacing: .5px;
+  }
+  .statusbar .right {
+    margin-left: auto; display: flex; align-items: center; gap: 8px;
+    font-size: 25px; font-weight: 600;
+  }
+  .battery {
+    width: 44px; height: 24px; border: 2px solid var(--ink); border-radius: 4px;
+    position: relative; padding: 2px;
+  }
+  .battery::after {
+    content: ""; position: absolute; right: -7px; top: 6px;
+    width: 4px; height: 10px; background: var(--ink); border-radius: 0 2px 2px 0;
+  }
+  .battery i { display: block; height: 100%; width: 78%; background: var(--ink); }
+
+  /* ---------- 顶栏 ---------- */
+  .page-header {
+    position: relative; height: 60px; display: flex; align-items: center;
+    padding: 0 22px;
+  }
+  .back-btn {
+    width: 48px; height: 48px; display: flex; align-items: center; justify-content: flex-start;
+    cursor: pointer;
+  }
+  .back-btn svg { display: block; }
+  .page-title {
+    position: absolute; left: 0; right: 0; text-align: center;
+    font-size: 30px; font-weight: 700; pointer-events: none;
+  }
+
+  /* ---------- 主内容 ---------- */
+  .main {
+    flex: 1; min-height: 0; display: flex; flex-direction: column;
+    padding: 6px 22px 16px;
+  }
+  .preview-frame {
+    height: 480px; flex: 0 0 480px; border: 0; border-radius: 0;
+    overflow: hidden; background: #fff; position: relative;
+  }
+  .preview-frame svg.art { width: 100%; height: 100%; display: block; }
+  .preview-frame.rotated svg.art { transform: rotate(90deg) scale(1.06); }
+
+  .meta {
+    margin-top: 14px; height: 34px; display: flex; align-items: center;
+    justify-content: space-between; gap: 16px; font-size: 25px; line-height: 34px;
+  }
+  .meta .name {
+    font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .meta .size { flex: 0 0 auto; font-weight: 400; }
+
+  .section-title {
+    margin-top: 18px; height: 26px; display: flex; align-items: center;
+    justify-content: space-between; font-size: 25px; font-weight: 700;
+  }
+  .section-title .hint { font-weight: 400; }
+
+  .card {
+    margin-top: 8px; border: 2px solid var(--ink); border-radius: 16px;
+    overflow: hidden; background: var(--paper);
+  }
+  .row {
+    position: relative; height: 84px; display: flex; align-items: center;
+    padding: 0 20px 0 24px; cursor: pointer;
+  }
+  .row + .row::before {
+    content: ""; position: absolute; top: 0; left: 24px; right: 24px;
+    height: 2px; background: var(--ink);
+  }
+  .row .label { flex: 1; font-size: 30px; font-weight: 500; letter-spacing: .2px; }
+  .row .chevron { flex: 0 0 auto; display: flex; align-items: center; }
+
+  .mode-tag {
+    flex: 0 0 auto; height: 40px; padding: 0 14px; margin-right: 14px;
+    border: 2px solid var(--ink); border-radius: 10px; background: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 25px; font-weight: 500; line-height: 1; cursor: pointer;
+    white-space: nowrap;
+  }
+  .row:not(.on) .mode-tag { display: none; }
+
+  .checkbox {
+    flex: 0 0 auto; width: 40px; height: 40px; border: 2px solid var(--ink);
+    border-radius: 10px; background: #fff; display: flex; align-items: center; justify-content: center;
+  }
+  .checkbox svg { opacity: 0; }
+  .row.on .checkbox { background: var(--ink); }
+  .row.on .checkbox svg { opacity: 1; }
+
+  /* ---------- 调整态 ---------- */
+  .device[data-state="adjust"] .normal-main { display: none; }
+  .adjust-main {
+    display: none; flex: 1; min-height: 0; flex-direction: column;
+    padding: 6px 22px 18px;
+  }
+  .device[data-state="adjust"] .adjust-main { display: flex; }
+  .adjust-card {
+    margin-top: 22px; border: 2px solid var(--ink); border-radius: 16px;
+    display: flex; height: 78px; overflow: hidden; background: #fff;
+  }
+  .adjust-cell {
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 30px; font-weight: 500; cursor: pointer; position: relative;
+  }
+  .adjust-cell + .adjust-cell::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--ink);
+  }
+  .adjust-cell.active { background: var(--ink); color: #fff; }
+  .adjust-info {
+    margin-top: 16px; font-size: 25px; line-height: 30px; text-align: center;
+    height: 30px;
+  }
+  .adjust-bottom { margin-top: auto; }
+  .adjust-bottom .btns { display: flex; gap: 16px; }
+  .big-btn {
+    flex: 1; height: 80px; border-radius: 16px; border: 2px solid var(--ink);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 30px; font-weight: 600; cursor: pointer; background: #fff; color: #000;
+  }
+  .big-btn.primary { background: var(--ink); color: #fff; }
+  .big-btn.disabled { opacity: .28; pointer-events: none; }
+
+  .note {
+    max-width: 684px; margin: 16px auto 0; font-size: 12px; color: #777; line-height: 1.7;
+    text-align: center;
+  }
+  @media (max-width: 740px) {
+    .toolbar { display: none; }
+    .stage { padding: 10px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <span class="label">状态</span>
+  <div class="seg">
+    <button id="tabNormal" class="on" onclick="setState('normal')">普通态</button>
+    <button id="tabAdjust" onclick="setState('adjust')">调整态</button>
+  </div>
+  <span class="label">缩放</span>
+  <div class="seg zoom">
+    <button id="zFit" class="on" onclick="setZoom('fit')">适应</button>
+    <button id="z100" onclick="setZoom(1)">100%</button>
+    <button id="z75" onclick="setZoom(.75)">75%</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="device-outer" id="outer">
+    <div class="device" id="device" data-state="normal">
+
+      <!-- 状态栏 -->
+      <div class="statusbar">
+        <span class="home-ic">
+          <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 14.5 L15 5 L26 14.5"/>
+            <path d="M7 13 V25 H23 V13"/>
+          </svg>
+        </span>
+        <span class="time">14:05</span>
+        <span class="right">
+          92%
+          <span class="battery"><i></i></span>
+        </span>
+      </div>
+
+      <!-- 顶栏 -->
+      <div class="page-header">
+        <span class="back-btn" title="返回列表">
+          <svg width="26" height="34" viewBox="0 0 26 34" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 4 L7 17 L20 30"/>
+          </svg>
+        </span>
+        <span class="page-title">壁纸详情</span>
+      </div>
+
+      <!-- 普通态 -->
+      <div class="main normal-main">
+        <div class="preview-frame" id="artNormal">
+          <svg class="art" viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" aria-label="壁纸预览">
+            <defs>
+              <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f4f4f2"/>
+                <stop offset=".55" stop-color="#d9d9d6"/>
+                <stop offset="1" stop-color="#b9b9b5"/>
+              </linearGradient>
+              <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#9c9c98"/>
+                <stop offset="1" stop-color="#6e6e6a"/>
+              </linearGradient>
+              <linearGradient id="mid" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#5f5f5b"/>
+                <stop offset="1" stop-color="#33332f"/>
+              </linearGradient>
+              <linearGradient id="near" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#2c2c29"/>
+                <stop offset="1" stop-color="#0d0d0c"/>
+              </linearGradient>
+            </defs>
+            <rect width="640" height="480" fill="url(#sky)"/>
+            <circle cx="468" cy="126" r="54" fill="#fff" opacity=".92"/>
+            <circle cx="468" cy="126" r="54" fill="none" stroke="#2b2b28" stroke-width="2" opacity=".25"/>
+            <path d="M0 300 L88 214 L150 262 L236 168 L318 270 L392 210 L474 282 L548 224 L640 292 V480 H0 Z" fill="url(#far)" opacity=".85"/>
+            <path d="M0 352 L74 300 L152 344 L232 264 L322 356 L410 296 L492 350 L572 302 L640 340 V480 H0 Z" fill="url(#mid)"/>
+            <path d="M0 420 L108 372 L196 412 L286 356 L386 424 L486 380 L576 414 L640 388 V480 H0 Z" fill="url(#near)"/>
+            <g opacity=".55">
+              <path d="M60 332 q42 -16 84 0 q42 -10 78 6" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/>
+              <path d="M330 352 q52 -14 100 4 q36 -8 66 4" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </div>
+
+        <div class="meta">
+          <span class="name">山 水 墨 韵.jpg</span>
+          <span class="size">4.2 MB</span>
+        </div>
+
+        <div class="section-title"><span>设为壁纸</span></div>
+        <div class="card" id="setCard">
+          <div class="row on" onclick="toggleRow(this, event)">
+            <span class="label">设为关机</span>
+            <span class="mode-tag" onclick="cycleMode(this, event)">全屏</span>
+            <span class="checkbox">
+              <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10 L9 17 L22 2"/></svg>
+            </span>
+          </div>
+          <div class="row" onclick="toggleRow(this, event)">
+            <span class="label">设为待机</span>
+            <span class="mode-tag" onclick="cycleMode(this, event)">透明</span>
+            <span class="checkbox">
+              <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10 L9 17 L22 2"/></svg>
+            </span>
+          </div>
+          <div class="row on" onclick="toggleRow(this, event)">
+            <span class="label">设为阅读背景</span>
+            <span class="mode-tag" onclick="cycleMode(this, event)">全屏</span>
+            <span class="checkbox">
+              <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10 L9 17 L22 2"/></svg>
+            </span>
+          </div>
+        </div>
+
+        <div class="section-title"><span>操作</span></div>
+        <div class="card">
+          <div class="row" onclick="setState('adjust')">
+            <span class="label">调整</span>
+            <span class="chevron">
+              <svg width="16" height="28" viewBox="0 0 16 28" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 3 L13 14 L3 25"/>
+              </svg>
+            </span>
+          </div>
+          <div class="row">
+            <span class="label">删除壁纸</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 调整态 -->
+      <div class="adjust-main">
+        <div class="preview-frame rotated">
+          <svg class="art" viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f4f4f2"/><stop offset=".55" stop-color="#d9d9d6"/><stop offset="1" stop-color="#b9b9b5"/>
+              </linearGradient>
+              <linearGradient id="far2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#9c9c98"/><stop offset="1" stop-color="#6e6e6a"/>
+              </linearGradient>
+              <linearGradient id="mid2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#5f5f5b"/><stop offset="1" stop-color="#33332f"/>
+              </linearGradient>
+              <linearGradient id="near2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#2c2c29"/><stop offset="1" stop-color="#0d0d0c"/>
+              </linearGradient>
+            </defs>
+            <rect width="640" height="480" fill="url(#sky2)"/>
+            <circle cx="468" cy="126" r="54" fill="#fff" opacity=".92"/>
+            <path d="M0 300 L88 214 L150 262 L236 168 L318 270 L392 210 L474 282 L548 224 L640 292 V480 H0 Z" fill="url(#far2)" opacity=".85"/>
+            <path d="M0 352 L74 300 L152 344 L232 264 L322 356 L410 296 L492 350 L572 302 L640 340 V480 H0 Z" fill="url(#mid2)"/>
+            <path d="M0 420 L108 372 L196 412 L286 356 L386 424 L486 380 L576 414 L640 388 V480 H0 Z" fill="url(#near2)"/>
+          </svg>
+        </div>
+
+        <div class="meta">
+          <span class="name">山 水 墨 韵.jpg</span>
+          <span class="size">4.2 MB</span>
+        </div>
+
+        <div class="adjust-card">
+          <div class="adjust-cell" onclick="toggleCell(this)">
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 A10 10 0 1 0 24 17"/><path d="M22 4 V10 H16"/></svg>
+            左转
+          </div>
+          <div class="adjust-cell" onclick="toggleCell(this)">
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10 A10 10 0 1 1 4 17"/><path d="M6 4 V10 H12"/></svg>
+            右转
+          </div>
+          <div class="adjust-cell active" onclick="toggleMirror(this)">
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4 V24"/><path d="M10 9 L4 14 L10 19 Z"/><path d="M18 9 L24 14 L18 19 Z"/></svg>
+            镜像
+          </div>
+        </div>
+
+        <div class="adjust-info" id="adjustInfo">已旋转 0° · 已镜像</div>
+
+        <div class="adjust-bottom">
+          <div class="btns">
+            <div class="big-btn" onclick="setState('normal')">取消</div>
+            <div class="big-btn primary" onclick="setState('normal')">保存</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="note">
+  设计稿 · 684×1216 1-bit（2px 描边）· 文件名/大小 25px、正文 30px · 行高 84px、勾选框 40px、整行可点
+</div>
+
+<script>
+function setState(s) {
+  document.getElementById('device').dataset.state = s;
+  document.getElementById('tabNormal').classList.toggle('on', s === 'normal');
+  document.getElementById('tabAdjust').classList.toggle('on', s === 'adjust');
+}
+function toggleRow(row, e) {
+  if (e && e.target.closest('.mode-tag')) return;
+  row.classList.toggle('on');
+}
+function cycleMode(tag, e) {
+  e.stopPropagation();
+  const row = tag.closest('.row');
+  if (!row.classList.contains('on')) return;
+  tag.textContent = tag.textContent.trim() === '全屏' ? '透明' : '全屏';
+}
+function toggleMirror(cell) {
+  cell.classList.toggle('active');
+  updateInfo();
+}
+function toggleCell(cell) {
+  // 演示用：点击旋转时只做轻微反馈
+  cell.animate([{opacity:.55},{opacity:1}], {duration:160});
+}
+function updateInfo() {
+  const mirror = document.querySelector('.adjust-cell:nth-child(3)').classList.contains('active');
+  document.getElementById('adjustInfo').textContent = '已旋转 0° · ' + (mirror ? '已镜像' : '未镜像');
+}
+let zoomMode = 'fit';
+function setZoom(z) {
+  zoomMode = z;
+  document.getElementById('zFit').classList.toggle('on', z === 'fit');
+  document.getElementById('z100').classList.toggle('on', z === 1);
+  document.getElementById('z75').classList.toggle('on', z === .75);
+  applyZoom();
+}
+function applyZoom() {
+  const outer = document.getElementById('outer');
+  if (zoomMode === 'fit') {
+    const availH = window.innerHeight - 118;
+    const availW = window.innerWidth - 32;
+    const s = Math.min(availH / 1216, availW / 684, 1);
+    outer.style.transform = 'scale(' + s + ')';
+    outer.style.height = (1216 * s) + 'px';
+  } else {
+    outer.style.transform = 'scale(' + zoomMode + ')';
+    outer.style.height = (1216 * zoomMode) + 'px';
+  }
+}
+window.addEventListener('resize', applyZoom);
+applyZoom();
+</script>
+</body>
+</html>

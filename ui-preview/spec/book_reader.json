@@ -1,0 +1,153 @@
+{
+  "meta": {
+    "id": "book_reader",
+    "title": "阅读正文（沉浸）",
+    "group": "阅读应用",
+    "entry": "BookScreen 正文屏 kScreenRead",
+    "source": "main/ui/apps/book/reader/book_reader_body.cc:302",
+    "level": "approx",
+    "note": "正文字号取 BOARD_READER_FONT_SIZE=40 的近似显示，边距 24/24/24/16",
+    "status": "current",
+    "elements": 12,
+    "links": [
+      "book_reader_chrome"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 24,
+      "y": 120,
+      "w": 632,
+      "h": 980,
+      "text": "    人一旦开始计较真正拥有的东西，就会发现欲望原本比货架上的商品少得多。\n    她合上抽屉，把去年买的还没拆封的盒子一件件重新放到桌面上。灯光照在纸壳的边缘，灰尘缓慢地落下来。\n    「如果一年之内不添一件新的东西，日子会变成什么样？」她这样想着，在笔记本的第一页写下日期。\n    窗外的雨没有停的意思，远处的车灯在水汽里散开，像一行行被拉长的句子。",
+      "size": 32,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 24,
+      "y": 1120,
+      "w": 440,
+      "h": 60,
+      "text": "第一章  不消费的开始",
+      "size": 25,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 460,
+      "y": 1120,
+      "w": 196,
+      "h": 60,
+      "text": "47%  ·  92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 24,
+      "y": 1190,
+      "w": 632,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "tap-zone",
+      "x": 0,
+      "y": 60,
+      "w": 680,
+      "h": 1050,
+      "link": "book_reader_chrome.html"
+    }
+  ]
+}

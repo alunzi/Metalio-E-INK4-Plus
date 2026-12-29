@@ -1,0 +1,18 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #d8d8d4; font-family: "MiSans", "PingFang SC", "Noto Sans CJK SC", -apple-system, sans-serif; }
+.viewport { width: 684px; height: 1216px; position: relative; background: #ffffff; overflow: hidden; }
+.screen { position: absolute; left: 2px; top: 2px; width: 680px; height: 1212px; background: #fff; color: #000; overflow: hidden; }
+.el { position: absolute; display: block; line-height: 1.2; color: #000; text-decoration: none; overflow: hidden; }
+a.el { cursor: pointer; }
+a.el:hover { outline: 2px dashed #b3261e; outline-offset: -2px; }
+.txt { display: flex; align-items: center; white-space: nowrap; }
+.txt.center { justify-content: center; text-align: center; }
+.txt.right { justify-content: flex-end; text-align: right; }
+.txt.top { align-items: flex-start; }
+.txt.wrap { white-space: normal; word-break: break-all; }
+.b { font-weight: 600; }
+.center-both { display: flex; align-items: center; justify-content: center; text-align: center; }
+.dot-grid { background-image: radial-gradient(#000 1px, transparent 1px); background-size: 6px 6px; }
+.dot-backdrop { background-image: radial-gradient(#000 1.5px, transparent 1.5px); background-size: 8px 8px; }
+.el.scroll-list { overflow-x: hidden; overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
+.el.scroll-list::-webkit-scrollbar { display: none; width: 0; height: 0; }

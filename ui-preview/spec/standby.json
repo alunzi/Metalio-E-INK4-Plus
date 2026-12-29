@@ -1,0 +1,76 @@
+{
+  "meta": {
+    "id": "standby",
+    "title": "待机 / 屏保画面",
+    "group": "首页与系统",
+    "entry": "StandbyScreen / StandbyPresentation",
+    "source": "main/ui/apps/standby/standby_screen.cc:130",
+    "level": "approx",
+    "note": "全屏壁纸 + 时钟（不含普通 UI 内缩）",
+    "status": "current",
+    "elements": 5,
+    "links": [
+      "home"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 1212,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#efefec",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 0,
+      "w": 680,
+      "h": 1212,
+      "radius": 0,
+      "bw": 2,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "text",
+      "x": 0,
+      "y": 320,
+      "w": 680,
+      "h": 130,
+      "text": "16:48",
+      "size": 96,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 0,
+      "y": 460,
+      "w": 680,
+      "h": 44,
+      "text": "12月25日  星期五",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "button",
+      "x": 24,
+      "y": 1140,
+      "w": 120,
+      "h": 56,
+      "text": "返回",
+      "size": 25,
+      "filled": false,
+      "radius": 6,
+      "link": "home.html"
+    }
+  ]
+}

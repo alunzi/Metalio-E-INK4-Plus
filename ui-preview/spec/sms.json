@@ -1,0 +1,227 @@
+{
+  "meta": {
+    "id": "sms",
+    "title": "短信",
+    "group": "百问 / 待办 / 商店",
+    "entry": "PhoneScreen::CreateSms()",
+    "source": "main/ui/apps/telephony/phone_screen.cc",
+    "level": "approx",
+    "note": "",
+    "status": "current",
+    "elements": 18,
+    "links": [
+      "home"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "home.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "短信",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 32,
+      "y": 150,
+      "w": 120,
+      "h": 120,
+      "text": "10086",
+      "size": 28,
+      "bold": true,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 160,
+      "y": 150,
+      "w": 480,
+      "h": 120,
+      "text": "您本月套餐剩余流量 12GB…",
+      "size": 25,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 32,
+      "y": 286,
+      "w": 616,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 32,
+      "y": 300,
+      "w": 120,
+      "h": 120,
+      "text": "银行",
+      "size": 28,
+      "bold": true,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 160,
+      "y": 300,
+      "w": 480,
+      "h": 120,
+      "text": "尾号 8888 账户支出 45.00 元…",
+      "size": 25,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 32,
+      "y": 436,
+      "w": 616,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 32,
+      "y": 450,
+      "w": 120,
+      "h": 120,
+      "text": "快递",
+      "size": 28,
+      "bold": true,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 160,
+      "y": 450,
+      "w": 480,
+      "h": 120,
+      "text": "您的包裹已到达驿站…",
+      "size": 25,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 32,
+      "y": 586,
+      "w": 616,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    }
+  ]
+}

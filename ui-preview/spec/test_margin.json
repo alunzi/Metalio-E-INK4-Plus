@@ -1,0 +1,156 @@
+{
+  "meta": {
+    "id": "test_margin",
+    "title": "边距测试",
+    "group": "设置与测试",
+    "entry": "边距测试",
+    "source": "main/ui/apps/settings/settings_test/",
+    "level": "approx",
+    "note": "测试页按源码测试类型绘制典型控件，详细文案为示意",
+    "status": "current",
+    "elements": 12,
+    "links": [
+      "set_test"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 28,
+      "y": 60,
+      "w": 68,
+      "h": 58,
+      "text": "‹",
+      "size": 36,
+      "bold": true,
+      "align": "center",
+      "link": "set_test.html"
+    },
+    {
+      "kind": "text",
+      "x": 100,
+      "y": 60,
+      "w": 480,
+      "h": 58,
+      "text": "边距测试",
+      "size": 30,
+      "bold": true,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 40,
+      "y": 150,
+      "w": 600,
+      "h": 860,
+      "radius": 0,
+      "bw": 4,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 80,
+      "y": 190,
+      "w": 520,
+      "h": 780,
+      "radius": 0,
+      "bw": 2,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "text",
+      "x": 90,
+      "y": 200,
+      "w": 500,
+      "h": 760,
+      "text": "边距参考框\n\n外边距 40px\n内边距 80px\n\n（本页点击返回测试菜单）",
+      "size": 26,
+      "bold": false,
+      "align": "left",
+      "link": "set_test.html"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Metalio E-Ink4-Plus 全界面 UI 原型（源码 1:1 坐标）</title>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>Metalio E-Ink4-Plus · 固件 UI 原型库</h1>
+  <span class="meta" id="countMeta"></span>
+  <input id="filterInput" placeholder="搜索界面…" style="font-size:12px;padding:5px 8px;border:1px solid #bbb;border-radius:4px;width:160px">
+  <div class="spacer"></div>
+  <label style="font-size:12px">缩放
+    <select id="scaleSelect">
+      <option value="fit" selected>适应窗口高度</option>
+      <option value="1">100% (684×1216)</option>
+      <option value="0.8">80%</option>
+      <option value="0.7">70%</option>
+      <option value="0.6">60%</option>
+      <option value="0.5">50%</option>
+    </select>
+  </label>
+  <a class="btn" href="#" id="gridToggle">50px 网格</a>
+  <a class="btn" id="openRaw" href="pages/home.html" target="_blank">新窗口打开当前页</a>
+  <a class="btn" href="spec/manifest.json" target="_blank">导出清单 JSON</a>
+</header>
+<div class="layout">
+  <aside class="nav">
+    <div style="font-size:12px;color:#666;padding:2px 6px 8px;line-height:1.5">
+      点击左侧切换界面；<b>点击屏幕里的按钮/封面/行</b>可直接跳转，模拟真机操作。<br>
+      「精」= 按源码坐标参数精还原；「略」= 公共组件近似。
+    </div>
+    <div id="nav"></div>
+  </aside>
+  <main class="stage">
+    <div class="preview-wrap" id="previewWrap">
+      <div class="stage-frame"><iframe id="previewFrame" src="pages/home.html"></iframe></div>
+    </div>
+    <aside class="info" id="info"></aside>
+  </main>
+</div>
+<script src="assets/manifest.js"></script>
+<script src="assets/site.js"></script>
+<script>
+document.getElementById('countMeta').textContent = '共 ' + (window.PAGE_MANIFEST || []).length + ' 个界面';
+</script>
+</body>
+</html>

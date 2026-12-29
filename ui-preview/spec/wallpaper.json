@@ -1,0 +1,191 @@
+{
+  "meta": {
+    "id": "wallpaper",
+    "title": "壁纸列表（普通主题 3×3）",
+    "group": "壁纸",
+    "entry": "WallpaperScreen::Create()",
+    "source": "main/ui/apps/wallpaper/wallpaper_screen_priv.h",
+    "level": "exact",
+    "note": "3×3 九宫格；页码显示独立计数状态（已修复的省略号逻辑）",
+    "status": "current",
+    "elements": 17,
+    "links": [
+      "wallpaper_preview"
+    ]
+  },
+  "elements": [
+    {
+      "kind": "box",
+      "x": 0,
+      "y": 59,
+      "w": 680,
+      "h": 2,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "text",
+      "x": 16,
+      "y": 8,
+      "w": 40,
+      "h": 44,
+      "text": "◒",
+      "size": 24,
+      "bold": false,
+      "align": "left",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 250,
+      "y": 8,
+      "w": 180,
+      "h": 44,
+      "text": "16:48",
+      "size": 30,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    },
+    {
+      "kind": "text",
+      "x": 510,
+      "y": 8,
+      "w": 84,
+      "h": 44,
+      "text": "92%",
+      "size": 25,
+      "bold": false,
+      "align": "right",
+      "link": ""
+    },
+    {
+      "kind": "box",
+      "x": 604,
+      "y": 20,
+      "w": 56,
+      "h": 28,
+      "radius": 3,
+      "bw": 3,
+      "bg": "",
+      "border": "#000"
+    },
+    {
+      "kind": "box",
+      "x": 608,
+      "y": 24,
+      "w": 44,
+      "h": 20,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "box",
+      "x": 660,
+      "y": 28,
+      "w": 5,
+      "h": 12,
+      "radius": 0,
+      "bw": 0,
+      "bg": "#000",
+      "border": ""
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 23,
+      "y": 31,
+      "w": 196,
+      "h": 335,
+      "text": "山水墨韵",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 242,
+      "y": 31,
+      "w": 196,
+      "h": 335,
+      "text": "极简几何",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 461,
+      "y": 31,
+      "w": 196,
+      "h": 335,
+      "text": "远山淡影",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 23,
+      "y": 396,
+      "w": 196,
+      "h": 335,
+      "text": "书法留白",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 242,
+      "y": 396,
+      "w": 196,
+      "h": 335,
+      "text": "雪景松林",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 461,
+      "y": 396,
+      "w": 196,
+      "h": 335,
+      "text": "青石纹理",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 23,
+      "y": 761,
+      "w": 196,
+      "h": 335,
+      "text": "墨迹抽象",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 242,
+      "y": 761,
+      "w": 196,
+      "h": 335,
+      "text": "竹林风声",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "wallpaper-cell",
+      "x": 461,
+      "y": 761,
+      "w": 196,
+      "h": 335,
+      "text": "云海日出",
+      "link": "wallpaper_preview.html"
+    },
+    {
+      "kind": "text",
+      "x": 0,
+      "y": 1153,
+      "w": 680,
+      "h": 55,
+      "text": "1/…（独立计数统计中）",
+      "size": 25,
+      "bold": false,
+      "align": "center",
+      "link": ""
+    }
+  ]
+}

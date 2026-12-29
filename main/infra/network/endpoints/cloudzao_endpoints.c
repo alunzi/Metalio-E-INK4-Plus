@@ -10,6 +10,7 @@ const char cloudzao_profile_url[] = "";
 const char cloudzao_profile_confirm_url[] = "";
 const char cloudzao_profile_rebuild_url[] = "";
 const char cloudzao_app_download_url[] = "";
+const char cloudzao_news_base_url[] = "https://news.kiazoldyck.site:56667/api/news";
 const char cloudzao_news_today_url[] = "https://news.kiazoldyck.site:56667/api/news/today";
 const char cloudzao_resource_host[] = "";
 const char yunxin_binding_url[] = "";

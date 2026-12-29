@@ -20,23 +20,35 @@ nas/news/
 
 ## 部署到 fnOS（NAS）
 
-所有容器配置在 `/vol1/1000/docker`，本目录对应 `/vol1/1000/docker/news`：
+所有容器配置在 `/vol1/1000/docker`，本目录对应 `/vol1/1000/docker/news`。
+
+### 方式 A：fnOS 桌面操作（无 SSH）
+
+1. **准备文件**：下载仓库的 `nas/news` 目录（约 130 KB），例如用 <https://download-directory.github.io/?url=https://github.com/alunzi/Metalio-E-INK4-Plus/tree/main/nas/news>，或下载仓库 zip 解压后取 `nas/news` 文件夹。
+2. **上传**：fnOS 网页「文件管理」进入 `/vol1/1000/docker`，上传 zip 后右键解压（或直接上传文件夹），确认目录为 `/vol1/1000/docker/news/`，内有 `docker-compose.yml`、`Dockerfile`、`app/`、`config/`、`.env.example`。
+3. **编辑 `.env`**：文件管理右上角打开「显示隐藏文件」→ 右键 `.env.example` 复制/重命名为 `.env` → 用内置文本编辑器打开，至少改：
+   - `NEWS_PUBLIC_BASE_URL=https://news.<域名>:<高位端口>`（外网部署必须带 https 和端口）
+   - `ADMIN_TOKEN=<随机长串>`（`POST /api/news/refresh` 校验用）
+   - `AI_API_KEY=<key>`（不填则纯规则排版，仍可先跑通链路）
+4. **创建 Compose 项目**：fnOS 桌面打开「Docker」→ 左侧「Compose」→ 右上角「新增项目」：
+   - 项目名称：`news`
+   - 路径：`/vol1/1000/docker/news`
+   - 来源：选「上传 compose 脚本」选该目录下的 `docker-compose.yml`；或选「创建 docker-compose.yml」把文件全文粘进去
+   - 勾选「创建项目后立即启动」→ 确认，等待镜像构建（`python:3.12-slim` + pip 依赖，首次约 2–5 分钟）。
+5. **验证**：容器列表里 `news` 为运行中/健康；浏览器打开 `http://192.168.31.118:8080/api/news/health` 或公网 `https://news.<域名>:<高位端口>/api/news/health`。
+   - 已过 `NEWS_CRON` 且当天没有版本时，启动会自动补跑一次（约 1–2 分钟），`/api/news/health` 的 `last_run.status` 从 `running` 变 `ok` 后 `/api/news/today` 就有内容。
+   - 想重跑：在 Docker「容器」里点 `news` 的「重启」（仍缺当天版本会再次补跑），或用下方 curl `refresh`。
+6. **RSSHub（可选，后期再加）**：默认只起 `news`；直连源（少数派、IT之家）已可用。需要澎湃/36氪/财新时，在项目编辑里删掉 `rsshub`、`redis` 两个服务的 `profiles` 行再启动（会拉取 chromium 版 RSSHub，较大）；也可改 `config/sources.yaml` 换直连源。
+
+### 方式 B：SSH 命令行
 
 ```bash
-# 1. 把仓库 nas/news 目录复制到 NAS（下例为示例路径）
-#    /vol1/1000/docker/news
 cd /vol1/1000/docker/news
+cp .env.example .env && chmod 600 .env
+vi .env                       # 填 NEWS_PUBLIC_BASE_URL / ADMIN_TOKEN / AI_API_KEY
 
-# 2. 生成配置，填入 AI_API_KEY 等
-cp .env.example .env
-chmod 600 .env
-vi .env
-
-# 3. 启动（默认只起 news 容器，监听 8080）
-docker compose up -d --build
-
-# 4. 如需 RSSHub 路由源（澎湃/36氪/财新等），再启用 profile
-docker compose --profile rsshub up -d
+docker compose up -d --build  # 默认只起 news，监听 8080
+docker compose --profile rsshub up -d   # 需要 RSSHub 路由源时再启用
 ```
 
 验证：
@@ -56,7 +68,7 @@ curl -s http://192.168.31.118:8080/api/news/today | python3 -m json.tool | head 
 1. **DNS**：DDNS 沿用 fnOS 内置 DDNS 更新的主机（如 `fn.<域名>`，阿里云 DNS）。在阿里云 DNS 新增 `news` 记录：类型 `CNAME`，值 `fn.<域名>`，TTL 600（与现有其他子域同款）。
 2. **端口**：确认 NPM 容器把 HTTPS 映射到了某个宿主高位端口（例如 `8443:443`，`docker-compose.yml` 里的 ports），路由器把同一个高位 TCP 端口转发到 NAS（如 `8443 → 192.168.31.118:8443`）。不需要映射 80/443/8080。
 3. **证书**（DNS-01，不依赖 80 端口）：NPM → SSL Certificates → Add SSL Certificate → Let's Encrypt：
-   - Domain Names：`*. <域名>`（通配，后续 `ai.<域名>` 也能用）或 `news.<域名>`；
+   - Domain Names：`*.<域名>`（通配，后续 `ai.<域名>` 也能用）或 `news.<域名>`；
    - 勾选 **Use a DNS Challenge**，DNS Provider 选 **Aliyun**；
    - Credentials 填阿里云 RAM 子账号（建议只授 DNS 权限）的 AccessKey：
      ```ini

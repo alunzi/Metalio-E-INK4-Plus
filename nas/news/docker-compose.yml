@@ -1,0 +1,34 @@
+services:
+  news:
+    build: .
+    container_name: news
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${NEWS_PORT:-8080}:8080"
+    volumes:
+      - ./config:/app/config:ro
+      - ./data:/app/data
+      - ./out:/app/out
+
+  # 可选：需要 RSSHub 路由源时启用
+  #   docker compose --profile rsshub up -d --build
+  rsshub:
+    image: diygod/rsshub:chromium-browser
+    container_name: news-rsshub
+    restart: unless-stopped
+    profiles: ["rsshub"]
+    environment:
+      NODE_ENV: production
+      CACHE_TYPE: redis
+      REDIS_URL: redis://news-redis:6379/
+    ports:
+      - "127.0.0.1:1200:1200"
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7-alpine
+    container_name: news-redis
+    restart: unless-stopped
+    profiles: ["rsshub"]

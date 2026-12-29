@@ -1,0 +1,34 @@
+defaults:
+  fetch_timeout_s: 12
+  per_source_limit: 8
+  max_age_hours: 24
+
+# rss: 直接 RSS 地址；route: RSSHub 路由（需 --profile rsshub 启用 RSSHub）
+# 路由与 RSS 地址随站点改版可能变化，部署后请按 /api/news/health 的 last_run.summary 检查各源结果。
+sources:
+  - name: 少数派
+    category: 科技
+    weight: 0.6
+    rss: https://sspai.com/feed
+  - name: IT之家
+    category: 科技
+    weight: 0.6
+    rss: https://www.ithome.com/rss/
+  - name: 澎湃新闻
+    category: 要闻
+    weight: 1.0
+    route: /thepaper/featured
+  - name: 36氪
+    category: 科技
+    weight: 0.8
+    route: /36kr/newsflashes
+  - name: 财新
+    category: 财经
+    weight: 0.8
+    route: /caixin/latest
+
+# 分类最少/最多条数；不足时按权重从剩余条目补齐到 NEWS_MAX_ITEMS
+quotas:
+  要闻: {min: 5, max: 7}
+  科技: {min: 2, max: 4}
+  财经: {min: 2, max: 4}

@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今日头条 · 阅读设置与已读锚点改版设计（v2）</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.6;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1280px;margin:0 auto;padding:26px 26px 80px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:8px}
+  .page-head h1{margin:0;font-size:22px;letter-spacing:.01em}
+  .page-head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .badges{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .note-bar{margin:14px 0 26px;font-size:12.5px;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;line-height:1.75}
+  .note-bar b{color:var(--ink)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:30px 34px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{
+    padding:12px;border-radius:30px;background:var(--dark);
+    box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .viewport{
+    width:calc(684px * var(--s)); height:calc(1216px * var(--s));
+    overflow:hidden; border-radius:18px; background:var(--paper); position:relative;
+  }
+  .scr{
+    position:relative; width:684px; height:1216px; background:var(--paper); color:var(--ink);
+    transform:scale(var(--s)); transform-origin:top left; overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .inner{position:absolute;left:2px;top:2px;width:680px;height:1212px;overflow:hidden}
+
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink);overflow:hidden}
+  .t{display:flex;align-items:center;white-space:nowrap}
+  .tc{justify-content:center;text-align:center}
+  .tr{justify-content:flex-end;text-align:right}
+  .wrap2{white-space:normal;word-break:break-word}
+  .b{font-weight:700}
+  .muted{color:var(--sub)}
+  .hair{background:#c9c7c0}
+
+  /* 图片占位：网点 + 斜纹，示意墨水屏抖动灰 */
+  .ph{
+    background-color:#eceae4;
+    background-image:
+      radial-gradient(rgba(20,20,18,.22) .9px, transparent 1.1px),
+      linear-gradient(135deg, rgba(20,20,18,.07) 25%, transparent 25%, transparent 50%, rgba(20,20,18,.07) 50%, rgba(20,20,18,.07) 75%, transparent 75%);
+    background-size:5px 5px, 14px 14px;
+    overflow:hidden;
+  }
+  .ph .cap{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-size:20px;letter-spacing:.04em;color:#4c4b46;background:rgba(255,255,255,.78);
+    border:1px solid rgba(20,20,18,.18);border-radius:6px;padding:3px 10px;white-space:nowrap;
+  }
+  .chip{display:inline-flex;align-items:center;border:2px solid var(--ink);border-radius:999px;font-size:22px;padding:1px 13px;line-height:1.5}
+  .chip.inv{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .scrollbar{background:var(--ink);opacity:.55;border-radius:3px;width:5px}
+
+  /* iOS 分组卡片 / 分段控件（对齐 book_settings / reader_set_spacing v16-v17） */
+  .seg-outer{position:absolute;border:2px solid var(--ink);border-radius:10px;background:#fff;box-sizing:border-box}
+  .seg-opt{position:absolute;display:flex;align-items:center;justify-content:center;font-size:25px;height:30px;border-radius:7px;line-height:1.2}
+  .seg-opt.on{background:var(--ink);color:#fff;font-weight:700}
+  .seg-opt.off{background:transparent;color:var(--ink)}
+  .card-line{position:absolute;background:var(--ink);height:1px}
+
+  .cap-below{margin:12px 8px 0}
+  .cap-below .idx{font-size:11px;letter-spacing:.12em;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:8px;vertical-align:2px}
+  .cap-below h2{display:inline;font-size:15px;margin:0}
+  .cap-below p{margin:6px 0 0;font-size:12.5px;color:var(--sub);line-height:1.65}
+  .cap-below p b{color:var(--ink)}
+
+  .spec{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h3{margin:0 0 10px;font-size:13.5px;letter-spacing:.02em}
+  .card table{width:100%;border-collapse:collapse;font-size:12px;color:var(--sub)}
+  .card td{padding:4px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .card td:first-child{color:var(--ink);width:44%;padding-right:10px}
+  .card tr:last-child td{border-bottom:0}
+  .card ul{margin:0;padding-left:16px;font-size:12px;color:var(--sub);line-height:1.75}
+  .card ul b{color:var(--ink)}
+  .card code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ebeae4;padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .ask{margin-top:18px;border:1px dashed #b9b7af;border-radius:14px;padding:14px 18px;background:var(--panel)}
+  .ask h3{margin:0 0 8px;font-size:13.5px}
+  .ask ol{margin:0;padding-left:18px;font-size:12.5px;color:var(--sub);line-height:1.8}
+  .ask b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>今日头条 · 阅读设置与已读锚点改版（v2）</h1>
+      <p>Metalio E-Ink4-Plus · 684×1216（inset 2）· 1-bit 墨水屏 · 沿用「阅读设置」iOS 分组卡片语言 · 60% 预览</p>
+    </div>
+    <div class="badges">
+      <span class="badge">入口：仅侧边 AI 键</span>
+      <span class="badge">Sheet r=24 · 卡片 r=18</span>
+      <span class="badge">行高 64 · 发丝线 1px</span>
+      <span class="badge">已读锚点：无线框无文字</span>
+    </div>
+  </div>
+
+  <div class="note-bar">
+    <b>改版要点</b>：① 去掉页头「字号」按钮，页面不新增任何可见入口，<b>短按侧边 AI 键</b>（阅读设置绑定）打开 / 关闭阅读设置；② 设置面板放弃自成一个风格，直接复用电子书<a href="pages/reader_set_spacing.html"><b>阅读设置</b></a>（v16/v17）的 iOS 分组卡片语言：白底圆角 Sheet + 圆形返回钮 + 居中 30px 粗体标题、30px 小节标题、白底 2px 描边卡片（r=18，行高 64）、胶囊分段控件（选中黑底白字）；③ 「读到这里」不再放文字标签，改为<b>行距里的 3px 黑线 + 右侧页边黑三角</b>，不遮挡任何一行字。
+  </div>
+
+  <div class="grid">
+
+    <!-- ============ 01 列表页（无字号按钮） ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <!-- 状态栏 -->
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <!-- 页头：仅返回 / 标题 / 刷新时间，不再有字号按钮 -->
+          <div class="el t tc b" style="left:24px;top:60px;width:68px;height:58px;font-size:36px;">‹</div>
+          <div class="el t b" style="left:98px;top:60px;width:280px;height:58px;font-size:30px;">今日头条</div>
+          <div class="el t tr muted" style="left:360px;top:60px;width:292px;height:58px;font-size:24px;gap:10px;">
+            <span>12-29 · 06:30</span>
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="#141412" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 14a8.5 8.5 0 1 1-2.6-6.1"/><path d="M22.5 4.5v5h-5"/></svg>
+          </div>
+
+          <!-- 分类条 -->
+          <div class="el chip inv" style="left:28px;top:130px;height:54px;font-size:25px;padding:0 22px;">全部</div>
+          <div class="el chip" style="left:130px;top:130px;height:54px;font-size:25px;padding:0 22px;">要闻</div>
+          <div class="el chip" style="left:232px;top:130px;height:54px;font-size:25px;padding:0 22px;">国内</div>
+          <div class="el chip" style="left:334px;top:130px;height:54px;font-size:25px;padding:0 22px;">国际</div>
+          <div class="el chip" style="left:436px;top:130px;height:54px;font-size:25px;padding:0 22px;">财经</div>
+          <div class="el chip" style="left:538px;top:130px;height:54px;font-size:25px;padding:0 22px;">科技</div>
+
+          <!-- 列表行（虚拟列表行高 180） -->
+          <div class="el" style="left:28px;top:198px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:220px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:210px;width:432px;font-size:30px;line-height:1.3;">国常会部署明年经济工作，明确扩大内需重点方向</div>
+          <div class="el t muted" style="left:220px;top:292px;width:432px;height:30px;font-size:25px;">新华社 · 07:20</div>
+          <div class="el t muted" style="left:220px;top:326px;width:432px;height:30px;font-size:25px;">会议提出，明年要把恢复和扩大消费摆在优先位置</div>
+
+          <div class="el" style="left:28px;top:378px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:400px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:390px;width:432px;font-size:30px;line-height:1.3;">摩尔线程发布 MTT T1000 推理 GPU，支持原生 FP4</div>
+          <div class="el t muted" style="left:220px;top:472px;width:432px;height:30px;font-size:25px;">IT之家 · 科技 · 10:51</div>
+          <div class="el t muted" style="left:220px;top:506px;width:432px;height:30px;font-size:25px;">搭载 192GB 显存，面向本地推理场景</div>
+
+          <div class="el" style="left:28px;top:558px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:580px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:570px;width:432px;font-size:30px;line-height:1.3;">兰博基尼 Temerario Spyder 敞篷超跑发布</div>
+          <div class="el t muted" style="left:220px;top:652px;width:432px;height:30px;font-size:25px;">IT之家 · 科技 · 10:48</div>
+          <div class="el t muted" style="left:220px;top:686px;width:432px;height:30px;font-size:25px;">4.0 V8 插混，综合输出 920 马力</div>
+
+          <div class="el" style="left:28px;top:738px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:760px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:750px;width:432px;font-size:30px;line-height:1.3;">央行开展 5000 亿元 MLF 操作，利率保持不变</div>
+          <div class="el t muted" style="left:220px;top:832px;width:432px;height:30px;font-size:25px;">财联社 · 财经 · 10:20</div>
+          <div class="el t muted" style="left:220px;top:866px;width:432px;height:30px;font-size:25px;">本月中期借贷便利净投放 2000 亿元</div>
+
+          <div class="el" style="left:28px;top:918px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:940px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:930px;width:432px;font-size:30px;line-height:1.3;">冬季呼吸道疾病高发，专家提醒做好防护</div>
+          <div class="el t muted" style="left:220px;top:1012px;width:432px;height:30px;font-size:25px;">健康时报 · 健康 · 09:40</div>
+          <div class="el t muted" style="left:220px;top:1046px;width:432px;height:30px;font-size:25px;">老人和儿童应尽量减少前往人群密集场所</div>
+
+          <div class="el scrollbar" style="left:665px;top:198px;height:260px;"></div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">01</span><h2>列表页 · 无可见设置按钮</h2>
+        <p>页头恢复为<b>返回 + 今日头条 + 刷新时间</b>，移除「字号」按钮；分类条、列表行沿用现状。设置入口只保留<b>侧边 AI 键短按</b>，页面上不增加任何控件。</p>
+      </div>
+    </article>
+
+    <!-- ============ 02 阅读设置（默认 标准 / 标准） ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <!-- 背景文章页（上半部分可见，下半被 Sheet 覆盖） -->
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+          <div class="el t tc b" style="left:24px;top:60px;width:56px;height:58px;font-size:36px;">‹</div>
+          <div class="el t" style="left:74px;top:60px;width:90px;height:58px;font-size:27px;">返回</div>
+          <div class="el t tr muted" style="left:360px;top:60px;width:292px;height:58px;font-size:25px;">新华社 · 要闻</div>
+          <div class="el wrap2 b" style="left:28px;top:136px;width:624px;font-size:38px;line-height:1.36;">国常会部署明年经济工作，明确扩大内需重点方向</div>
+          <div class="el t muted" style="left:28px;top:250px;width:624px;height:32px;font-size:24px;">12-29 07:20 · 约 3 分钟</div>
+          <div class="el wrap2" style="left:28px;top:300px;width:624px;font-size:30px;line-height:1.47;">会议提出，明年要把恢复和扩大消费摆在优先位置，多渠道增加居民收入，稳定就业预期。</div>
+          <div class="el wrap2" style="left:28px;top:438px;width:624px;font-size:30px;line-height:1.47;">同时要加快重大项目建设，扩大有效投资，激发民间投资活力。</div>
+
+          <!-- iOS 分组卡片 Sheet：x=4, w=672, top=562 -->
+          <div class="el" style="left:4px;top:562px;width:672px;height:650px;border-radius:24px;background:#fff;border:2px solid var(--ink);"></div>
+
+          <!-- Header：圆形返回钮 + 居中 30px 粗体标题 -->
+          <div class="el" style="left:24px;top:578px;width:56px;height:56px;border-radius:28px;background:#fff;border:2px solid var(--ink);"></div>
+          <svg width="14" height="26" viewBox="0 0 14 26" style="position:absolute;left:45px;top:593px;display:block;">
+            <path d="M9.5 3 L3.5 13 L9.5 23" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <div class="el t tc b" style="left:84px;top:586px;width:512px;height:40px;font-size:30px;">阅读设置</div>
+
+          <!-- 小节：预览 -->
+          <div class="el t b" style="left:48px;top:670px;width:300px;height:36px;font-size:30px;">预览</div>
+          <div class="el" style="left:28px;top:712px;width:624px;height:224px;border-radius:18px;background:#fff;border:2px solid var(--ink);"></div>
+          <div class="el b" style="left:54px;top:736px;width:572px;height:36px;font-size:30px;">国常会部署明年经济工作</div>
+          <div class="el" style="left:54px;top:784px;width:572px;height:36px;font-size:30px;">会议提出，明年要把恢复和扩大消费</div>
+          <div class="el" style="left:54px;top:828px;width:572px;height:36px;font-size:30px;">摆在优先位置，多渠道增加居民收入，</div>
+          <div class="el" style="left:54px;top:872px;width:572px;height:36px;font-size:30px;">稳定就业预期，增强消费能力。</div>
+
+          <!-- 小节：文字 -->
+          <div class="el t b" style="left:48px;top:968px;width:300px;height:36px;font-size:30px;">文字</div>
+          <div class="el" style="left:28px;top:1010px;width:624px;height:128px;border-radius:18px;background:#fff;border:2px solid var(--ink);"></div>
+
+          <!-- 行：字号 -->
+          <div class="el t" style="left:56px;top:1010px;width:260px;height:64px;font-size:25px;">字号</div>
+          <div class="seg-outer" style="left:306px;top:1022px;width:322px;height:40px;"></div>
+          <div class="seg-opt off" style="left:311px;top:1027px;width:78px;">小</div>
+          <div class="seg-opt on" style="left:389px;top:1027px;width:78px;">标准</div>
+          <div class="seg-opt off" style="left:467px;top:1027px;width:78px;">大</div>
+          <div class="seg-opt off" style="left:545px;top:1027px;width:78px;">特大</div>
+
+          <div class="card-line" style="left:56px;top:1073px;width:572px;"></div>
+
+          <!-- 行：行距 -->
+          <div class="el t" style="left:56px;top:1074px;width:260px;height:64px;font-size:25px;">行距</div>
+          <div class="seg-outer" style="left:384px;top:1086px;width:244px;height:40px;"></div>
+          <div class="seg-opt off" style="left:389px;top:1091px;width:78px;">紧凑</div>
+          <div class="seg-opt on" style="left:467px;top:1091px;width:78px;">标准</div>
+          <div class="seg-opt off" style="left:545px;top:1091px;width:78px;">宽松</div>
+
+          <!-- 提示行 -->
+          <div class="el t tc muted" style="left:28px;top:1154px;width:624px;height:34px;font-size:25px;">按侧边 AI 键随时打开或关闭</div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">02</span><h2>阅读设置 · Sheet（标准 / 标准）</h2>
+        <p>白底圆角 Sheet（<b>r=24、2px 描边</b>）覆盖下半屏，上半屏保留文章上下文；圆形返回钮 + 居中 30px 粗体「阅读设置」；「预览」即时显示当前字号与行距；「文字」卡内两行用<b>胶囊分段控件</b>（选中段黑底白字），行高 64、发丝线左起 56；底部一行 25px 提示。打开后点选项即时生效并写 NVS。</p>
+      </div>
+    </article>
+
+    <!-- ============ 03 阅读设置（大 / 宽松） ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <!-- 背景文章（略） -->
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+          <div class="el t tc b" style="left:24px;top:60px;width:56px;height:58px;font-size:36px;">‹</div>
+          <div class="el t" style="left:74px;top:60px;width:90px;height:58px;font-size:27px;">返回</div>
+          <div class="el t tr muted" style="left:360px;top:60px;width:292px;height:58px;font-size:25px;">新华社 · 要闻</div>
+          <div class="el wrap2 b" style="left:28px;top:136px;width:624px;font-size:38px;line-height:1.36;">国常会部署明年经济工作，明确扩大内需重点方向</div>
+          <div class="el t muted" style="left:28px;top:250px;width:624px;height:32px;font-size:24px;">12-29 07:20 · 约 3 分钟</div>
+          <div class="el wrap2" style="left:28px;top:300px;width:624px;font-size:30px;line-height:1.47;">会议提出，明年要把恢复和扩大消费摆在优先位置，多渠道增加居民收入，稳定就业预期。</div>
+
+          <div class="el" style="left:4px;top:562px;width:672px;height:650px;border-radius:24px;background:#fff;border:2px solid var(--ink);"></div>
+          <div class="el" style="left:24px;top:578px;width:56px;height:56px;border-radius:28px;background:#fff;border:2px solid var(--ink);"></div>
+          <svg width="14" height="26" viewBox="0 0 14 26" style="position:absolute;left:45px;top:593px;display:block;">
+            <path d="M9.5 3 L3.5 13 L9.5 23" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <div class="el t tc b" style="left:84px;top:586px;width:512px;height:40px;font-size:30px;">阅读设置</div>
+
+          <div class="el t b" style="left:48px;top:670px;width:300px;height:36px;font-size:30px;">预览</div>
+          <div class="el" style="left:28px;top:712px;width:624px;height:224px;border-radius:18px;background:#fff;border:2px solid var(--ink);"></div>
+          <div class="el b" style="left:54px;top:730px;width:572px;height:40px;font-size:30px;">国常会部署明年经济工作</div>
+          <div class="el" style="left:54px;top:780px;width:572px;height:42px;font-size:35px;">会议提出，明年要把恢复和扩大</div>
+          <div class="el" style="left:54px;top:836px;width:572px;height:42px;font-size:35px;">消费摆在优先位置，增加居民收入</div>
+          <div class="el" style="left:54px;top:892px;width:572px;height:42px;font-size:35px;">稳定就业预期。</div>
+
+          <div class="el t b" style="left:48px;top:968px;width:300px;height:36px;font-size:30px;">文字</div>
+          <div class="el" style="left:28px;top:1010px;width:624px;height:128px;border-radius:18px;background:#fff;border:2px solid var(--ink);"></div>
+
+          <div class="el t" style="left:56px;top:1010px;width:260px;height:64px;font-size:25px;">字号</div>
+          <div class="seg-outer" style="left:306px;top:1022px;width:322px;height:40px;"></div>
+          <div class="seg-opt off" style="left:311px;top:1027px;width:78px;">小</div>
+          <div class="seg-opt off" style="left:389px;top:1027px;width:78px;">标准</div>
+          <div class="seg-opt on" style="left:467px;top:1027px;width:78px;">大</div>
+          <div class="seg-opt off" style="left:545px;top:1027px;width:78px;">特大</div>
+
+          <div class="card-line" style="left:56px;top:1073px;width:572px;"></div>
+
+          <div class="el t" style="left:56px;top:1074px;width:260px;height:64px;font-size:25px;">行距</div>
+          <div class="seg-outer" style="left:384px;top:1086px;width:244px;height:40px;"></div>
+          <div class="seg-opt off" style="left:389px;top:1091px;width:78px;">紧凑</div>
+          <div class="seg-opt off" style="left:467px;top:1091px;width:78px;">标准</div>
+          <div class="seg-opt on" style="left:545px;top:1091px;width:78px;">宽松</div>
+
+          <div class="el t tc muted" style="left:28px;top:1154px;width:624px;height:34px;font-size:25px;">按侧边 AI 键随时打开或关闭</div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">03</span><h2>阅读设置 · 大字号 + 宽松行距</h2>
+        <p>选中态只用<b>黑底白字 + 加粗</b>（无描边胶囊、无空心圆），与电子书阅读设置一致；预览区随所选字号变为 35px、行距加宽；固件里 35/40 档使用 SD 卡 TTF，缺字体回退内置 30 号。</p>
+      </div>
+    </article>
+
+    <!-- ============ 04 文章页 · 已读锚点（不遮挡文字） ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <div class="el t tc b" style="left:24px;top:60px;width:56px;height:58px;font-size:36px;">‹</div>
+          <div class="el t" style="left:74px;top:60px;width:90px;height:58px;font-size:27px;">返回</div>
+          <div class="el t tr muted" style="left:360px;top:60px;width:292px;height:58px;font-size:25px;">新华社 · 要闻</div>
+
+          <div class="el wrap2 b" style="left:28px;top:136px;width:624px;font-size:38px;line-height:1.36;">国常会部署明年经济工作，明确扩大内需重点方向</div>
+          <div class="el t muted" style="left:28px;top:250px;width:624px;height:32px;font-size:24px;">12-29 07:20 · 约 3 分钟</div>
+
+          <!-- 正文行（行高 56：30px 字 + 26px 行距） -->
+          <div class="el" style="left:28px;top:324px;width:624px;height:36px;font-size:30px;">会议提出，明年要把恢复和扩大消费摆在</div>
+          <div class="el" style="left:28px;top:380px;width:624px;height:36px;font-size:30px;">优先位置，多渠道增加居民收入，稳定就业</div>
+          <div class="el" style="left:28px;top:436px;width:624px;height:36px;font-size:30px;">预期。同时要加快重大项目建设，扩大有效</div>
+          <div class="el" style="left:28px;top:492px;width:624px;height:36px;font-size:30px;">投资，激发民间投资活力，推动经济持续回升</div>
+          <div class="el" style="left:28px;top:548px;width:624px;height:36px;font-size:30px;">向好。会议还研究了其他事项并部署了下一步</div>
+
+          <!-- 已读锚点：行距里的 3px 黑线 + 右侧页边黑三角（不遮字） -->
+          <div class="el" style="left:28px;top:602px;width:618px;height:3px;background:var(--ink);"></div>
+          <svg width="16" height="16" viewBox="0 0 16 16" style="position:absolute;left:650px;top:596px;display:block;">
+            <path d="M16 0 L16 16 L0 8 Z" fill="#141412"/>
+          </svg>
+
+          <div class="el" style="left:28px;top:634px;width:624px;height:36px;font-size:30px;">新的一屏从这里开始：会议要求各地区各</div>
+          <div class="el" style="left:28px;top:690px;width:624px;height:36px;font-size:30px;">部门把恢复和扩大消费摆在优先位置，</div>
+          <div class="el" style="left:28px;top:746px;width:624px;height:36px;font-size:30px;">进一步释放消费潜力，畅通经济循环。</div>
+          <div class="el" style="left:28px;top:802px;width:624px;height:36px;font-size:30px;">要多渠道增加城乡居民收入，稳定就业</div>
+          <div class="el" style="left:28px;top:858px;width:624px;height:36px;font-size:30px;">预期，增强消费能力与消费意愿。</div>
+
+          <!-- 下一段 -->
+          <div class="el b" style="left:28px;top:952px;width:624px;height:42px;font-size:32px;">动力与底盘</div>
+          <div class="el" style="left:28px;top:1008px;width:624px;height:36px;font-size:30px;">全新敞篷版沿用硬顶版动力总成，并针对</div>
+          <div class="el" style="left:28px;top:1064px;width:624px;height:36px;font-size:30px;">车身刚性进行了加强，操控响应更直接。</div>
+
+          <div class="el scrollbar" style="left:665px;top:156px;height:240px;"></div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">04</span><h2>文章页 · 已读锚点（不遮挡文字）</h2>
+        <p>锚点<b>不放任何文字、不加标签底色</b>：3px 实线落在两行之间的行距里（对齐行盒下沿 +2px），内容宽到右缘；右端页边空白处一个 16×16 实心黑三角指向该线。线的上下各有 ≥10px 留白，<b>任何字形都不会被盖住</b>；滑出视口自动隐藏，下次翻页/拖动更新。</p>
+      </div>
+    </article>
+
+    <!-- ============ 05 列表页 · 翻 4 行 + 锚点 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">16:48</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <div class="el t tc b" style="left:24px;top:60px;width:68px;height:58px;font-size:36px;">‹</div>
+          <div class="el t b" style="left:98px;top:60px;width:280px;height:58px;font-size:30px;">今日头条</div>
+          <div class="el t tr muted" style="left:360px;top:60px;width:292px;height:58px;font-size:24px;gap:10px;">
+            <span>12-29 · 06:30</span>
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="#141412" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 14a8.5 8.5 0 1 1-2.6-6.1"/><path d="M22.5 4.5v5h-5"/></svg>
+          </div>
+
+          <div class="el chip inv" style="left:28px;top:130px;height:54px;font-size:25px;padding:0 22px;">全部</div>
+          <div class="el chip" style="left:130px;top:130px;height:54px;font-size:25px;padding:0 22px;">要闻</div>
+          <div class="el chip" style="left:232px;top:130px;height:54px;font-size:25px;padding:0 22px;">国内</div>
+          <div class="el chip" style="left:334px;top:130px;height:54px;font-size:25px;padding:0 22px;">国际</div>
+          <div class="el chip" style="left:436px;top:130px;height:54px;font-size:25px;padding:0 22px;">财经</div>
+          <div class="el chip" style="left:538px;top:130px;height:54px;font-size:25px;padding:0 22px;">科技</div>
+
+          <!-- 翻 4 行后：上一屏最后一行（重叠行）在顶部 -->
+          <div class="el" style="left:28px;top:198px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:220px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">重叠行</span></div>
+          <div class="el wrap2 b" style="left:220px;top:210px;width:432px;font-size:30px;line-height:1.3;">冬季呼吸道疾病高发，专家提醒做好防护</div>
+          <div class="el t muted" style="left:220px;top:292px;width:432px;height:30px;font-size:25px;">健康时报 · 健康 · 09:40</div>
+
+          <!-- 锚点线：上一屏最后一行底部 -->
+          <div class="el" style="left:28px;top:377px;width:618px;height:3px;background:var(--ink);"></div>
+          <svg width="16" height="16" viewBox="0 0 16 16" style="position:absolute;left:650px;top:371px;display:block;">
+            <path d="M16 0 L16 16 L0 8 Z" fill="#141412"/>
+          </svg>
+
+          <!-- 新内容 -->
+          <div class="el" style="left:28px;top:378px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:400px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:390px;width:432px;font-size:30px;line-height:1.3;">多地发布寒潮预警，部分高速路段临时管制</div>
+          <div class="el t muted" style="left:220px;top:472px;width:432px;height:30px;font-size:25px;">央视新闻 · 国内 · 09:15</div>
+          <div class="el t muted" style="left:220px;top:506px;width:432px;height:30px;font-size:25px;">局地降温 12 摄氏度以上，注意出行安全</div>
+
+          <div class="el" style="left:28px;top:558px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:580px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:570px;width:432px;font-size:30px;line-height:1.3;">新能源车下乡活动启动，覆盖 200 余款车型</div>
+          <div class="el t muted" style="left:220px;top:652px;width:432px;height:30px;font-size:25px;">工信部 · 财经 · 09:02</div>
+          <div class="el t muted" style="left:220px;top:686px;width:432px;height:30px;font-size:25px;">多地推出购车补贴与充电优惠</div>
+
+          <div class="el" style="left:28px;top:738px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:760px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:750px;width:432px;font-size:30px;line-height:1.3;">国内首条跨海高铁全线贯通，进入联调联试</div>
+          <div class="el t muted" style="left:220px;top:832px;width:432px;height:30px;font-size:25px;">新华社 · 科技 · 08:47</div>
+          <div class="el t muted" style="left:220px;top:866px;width:432px;height:30px;font-size:25px;">设计时速 350 公里，预计明年通车</div>
+
+          <div class="el" style="left:28px;top:918px;width:624px;height:180px;border-bottom:2px solid #c9c7c0;"></div>
+          <div class="el ph" style="left:28px;top:940px;width:180px;height:135px;border-radius:12px;"><span class="cap" style="font-size:17px;padding:2px 7px;">配图</span></div>
+          <div class="el wrap2 b" style="left:220px;top:930px;width:432px;font-size:30px;line-height:1.3;">全国铁路今日预计发送旅客 1200 万人次</div>
+          <div class="el t muted" style="left:220px;top:1012px;width:432px;height:30px;font-size:25px;">国铁集团 · 国内 · 09:30</div>
+          <div class="el t muted" style="left:220px;top:1046px;width:432px;height:30px;font-size:25px;">铁路部门加开夜间高铁，保障旅客出行</div>
+
+          <div class="el scrollbar" style="left:665px;top:198px;height:300px;"></div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">05</span><h2>列表页 · 翻 4 行 + 行顶对齐 + 锚点</h2>
+        <p>按键翻页步长 = 可见行数 − 1（标准字号 4 行），翻完对齐行顶：<b>新一屏第一行 = 上一屏最后一行（重叠 1 行）</b>；锚点线压在行分隔处（与行底边重合，用 3px 实线覆盖 2px 发丝线），右侧页边三角做提示，不占行内文字空间；拖动松手也吸附到行边界。</p>
+      </div>
+    </article>
+
+  </div>
+
+  <!-- ================= 规格 ================= -->
+  <div class="spec">
+
+    <div class="card">
+      <h3>入口与交互</h3>
+      <table>
+        <tr><td>唯一入口</td><td>侧边 AI 键短按（BOOT / <code>BindingAction::ReaderSettings</code>，同电子书阅读设置绑定）</td></tr>
+        <tr><td>打开 / 关闭</td><td>面板未开 → 打开；已开 → 关闭；返回键/返回手势同样关闭</td></tr>
+        <tr><td>生效方式</td><td>点选即时生效并写 NVS（<code>news.font_level</code> / <code>news.line_level</code>）</td></tr>
+        <tr><td>页面控件</td><td>列表页/文章页均无字号按钮、无浮动入口</td></tr>
+        <tr><td>破坏性操作</td><td>无；不改动列表位置</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Sheet 几何（沿用 v16/v17 iOS 分组卡片）</h3>
+      <table>
+        <tr><td>外框</td><td>x=4、w=672、底对齐 y=1212、r=24、白底、2px 黑描边</td></tr>
+        <tr><td>Header</td><td>高 88；圆形返回钮 56×56（r=28，2px 边）；标题 30px 粗体居中</td></tr>
+        <tr><td>小节标题</td><td>30px 粗体，x=48，高 36，标题与卡片间距 6</td></tr>
+        <tr><td>分组卡片</td><td>x=28、w=624、r=18、白底、2px 描边；行高 64；发丝线 x=56 起、宽 572</td></tr>
+        <tr><td>分段控件</td><td>外框高 40、r=10、2px 描边；段 78×30；选中黑底白字加粗；内缩 5</td></tr>
+        <tr><td>文案字号</td><td>行标签 25px；提示 25px（muted）；预览正文随所选字号（30/35/40）</td></tr>
+        <tr><td>组间距</td><td>32px；内容左右 pad 24；底部 pad 24</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>已读锚点</h3>
+      <table>
+        <tr><td>线</td><td>3px 实心黑；落在两行之间行距内（对齐行盒下沿 +2px），宽至内容右缘</td></tr>
+        <tr><td>页边提示</td><td>16×16 实心黑三角，位于右侧页边空白，指向该线；不进入文字区</td></tr>
+        <tr><td>文字标签</td><td><b>取消</b>（不再显示「读到这里」，避免遮挡下一行）</td></tr>
+        <tr><td>显示时机</td><td>翻页或拖动 ≥ 半行/半行字高；小幅扰动不显示；滑出视口自动隐藏；下次翻页更新位置</td></tr>
+        <tr><td>清空</td><td>切分类 / 进入文章 / 换字号 / 离开页面时清空</td></tr>
+        <tr><td>列表锚点</td><td>上一屏最后一条完整行的底边（与行底边对齐，用 3px 线盖住 2px 发丝线）</td></tr>
+        <tr><td>文章锚点</td><td>上一屏最后一行文字下沿（line_height 处）</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>翻页与滚动</h3>
+      <table>
+        <tr><td>列表步长</td><td>可见行数 − 1（标准字号 5 → 翻 4 行 / 720px），对齐行顶</td></tr>
+        <tr><td>文章步长</td><td>视口高 − 3×行高（保留 3 行重叠上下文）</td></tr>
+        <tr><td>拖动</td><td>1:1 跟手、无惯性、无 ×2 增益；列表松手吸附到行边界</td></tr>
+        <tr><td>滚动帧</td><td>二值快速通道；松手恢复灰度角色，无强制 settle 整屏重刷</td></tr>
+        <tr><td>缩略图</td><td>滚动中保留，不释放不重载</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>与现有规范对照</h3>
+      <ul>
+        <li>参考 <code>ui-preview/pages/reader_set_spacing.html</code>、<code>book_settings.html</code>（v16/v17 iOS 分组卡片）与 <code>tools/page_reader_settings_quiet.py</code> 中的常量：<code>CARD_X=28 / CARD_W=624 / CARD_R=18 / ROW_H=64 / HEADER_H=88</code>。</li>
+        <li>参考 <code>news_design.html</code> 的 684×1216 画板、状态栏 59px、页头 60–118、内容宽 624（x=28）。</li>
+        <li>颜色只用 2 值：<code>#141412</code>（墨）/ <code>#FFFFFF</code>（纸）；灰色仅作占位/说明，不进固件。</li>
+        <li>字号仅用规范的两档 UI 字：25px（Caption/行标签）与 30px（Title/小节）；内容字号由阅读设置控制。</li>
+      </ul>
+    </div>
+
+  </div>
+
+  <div class="ask">
+    <h3>待确认</h3>
+    <ol>
+      <li>字号是否保持 4 档（小 25 / 标准 30 / 大 35 / 特大 40）与行距 3 档（紧凑 / 标准 / 宽松）？</li>
+      <li>提示行「按侧边 AI 键随时打开或关闭」是否保留，还是完全静默（不提示）？</li>
+      <li>是否需要「恢复默认」入口（放 Panel 右上角，25px）？</li>
+      <li>锚点页边标识用<b>右侧三角</b>（本稿）还是更轻的<b>仅 3px 线</b>？</li>
+    </ol>
+  </div>
+
+</div>
+</body>
+</html>

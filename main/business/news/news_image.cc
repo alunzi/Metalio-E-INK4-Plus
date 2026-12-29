@@ -428,6 +428,19 @@ void NewsImagePoll() {
     }
 }
 
+void NewsImageRelease(lv_obj_t* image) {
+    if (image == nullptr) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(s_mu);
+    for (auto& slot : s_slots) {
+        if (slot.widget == image) {
+            ReleaseSlot(slot);
+            return;
+        }
+    }
+}
+
 void NewsImageCancelAll() {
     std::lock_guard<std::mutex> lock(s_mu);
     s_epoch.fetch_add(1, std::memory_order_acq_rel);

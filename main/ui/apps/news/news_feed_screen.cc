@@ -3,11 +3,14 @@
 #include <cstring>
 #include <string>
 #include "news_feed_screen.h"
+#include "news_fonts.h"
 #include "assets/lang_config.h"
 #include "business/news/news_image.h"
+#include "business/news/news_prefs.h"
 #include "business/news/news_service.h"
 #include "ui/application_ui.h"
 #include "ui/common/drawing/adapter/epd_refresh.h"
+#include "ui/common/drawing/adapter/lv_adapter_display.h"
 #include "ui/common/drawing/font/ui_fonts.h"
 #include "ui/common/drawing/rendering/epd_content_policy.h"
 #include "ui/common/drawing/ui_theme.h"
@@ -19,13 +22,16 @@
 #include "ui/common/widgets/screen_common.h"
 #include "ui/common/widgets/screen_layout.h"
 #include "ui/common/widgets/screen_text.h"
+#include <font_awesome.h>
+
+LV_FONT_DECLARE(font_awesome_30_1);
 
 static constexpr const char* kScreenName = "news";
 static constexpr uint32_t kManualRefreshSpacingMs = 3000;
 static constexpr int kUpdateIntervalMs = 150;
 
-// 虚拟列表参数：行高固定，滚动窗口内只保留 kRowPool 个行控件（复用）。
-static constexpr lv_coord_t kRowH = 176;
+// 虚拟列表参数：行高随字号动态计算（不小于 kRowMinH），滚动窗口内只保留 kRowPool 个行控件（复用）。
+static constexpr lv_coord_t kRowMinH = 176;
 static constexpr lv_coord_t kThumbW = 180;
 static constexpr lv_coord_t kThumbH = 135;
 static constexpr int kRowPool = 8;
@@ -47,6 +53,18 @@ struct ChipUi {
     int category = -1;
 };
 
+struct OptionUi {
+    lv_obj_t* box = nullptr;
+    lv_obj_t* label = nullptr;
+    lv_obj_t* pill = nullptr;
+};
+
+struct ScrollDragState {
+    lv_coord_t start_y = 0;
+    lv_coord_t last_y = 0;
+    bool active = false;
+};
+
 struct NewsUiState {
     lv_obj_t* screen = nullptr;
     lv_obj_t* header = nullptr;
@@ -61,6 +79,11 @@ struct NewsUiState {
     lv_obj_t* empty = nullptr;
     lv_obj_t* empty_title = nullptr;
     lv_obj_t* empty_sub = nullptr;
+    lv_obj_t* settings = nullptr;
+    lv_obj_t* preview = nullptr;
+    lv_obj_t* anchor = nullptr;
+    OptionUi font_opts[kNewsFontLevelCount];
+    OptionUi line_opts[kNewsLineLevelCount];
     ChipUi chips[kMaxChips];
 };
 
@@ -73,6 +96,13 @@ static int s_chip_count = 0;
 static uint16_t s_view_ids[kNewsMaxIndexItems];
 static size_t s_view_count = 0;
 static int s_row_base = -2;     // 当前 pool 绑定的起始行；-2 强制重绑
+static lv_coord_t s_row_h = kRowMinH;
+static lv_coord_t s_article_gap = 14;
+static bool s_settings_open = false;
+static ScrollDragState s_drag_feed;
+static ScrollDragState s_drag_article;
+static bool s_anchor_valid = false;       // 是否有“上次读到这里”的锚点线
+static lv_coord_t s_anchor_doc_y = 0;     // 锚点在当前视图内容坐标中的 y
 static uint32_t s_index_rev = 0;
 static bool s_index_ready = false;
 static lv_coord_t s_content_w = 0;
@@ -94,16 +124,27 @@ static bool IsZh() {
     return std::strcmp(LangCode, "zh-CN") == 0;
 }
 
+// 页头/弹层等界面外壳使用固定字号；正文与列表内容跟随阅读设置。
 static const lv_font_t* TitleFont() {
     return ScreenListTitleFont();
 }
 
+static const lv_font_t* ContentTitleFont() {
+    const auto& fonts = NewsFontsGet();
+    return fonts.title != nullptr ? fonts.title : ScreenListTitleFont();
+}
+
 static const lv_font_t* BodyFont() {
-    return UiFont(UiFontRole::Caption);
+    const auto& fonts = NewsFontsGet();
+    return fonts.body != nullptr ? fonts.body : UiFont(UiFontRole::Body);
 }
 
 static const lv_font_t* EmphasisFont() {
     return UiFont(UiFontRole::CaptionEmphasis);
+}
+
+static lv_coord_t LineSpace() {
+    return static_cast<lv_coord_t>(NewsFontsGet().line_space);
 }
 
 static lv_coord_t SideInset() {
@@ -266,6 +307,173 @@ static void UpdateRowWindow(bool force);
 static void UpdateEmptyState();
 static void RenderArticle();
 static void UpdateHeader();
+static void UpdateRowStyles();
+static void ComputeRowHeight();
+static void ApplyDisplayPrefs();
+static void RefreshSettingsStyles();
+static void CloseSettings();
+
+// ------------------------------ fast scroll helpers ------------------------------
+
+static void FastScrollBegin(lv_obj_t* obj) {
+    if (obj == nullptr) {
+        return;
+    }
+    EpdSetUiScrolling(true);
+    // 滚动帧走二值快速通道；松手后恢复灰度角色，由下一帧自然差分刷新，不再额外强制 settle 整屏。
+    EpdSetContentRole(obj, EpdContentRole::FastMonochrome);
+}
+
+static void FastScrollEnd(lv_obj_t* obj) {
+    if (obj == nullptr) {
+        return;
+    }
+    EpdSetContentRole(obj, EpdContentRole::Monochrome);
+    EpdSetUiScrolling(false);
+}
+
+// ------------------------------ anchor marker ------------------------------
+// 翻页/滚动后，在“上一屏最后一条完整内容的底部”画一条标记线，标出已读与新内容的分界。
+
+static void UpdateAnchorPosition() {
+    if (s_ui.anchor == nullptr) {
+        return;
+    }
+    lv_obj_t* view = s_view == 1 ? s_ui.article : s_ui.scroller;
+    if (!s_anchor_valid || view == nullptr || lv_obj_has_flag(view, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_ui.anchor, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_area_t area;
+    lv_obj_get_coords(view, &area);
+    const lv_coord_t y = area.y1 + (s_anchor_doc_y - lv_obj_get_scroll_y(view));
+    if (y < area.y1 + 10 || y > area.y2 - 10) {
+        lv_obj_add_flag(s_ui.anchor, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_set_pos(s_ui.anchor, lv_obj_get_x(view), static_cast<lv_coord_t>(y - 8));
+    lv_obj_clear_flag(s_ui.anchor, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void ShowAnchorAt(lv_coord_t doc_y) {
+    s_anchor_valid = true;
+    s_anchor_doc_y = doc_y;
+    UpdateAnchorPosition();
+}
+
+static void HideAnchor() {
+    s_anchor_valid = false;
+    if (s_ui.anchor != nullptr) {
+        lv_obj_add_flag(s_ui.anchor, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+// 程序化跳转（翻页/吸附/恢复位置）也会同步触发 SCROLL_BEGIN/END，
+// 用 guard 避免被当成手指拖动而再次吸附或计算锚点。
+static bool s_scroll_guard = false;
+
+static void JumpToY(lv_obj_t* obj, lv_coord_t y) {
+    if (obj == nullptr) {
+        return;
+    }
+    s_scroll_guard = true;
+    lv_obj_scroll_to_y(obj, y, LV_ANIM_OFF);
+    s_scroll_guard = false;
+}
+
+// 锚点：3px 黑线落在行距/段距里 + 右侧页边 16×16 黑三角指向该线；不使用文字标签，不遮挡正文。
+static void DrawAnchorMarker(lv_event_t* e) {
+    lv_layer_t* layer = lv_event_get_layer(e);
+    auto* obj = static_cast<lv_obj_t*>(lv_event_get_target(e));
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    const lv_coord_t cy = static_cast<lv_coord_t>(a.y1 + 8);
+
+    lv_draw_rect_dsc_t rect;
+    lv_draw_rect_dsc_init(&rect);
+    rect.bg_color = UiColorForeground();
+    rect.bg_opa = LV_OPA_COVER;
+    lv_area_t line = {a.x1, static_cast<lv_coord_t>(cy - 1), static_cast<lv_coord_t>(a.x1 + s_content_w - 1),
+                      static_cast<lv_coord_t>(cy + 1)};
+    lv_draw_rect(layer, &rect, &line);
+
+    lv_draw_triangle_dsc_t tri;
+    lv_draw_triangle_dsc_init(&tri);
+    tri.color = UiColorForeground();
+    tri.opa = LV_OPA_COVER;
+    const lv_coord_t tx = static_cast<lv_coord_t>(a.x1 + s_content_w + 4);
+    tri.p[0].x = tx;
+    tri.p[0].y = cy;
+    tri.p[1].x = static_cast<lv_coord_t>(tx + 16);
+    tri.p[1].y = static_cast<lv_coord_t>(cy - 8);
+    tri.p[2].x = static_cast<lv_coord_t>(tx + 16);
+    tri.p[2].y = static_cast<lv_coord_t>(cy + 8);
+    lv_draw_triangle(layer, &tri);
+}
+
+static void CreateAnchorMarker(lv_obj_t* scr) {
+    lv_obj_t* root = lv_obj_create(scr);
+    lv_obj_remove_style_all(root);
+    lv_obj_set_size(root, static_cast<lv_coord_t>(s_content_w + 20), 16);
+    lv_obj_set_pos(root, SideInset(), 0);
+    lv_obj_clear_flag(root, LV_OBJ_FLAG_CLICKABLE);
+    DisableScroll(root);
+    lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(root, DrawAnchorMarker, LV_EVENT_DRAW_MAIN, nullptr);
+    s_ui.anchor = root;
+}
+
+// 文章页锚点：按内容块与文字行网格计算“上一屏最后一条完整内容”附近的行距位置，保证线不压字。
+static lv_coord_t ArticleAnchorDocY(lv_obj_t* view, int scroll_y, int view_h) {
+    const lv_coord_t fallback = static_cast<lv_coord_t>(
+        std::max<int>(0, scroll_y + view_h - std::max<int>(1, BodyFont()->line_height)));
+    lv_obj_t* col = lv_obj_get_child(view, 0);
+    if (col == nullptr) {
+        return fallback;
+    }
+    lv_area_t view_area;
+    lv_obj_get_coords(view, &view_area);
+    const int bottom = scroll_y + view_h;
+    lv_coord_t best = fallback;
+    const uint32_t count = lv_obj_get_child_count(col);
+    for (uint32_t i = 0; i < count; ++i) {
+        lv_obj_t* block = lv_obj_get_child(col, i);
+        if (block == nullptr || lv_obj_has_flag(block, LV_OBJ_FLAG_HIDDEN)) {
+            continue;
+        }
+        lv_area_t a;
+        lv_obj_get_coords(block, &a);
+        const int top = a.y1 - view_area.y1 + scroll_y;
+        const int block_bottom = a.y2 - view_area.y1 + scroll_y + 1;
+        if (top >= bottom) {
+            break;
+        }
+        if (block_bottom <= bottom) {
+            best = static_cast<lv_coord_t>(block_bottom + 2);
+            continue;
+        }
+        if (lv_obj_check_type(block, &lv_label_class)) {
+            const lv_font_t* font = lv_obj_get_style_text_font(block, LV_PART_MAIN);
+            const int lh = font != nullptr ? font->line_height : std::max<int>(1, BodyFont()->line_height);
+            int ls = static_cast<int>(lv_obj_get_style_text_line_space(block, LV_PART_MAIN));
+            if (ls < 0) {
+                ls = 0;
+            }
+            const int pitch = std::max<int>(1, lh + ls);
+            int line_bottom = top + lh;
+            while (line_bottom + pitch <= bottom) {
+                line_bottom += pitch;
+            }
+            const int gap_half = ls > 2 ? std::min(ls / 2, 3) : 0;
+            best = static_cast<lv_coord_t>(line_bottom + gap_half);
+        } else {
+            best = static_cast<lv_coord_t>(
+                std::max<int>(0, bottom - std::max<int>(1, BodyFont()->line_height)));
+        }
+        break;
+    }
+    return best;
+}
 
 // ------------------------------ category bar ------------------------------
 
@@ -362,9 +570,46 @@ static void BuildView() {
     }
     if (s_ui.spacer != nullptr) {
         lv_obj_set_height(s_ui.spacer,
-                          s_view_count > 0 ? static_cast<lv_coord_t>(s_view_count * kRowH) : 1);
+                          s_view_count > 0 ? static_cast<lv_coord_t>(s_view_count * s_row_h) : 1);
     }
     s_row_base = -2;
+    HideAnchor();
+}
+
+static void ComputeRowHeight() {
+    const auto* tf = ContentTitleFont();
+    const auto* bf = BodyFont();
+    const int title_h = static_cast<int>(tf->line_height) * 2 + static_cast<int>(LineSpace()) + 2;
+    const int line_h = static_cast<int>(bf->line_height) + 2;
+    const int computed = 8 + title_h + 3 + line_h + 3 + line_h + 8;
+    s_row_h = static_cast<lv_coord_t>(std::max<int>(kRowMinH, computed));
+    s_article_gap = static_cast<lv_coord_t>(14 + NewsFontsGet().line_space);
+}
+
+static void UpdateRowStyles() {
+    const auto* tf = ContentTitleFont();
+    const auto* bf = BodyFont();
+    const lv_coord_t line_space = LineSpace();
+    const lv_coord_t title_h = static_cast<lv_coord_t>(tf->line_height * 2 + line_space + 2);
+    const lv_coord_t line_h = static_cast<lv_coord_t>(bf->line_height + 2);
+    for (int slot = 0; slot < kRowPool; ++slot) {
+        RowUi& r = s_ui.rows[slot];
+        if (r.row == nullptr) {
+            continue;
+        }
+        lv_obj_set_size(r.row, s_content_w, s_row_h);
+        lv_obj_set_pos(r.img, 0, (s_row_h - kThumbH) / 2);
+        lv_obj_set_size(r.text_col, s_content_w, s_row_h - 16);
+        lv_obj_set_style_text_font(r.title, tf, 0);
+        lv_obj_set_height(r.title, title_h);
+        lv_obj_set_style_text_line_space(r.title, line_space, 0);
+        lv_obj_set_style_text_font(r.meta, bf, 0);
+        lv_obj_set_height(r.meta, line_h);
+        lv_obj_set_style_text_line_space(r.meta, line_space, 0);
+        lv_obj_set_style_text_font(r.digest, bf, 0);
+        lv_obj_set_height(r.digest, line_h);
+        lv_obj_set_style_text_line_space(r.digest, line_space, 0);
+    }
 }
 
 static void SelectCategory(int category) {
@@ -381,7 +626,7 @@ static void SelectCategory(int category) {
     BuildView();
     UpdateEmptyState();
     if (s_ui.scroller != nullptr) {
-        lv_obj_scroll_to_y(s_ui.scroller, 0, LV_ANIM_OFF);
+        JumpToY(s_ui.scroller, 0);
     }
     s_feed_scroll_y = 0;
     UpdateRowWindow(true);
@@ -450,7 +695,7 @@ static void BindRow(int slot, int view_pos) {
     }
     const NewsIndexItem& item = index->items[item_index];
     lv_obj_clear_flag(r.row, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_pos(r.row, 0, static_cast<lv_coord_t>(view_pos * kRowH));
+    lv_obj_set_pos(r.row, 0, static_cast<lv_coord_t>(view_pos * s_row_h));
 
     lv_label_set_text(r.title, item.title);
     char meta[96] = {};
@@ -470,6 +715,7 @@ static void BindRow(int slot, int view_pos) {
         lv_obj_clear_flag(r.img, LV_OBJ_FLAG_HIDDEN);
         text_x = kThumbW + 12;
         text_w = s_content_w - text_x;
+        // 滚动中保留缩略图（同图已有槽位/在途请求会直接复用），避免松手后重新补图造成二次变化。
         NewsImageLoadAsync(r.img, item.thumb.url, kThumbW, kThumbH);
     } else {
         lv_obj_add_flag(r.img, LV_OBJ_FLAG_HIDDEN);
@@ -482,7 +728,7 @@ static void UpdateRowWindow(bool force) {
     if (s_ui.scroller == nullptr) {
         return;
     }
-    int base = static_cast<int>(lv_obj_get_scroll_y(s_ui.scroller)) / static_cast<int>(kRowH);
+    int base = static_cast<int>(lv_obj_get_scroll_y(s_ui.scroller)) / static_cast<int>(s_row_h);
     if (base > 0) {
         --base;  // 向上预加载一行
     }
@@ -504,6 +750,7 @@ static void OnScrollerScroll(lv_event_t* e) {
     if (lv_event_get_code(e) == LV_EVENT_SCROLL) {
         UpdateRowWindow(false);
     }
+    UpdateAnchorPosition();
 }
 
 static void OnRowClicked(lv_event_t* e) {
@@ -539,15 +786,16 @@ static void RenderArticle() {
     if (s_ui.article == nullptr) {
         return;
     }
+    HideAnchor();
     NewsImageCancelAll();
     lv_obj_clean(s_ui.article);
     const lv_coord_t content_w = s_content_w;
 
     if (s_article_ready) {
         const NewsItem& item = s_article_item;
-        lv_obj_t* col = CreateColumn(s_ui.article, 14);
+        lv_obj_t* col = CreateColumn(s_ui.article, s_article_gap);
         lv_obj_set_width(col, content_w);
-        MakeLabel(col, item.title.c_str(), TitleFont(), true, 8);
+        MakeLabel(col, item.title.c_str(), ContentTitleFont(), true, LineSpace() + 2);
 
         char meta[128] = {};
         char stamp[24] = {};
@@ -568,23 +816,27 @@ static void RenderArticle() {
         for (const auto& block : item.blocks) {
             switch (block.type) {
                 case NewsBlockType::Paragraph: {
-                    MakeLabel(col, block.text.c_str(), BodyFont(), true, 10);
+                    MakeLabel(col, block.text.c_str(), BodyFont(), true, LineSpace() + 2);
                     break;
                 }
                 case NewsBlockType::Heading: {
+                    const auto* hf = ContentTitleFont();
                     lv_obj_t* row = CreateRow(col, 12);
                     lv_obj_t* bar = lv_obj_create(row);
                     lv_obj_remove_style_all(bar);
-                    lv_obj_set_size(bar, 6, 28);
+                    lv_obj_set_size(bar, 6, std::max<int>(24, hf->line_height - 10));
                     lv_obj_set_style_bg_color(bar, UiColorForeground(), 0);
                     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+                    lv_obj_set_style_radius(bar, 3, 0);
                     DisableScroll(bar);
                     lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
                     lv_obj_t* label = lv_label_create(row);
-                    lv_obj_set_style_text_font(label, TitleFont(), 0);
+                    lv_obj_set_style_text_font(label, hf, 0);
                     lv_obj_set_style_text_color(label, UiColorForeground(), 0);
+                    lv_obj_set_style_text_line_space(label, LineSpace(), 0);
                     lv_label_set_text(label, block.text.c_str());
                     lv_obj_set_flex_grow(label, 1);
+                    lv_obj_set_height(label, LV_SIZE_CONTENT);
                     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
                     lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
                     break;
@@ -598,7 +850,7 @@ static void RenderArticle() {
                     lv_obj_set_style_border_color(box, UiColorForeground(), 0);
                     lv_obj_set_style_radius(box, 12, 0);
                     lv_obj_set_style_pad_all(box, 16, 0);
-                    lv_obj_set_style_pad_row(box, 8, 0);
+                    lv_obj_set_style_pad_row(box, 8 + LineSpace() / 2, 0);
                     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
                     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
                     DisableScroll(box);
@@ -606,7 +858,7 @@ static void RenderArticle() {
                     MakeLabel(box, IsZh() ? "AI 划重点" : "Key points", EmphasisFont(), false);
                     for (const auto& entry : block.items) {
                         std::string line = std::string("· ") + entry;
-                        MakeLabel(box, line.c_str(), BodyFont(), true, 6);
+                        MakeLabel(box, line.c_str(), BodyFont(), true, LineSpace());
                     }
                     break;
                 }
@@ -614,7 +866,7 @@ static void RenderArticle() {
                     const lv_coord_t h = ScaledImageHeight(block.image, content_w);
                     CreateImagePlaceholder(col, block.image, content_w, h);
                     if (!block.caption.empty()) {
-                        lv_obj_t* cap = MakeLabel(col, block.caption.c_str(), BodyFont(), true, 4);
+                        lv_obj_t* cap = MakeLabel(col, block.caption.c_str(), BodyFont(), true, LineSpace());
                         lv_obj_set_style_text_align(cap, LV_TEXT_ALIGN_CENTER, 0);
                     }
                     break;
@@ -631,7 +883,7 @@ static void RenderArticle() {
                     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
                     DisableScroll(box);
                     lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);
-                    MakeLabel(box, block.text.c_str(), BodyFont(), true, 8);
+                    MakeLabel(box, block.text.c_str(), BodyFont(), true, LineSpace() + 2);
                     break;
                 }
             }
@@ -651,10 +903,10 @@ static void RenderArticle() {
 
     // 未就绪：先用索引项显示标题 + 状态
     const NewsIndexItem* entry = FindIndexItem(s_article_id);
-    lv_obj_t* col = CreateColumn(s_ui.article, 14);
+    lv_obj_t* col = CreateColumn(s_ui.article, s_article_gap);
     lv_obj_set_width(col, content_w);
     if (entry != nullptr) {
-        MakeLabel(col, entry->title, TitleFont(), true, 8);
+        MakeLabel(col, entry->title, ContentTitleFont(), true, LineSpace() + 2);
         char meta[128] = {};
         char stamp[24] = {};
         FormatStamp(entry->published_at, stamp, sizeof(stamp));
@@ -670,7 +922,7 @@ static void RenderArticle() {
             ? s_article_error
             : (s_article_loading ? (IsZh() ? "正在加载正文…" : "Loading…")
                                  : (IsZh() ? "正文暂不可用" : "Article unavailable"));
-    lv_obj_t* note = MakeLabel(col, status, BodyFont(), true, 8);
+    lv_obj_t* note = MakeLabel(col, status, BodyFont(), true, LineSpace() + 2);
     lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_pad_top(note, 40, 0);
     if (s_article_error[0] != '\0') {
@@ -680,6 +932,7 @@ static void RenderArticle() {
 
 static void ShowArticleView() {
     s_view = 1;
+    HideAnchor();
     if (s_ui.cat_bar != nullptr) {
         lv_obj_add_flag(s_ui.cat_bar, LV_OBJ_FLAG_HIDDEN);
     }
@@ -691,7 +944,7 @@ static void ShowArticleView() {
     }
     if (s_ui.article != nullptr) {
         lv_obj_clear_flag(s_ui.article, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_scroll_to_y(s_ui.article, 0, LV_ANIM_OFF);
+        JumpToY(s_ui.article, 0);
     }
     RenderArticle();
     UpdateHeader();
@@ -699,6 +952,7 @@ static void ShowArticleView() {
 
 static void ShowFeedView() {
     s_view = 0;
+    HideAnchor();
     s_article_id[0] = '\0';
     s_article_req.reset();
     s_article_loading = false;
@@ -716,7 +970,7 @@ static void ShowFeedView() {
     if (s_ui.scroller != nullptr) {
         lv_obj_clear_flag(s_ui.scroller, LV_OBJ_FLAG_HIDDEN);
         lv_obj_update_layout(s_ui.scroller);
-        lv_obj_scroll_to_y(s_ui.scroller, s_feed_scroll_y, LV_ANIM_OFF);
+        JumpToY(s_ui.scroller, s_feed_scroll_y);
     }
     UpdateRowWindow(true);
     UpdateEmptyState();
@@ -752,6 +1006,351 @@ static void OpenArticle(int view_pos) {
     ShowArticleView();
 }
 
+// ------------------------------ reading settings ------------------------------
+// iOS 分组卡片语言（对齐 ui-preview/pages/reader_set_spacing.html v16/v17）：
+// 白底圆角 Sheet（r=24、2px 描边）+ 56px 圆形返回钮 + 居中 30px 粗体标题；
+// 30px 小节标题 + 白底圆角卡片（r=18、行高 64、发丝线）+ 胶囊分段控件（选中黑底白字）。
+
+static constexpr lv_coord_t kSettingsSheetH = 650;
+static constexpr lv_coord_t kSettingsCardX = 24;
+static constexpr lv_coord_t kSettingsCardW = 624;
+static constexpr lv_coord_t kSettingsRowH = 64;
+static constexpr lv_coord_t kSegOptionW = 78;
+static constexpr lv_coord_t kSegOptionH = 30;
+
+static lv_obj_t* MakeIosCard(lv_obj_t* parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h) {
+    lv_obj_t* card = lv_obj_create(parent);
+    lv_obj_remove_style_all(card);
+    lv_obj_set_pos(card, x, y);
+    lv_obj_set_size(card, w, h);
+    lv_obj_set_style_bg_color(card, UiColorBackground(), 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(card, 2, 0);
+    lv_obj_set_style_border_color(card, UiColorForeground(), 0);
+    lv_obj_set_style_radius(card, 18, 0);
+    lv_obj_set_style_pad_all(card, 0, 0);
+    DisableScroll(card);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    return card;
+}
+
+static lv_obj_t* MakeSettingsRow(lv_obj_t* card, lv_coord_t y) {
+    lv_obj_t* row = lv_obj_create(card);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_pos(row, 0, y);
+    lv_obj_set_size(row, kSettingsCardW, kSettingsRowH);
+    lv_obj_set_style_pad_left(row, 28, 0);
+    lv_obj_set_style_pad_right(row, 24, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    DisableScroll(row);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    return row;
+}
+
+static lv_obj_t* MakeSegControl(lv_obj_t* parent, int count) {
+    lv_obj_t* outer = lv_obj_create(parent);
+    lv_obj_remove_style_all(outer);
+    lv_obj_set_size(outer, static_cast<lv_coord_t>(count * kSegOptionW + 4), 40);
+    lv_obj_set_style_border_width(outer, 2, 0);
+    lv_obj_set_style_border_color(outer, UiColorForeground(), 0);
+    lv_obj_set_style_radius(outer, 10, 0);
+    lv_obj_set_style_bg_opa(outer, LV_OPA_TRANSP, 0);
+    DisableScroll(outer);
+    lv_obj_clear_flag(outer, LV_OBJ_FLAG_CLICKABLE);
+    return outer;
+}
+
+static OptionUi MakeSegOption(lv_obj_t* parent, lv_coord_t x, const char* text, lv_event_cb_t cb, intptr_t data) {
+    lv_obj_t* box = lv_obj_create(parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_pos(box, x, 0);
+    lv_obj_set_size(box, kSegOptionW, 36);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    HapticAttachClick(box);
+    lv_obj_add_event_cb(box, cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(data));
+
+    lv_obj_t* pill = lv_obj_create(box);
+    lv_obj_remove_style_all(pill);
+    lv_obj_set_pos(pill, 0, (36 - kSegOptionH) / 2);
+    lv_obj_set_size(pill, kSegOptionW, kSegOptionH);
+    lv_obj_set_style_radius(pill, 7, 0);
+    lv_obj_set_style_bg_color(pill, UiColorForeground(), 0);
+    DisableScroll(pill);
+    lv_obj_clear_flag(pill, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t* label = lv_label_create(pill);
+    lv_obj_set_style_text_font(label, UiFont(UiFontRole::Caption), 0);
+    lv_obj_set_style_text_color(label, UiColorForeground(), 0);
+    lv_label_set_text(label, text != nullptr ? text : "");
+    lv_obj_center(label);
+    lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
+
+    OptionUi option;
+    option.box = box;
+    option.label = label;
+    option.pill = pill;
+    return option;
+}
+
+static void StyleSegOption(OptionUi& opt, bool selected) {
+    if (opt.box == nullptr || opt.pill == nullptr || opt.label == nullptr) {
+        return;
+    }
+    lv_obj_set_style_bg_opa(opt.pill, selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_text_color(opt.label, selected ? UiColorBackground() : UiColorForeground(), 0);
+    lv_obj_set_style_text_font(opt.label, UiFont(selected ? UiFontRole::CaptionEmphasis : UiFontRole::Caption), 0);
+}
+
+static void RefreshSettingsStyles() {
+    const auto& prefs = NewsPrefsGet();
+    for (int i = 0; i < kNewsFontLevelCount; ++i) {
+        StyleSegOption(s_ui.font_opts[i], i == prefs.font_level);
+    }
+    for (int i = 0; i < kNewsLineLevelCount; ++i) {
+        StyleSegOption(s_ui.line_opts[i], i == prefs.line_level);
+    }
+}
+
+static void ApplyDisplayPrefs() {
+    HideAnchor();
+    NewsFontsApply(NewsPrefsFontPx(), NewsPrefsLineSpace());
+    ComputeRowHeight();
+    UpdateRowStyles();
+    if (s_ui.spacer != nullptr) {
+        lv_obj_set_height(s_ui.spacer,
+                          s_view_count > 0 ? static_cast<lv_coord_t>(s_view_count * s_row_h) : 1);
+    }
+    if (s_ui.preview != nullptr) {
+        lv_obj_set_style_text_font(s_ui.preview, BodyFont(), 0);
+        lv_obj_set_style_text_line_space(s_ui.preview, LineSpace(), 0);
+    }
+    if (s_view == 1) {
+        RenderArticle();
+    } else {
+        // 隐藏的文章页仍引用旧字体，替换字号时一并清理，避免旧 TTF 释放后悬空引用。
+        if (s_ui.article != nullptr) {
+            lv_obj_clean(s_ui.article);
+        }
+        s_row_base = -2;
+        UpdateRowWindow(true);
+    }
+    NewsFontsCommit();
+    RefreshSettingsStyles();
+    if (s_ui.settings != nullptr) {
+        lv_obj_invalidate(s_ui.settings);
+    }
+}
+
+static void OpenSettings() {
+    if (s_ui.settings == nullptr || s_settings_open) {
+        return;
+    }
+    s_settings_open = true;
+    RefreshSettingsStyles();
+    lv_obj_clear_flag(s_ui.settings, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_ui.settings);
+    lv_obj_invalidate(s_ui.settings);
+}
+
+static void CloseSettings() {
+    if (s_ui.settings == nullptr || !s_settings_open) {
+        return;
+    }
+    s_settings_open = false;
+    lv_obj_add_flag(s_ui.settings, LV_OBJ_FLAG_HIDDEN);
+    if (s_view == 0) {
+        s_row_base = -2;
+        UpdateRowWindow(true);
+    } else if (s_ui.article != nullptr) {
+        lv_obj_invalidate(s_ui.article);
+    }
+    lv_obj_invalidate(s_ui.screen);
+}
+
+// 侧边 AI 键短按（默认绑定 ReaderSettings）：新闻页打开 / 关闭阅读设置。
+static bool OnBootClick() {
+    if (!s_alive) {
+        return false;
+    }
+    if (s_settings_open) {
+        CloseSettings();
+    } else {
+        OpenSettings();
+    }
+    return true;
+}
+
+static void OnSettingsDoneClicked(lv_event_t* e) {
+    (void)e;
+    CloseSettings();
+}
+
+static void OnFontOptionClicked(lv_event_t* e) {
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED) {
+        return;
+    }
+    const int level = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
+    if (level == NewsPrefsGet().font_level) {
+        return;
+    }
+    NewsPrefsSetFontLevel(level);
+    ApplyDisplayPrefs();
+}
+
+static void OnLineOptionClicked(lv_event_t* e) {
+    if (lv_event_get_code(e) != LV_EVENT_CLICKED) {
+        return;
+    }
+    const int level = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
+    if (level == NewsPrefsGet().line_level) {
+        return;
+    }
+    NewsPrefsSetLineLevel(level);
+    ApplyDisplayPrefs();
+}
+
+static void CreateSettingsPanel(lv_obj_t* scr) {
+    const lv_coord_t panel_w = 672;
+    const lv_coord_t panel_x = (LV_HOR_RES - panel_w) / 2;
+    const lv_coord_t panel_y = LV_VER_RES - kSettingsSheetH;
+
+    lv_obj_t* panel = lv_obj_create(scr);
+    lv_obj_remove_style_all(panel);
+    lv_obj_set_pos(panel, panel_x, panel_y);
+    lv_obj_set_size(panel, panel_w, kSettingsSheetH);
+    lv_obj_set_style_bg_color(panel, UiColorBackground(), 0);
+    lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(panel, 2, 0);
+    lv_obj_set_style_border_color(panel, UiColorForeground(), 0);
+    lv_obj_set_style_radius(panel, 24, 0);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(panel, LV_OBJ_FLAG_HIDDEN);
+    DisableScroll(panel);
+    s_ui.settings = panel;
+
+    // Header：圆形返回钮 + 居中 30px 粗体标题
+    lv_obj_t* back = lv_obj_create(panel);
+    lv_obj_remove_style_all(back);
+    lv_obj_set_pos(back, 20, 16);
+    lv_obj_set_size(back, 56, 56);
+    lv_obj_set_style_bg_color(back, UiColorBackground(), 0);
+    lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(back, 2, 0);
+    lv_obj_set_style_border_color(back, UiColorForeground(), 0);
+    lv_obj_set_style_radius(back, LV_RADIUS_CIRCLE, 0);
+    DisableScroll(back);
+    lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
+    HapticAttachClick(back);
+    lv_obj_add_event_cb(back, OnSettingsDoneClicked, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* arrow = lv_label_create(back);
+    lv_label_set_text(arrow, FONT_AWESOME_ANGLE_LEFT);
+    lv_obj_set_style_text_font(arrow, &font_awesome_30_1, 0);
+    lv_obj_set_style_text_color(arrow, UiColorForeground(), 0);
+    lv_obj_center(arrow);
+    lv_obj_clear_flag(arrow, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t* title = lv_label_create(panel);
+    lv_obj_set_style_text_font(title, UiFont(UiFontRole::TitleEmphasis), 0);
+    lv_obj_set_style_text_color(title, UiColorForeground(), 0);
+    lv_label_set_text(title, IsZh() ? "阅读设置" : "Reading settings");
+    lv_obj_set_width(title, 512);
+    lv_obj_set_pos(title, (panel_w - 512) / 2, 24);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_clear_flag(title, LV_OBJ_FLAG_CLICKABLE);
+
+    auto add_section = [panel](lv_coord_t y, const char* text) {
+        lv_obj_t* sec = lv_label_create(panel);
+        lv_obj_set_style_text_font(sec, UiFont(UiFontRole::TitleEmphasis), 0);
+        lv_obj_set_style_text_color(sec, UiColorForeground(), 0);
+        lv_label_set_text(sec, text);
+        lv_obj_set_pos(sec, 44, y);
+        lv_obj_clear_flag(sec, LV_OBJ_FLAG_CLICKABLE);
+    };
+
+    // 预览
+    add_section(108, IsZh() ? "预览" : "Preview");
+    lv_obj_t* preview_card = MakeIosCard(panel, kSettingsCardX, 150, kSettingsCardW, 224);
+    lv_obj_set_style_pad_all(preview_card, 26, 0);
+    lv_obj_set_style_pad_row(preview_card, 8, 0);
+    lv_obj_set_flex_flow(preview_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(preview_card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_t* pv_title = lv_label_create(preview_card);
+    lv_obj_set_style_text_font(pv_title, UiFont(UiFontRole::TitleEmphasis), 0);
+    lv_obj_set_style_text_color(pv_title, UiColorForeground(), 0);
+    lv_obj_set_width(pv_title, lv_pct(100));
+    lv_label_set_long_mode(pv_title, LV_LABEL_LONG_DOT);
+    lv_label_set_text(pv_title, IsZh() ? "国常会部署明年经济工作" : "Preview headline text");
+    lv_obj_clear_flag(pv_title, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t* preview = lv_label_create(preview_card);
+    lv_obj_set_style_text_font(preview, BodyFont(), 0);
+    lv_obj_set_style_text_color(preview, UiColorForeground(), 0);
+    lv_obj_set_width(preview, lv_pct(100));
+    lv_obj_set_height(preview, LV_SIZE_CONTENT);
+    lv_label_set_long_mode(preview, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_line_space(preview, LineSpace(), 0);
+    lv_label_set_text(preview, IsZh() ? "会议提出，要把恢复和扩大消费摆在优先位置，稳定就业预期。"
+                                      : "Preview: restore consumption and expand domestic demand.");
+    lv_obj_clear_flag(preview, LV_OBJ_FLAG_CLICKABLE);
+    s_ui.preview = preview;
+
+    // 文字
+    add_section(406, IsZh() ? "文字" : "Text");
+    lv_obj_t* text_card = MakeIosCard(panel, kSettingsCardX, 448, kSettingsCardW, 128);
+
+    static const char* const kFontNamesZh[kNewsFontLevelCount] = {"小", "标准", "大", "特大"};
+    static const char* const kFontNamesEn[kNewsFontLevelCount] = {"Small", "Std", "Large", "XL"};
+    lv_obj_t* font_row = MakeSettingsRow(text_card, 0);
+    lv_obj_t* font_lbl = lv_label_create(font_row);
+    lv_obj_set_style_text_font(font_lbl, UiFont(UiFontRole::Caption), 0);
+    lv_obj_set_style_text_color(font_lbl, UiColorForeground(), 0);
+    lv_label_set_text(font_lbl, IsZh() ? "字号" : "Text size");
+    lv_obj_clear_flag(font_lbl, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t* font_seg = MakeSegControl(font_row, kNewsFontLevelCount);
+    for (int i = 0; i < kNewsFontLevelCount; ++i) {
+        s_ui.font_opts[i] = MakeSegOption(font_seg, static_cast<lv_coord_t>(i * kSegOptionW),
+                                          IsZh() ? kFontNamesZh[i] : kFontNamesEn[i], OnFontOptionClicked, i);
+    }
+
+    static const char* const kLineNamesZh[kNewsLineLevelCount] = {"紧凑", "标准", "宽松"};
+    static const char* const kLineNamesEn[kNewsLineLevelCount] = {"Tight", "Std", "Relaxed"};
+    lv_obj_t* line_row = MakeSettingsRow(text_card, kSettingsRowH);
+    lv_obj_t* line_lbl = lv_label_create(line_row);
+    lv_obj_set_style_text_font(line_lbl, UiFont(UiFontRole::Caption), 0);
+    lv_obj_set_style_text_color(line_lbl, UiColorForeground(), 0);
+    lv_label_set_text(line_lbl, IsZh() ? "行距" : "Line spacing");
+    lv_obj_clear_flag(line_lbl, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t* line_seg = MakeSegControl(line_row, kNewsLineLevelCount);
+    for (int i = 0; i < kNewsLineLevelCount; ++i) {
+        s_ui.line_opts[i] = MakeSegOption(line_seg, static_cast<lv_coord_t>(i * kSegOptionW),
+                                          IsZh() ? kLineNamesZh[i] : kLineNamesEn[i], OnLineOptionClicked, i);
+    }
+
+    // 行间发丝线（左起 28，右侧 24 余量）
+    lv_obj_t* divider = lv_obj_create(text_card);
+    lv_obj_remove_style_all(divider);
+    lv_obj_set_pos(divider, 28, kSettingsRowH - 1);
+    lv_obj_set_size(divider, kSettingsCardW - 28 - 24, 1);
+    lv_obj_set_style_bg_color(divider, UiColorForeground(), 0);
+    lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+    DisableScroll(divider);
+    lv_obj_clear_flag(divider, LV_OBJ_FLAG_CLICKABLE);
+
+    // 底部提示
+    lv_obj_t* hint = lv_label_create(panel);
+    lv_obj_set_style_text_font(hint, UiFont(UiFontRole::Caption), 0);
+    lv_obj_set_style_text_color(hint, UiColorForeground(), 0);
+    lv_obj_set_width(hint, 624);
+    lv_obj_set_pos(hint, 24, 592);
+    lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(hint, IsZh() ? "按侧边 AI 键随时打开或关闭" : "Press the side AI key to open or close");
+    lv_obj_clear_flag(hint, LV_OBJ_FLAG_CLICKABLE);
+
+    RefreshSettingsStyles();
+}
+
 // ------------------------------ header / handlers ------------------------------
 
 static void OnEmptyRefreshClicked(lv_event_t* e) {
@@ -770,6 +1369,10 @@ static void OnRefreshClicked(lv_event_t* e) {
 
 static void OnBackClicked(lv_event_t* e) {
     (void)e;
+    if (s_settings_open) {
+        CloseSettings();
+        return;
+    }
     if (s_view == 1) {
         ShowFeedView();
         return;
@@ -907,6 +1510,14 @@ static void OnPower(UiPagePowerEvent event) {
         return;
     }
     if (event == UiPagePowerEvent::PauseViews) {
+        s_drag_feed.active = false;
+        s_drag_article.active = false;
+        if (s_ui.scroller != nullptr) {
+            EpdSetContentRole(s_ui.scroller, EpdContentRole::Monochrome);
+        }
+        if (s_ui.article != nullptr) {
+            EpdSetContentRole(s_ui.article, EpdContentRole::Monochrome);
+        }
         EpdSetUiScrolling(false);
         NewsImageCancelAll();
     } else if (event == UiPagePowerEvent::ResumeViews) {
@@ -921,6 +1532,14 @@ static void OnPower(UiPagePowerEvent event) {
 }
 
 static void OnLeave() {
+    s_drag_feed = ScrollDragState{};
+    s_drag_article = ScrollDragState{};
+    s_anchor_valid = false;
+    s_anchor_doc_y = 0;
+    s_scroll_guard = false;
+    s_settings_open = false;
+    s_row_h = kRowMinH;
+    s_article_gap = 14;
     NewsImageCancelAll();
     EpdSetUiScrolling(false);
     s_ui = NewsUiState{};
@@ -943,21 +1562,179 @@ static void OnLeave() {
     s_article_ready = false;
     s_article_error[0] = '\0';
     s_article_item = NewsItem{};
+    NewsFontsRelease();
 }
 
-static void OnScroll(lv_event_t* e) {
-    const auto code = lv_event_get_code(e);
-    if (code == LV_EVENT_SCROLL_BEGIN) {
-        EpdSetUiScrolling(true);
-    } else if (code == LV_EVENT_SCROLL_END) {
-        EpdSetUiScrolling(false);
-        EpdRequestUiScrollSettle();
+static void OnFeedScrollBegin(lv_event_t* e) {
+    (void)e;
+    if (s_scroll_guard || s_ui.scroller == nullptr) {
+        return;
     }
+    const lv_coord_t start = lv_obj_get_scroll_y(s_ui.scroller);
+    s_drag_feed.start_y = start;
+    s_drag_feed.last_y = start;
+    s_drag_feed.active = true;
+    HideAnchor();  // 拖动期间隐藏旧标记，松手后再按新边界显示
+    FastScrollBegin(s_ui.scroller);
+}
+
+static void OnFeedScrollEnd(lv_event_t* e) {
+    (void)e;
+    if (s_scroll_guard || !s_drag_feed.active) {
+        return;
+    }
+    s_drag_feed.active = false;
+    FastScrollEnd(s_ui.scroller);
+    lv_obj_t* sc = s_ui.scroller;
+    if (sc == nullptr) {
+        return;
+    }
+    const int row_h = std::max<int>(1, s_row_h);
+    const int cur = lv_obj_get_scroll_y(sc);
+    const int max_scroll = std::max(0, cur + static_cast<int>(lv_obj_get_scroll_bottom(sc)));
+    // 松手后吸附到行边界，避免停在半行；墨屏上整行对齐更易辨认。
+    int snap = ((cur + row_h / 2) / row_h) * row_h;
+    if (snap > max_scroll) {
+        snap = max_scroll;
+    }
+    if (snap != cur) {
+        JumpToY(sc, static_cast<lv_coord_t>(snap));
+    }
+    UpdateRowWindow(false);
+    const int moved = cur - static_cast<int>(s_drag_feed.start_y);
+    if (moved >= row_h / 2 || moved <= -row_h / 2) {
+        const lv_coord_t view_h = lv_obj_get_height(sc);
+        const int old_bottom_line =
+            ((static_cast<int>(s_drag_feed.start_y) + static_cast<int>(view_h)) / row_h) * row_h;
+        ShowAnchorAt(static_cast<lv_coord_t>(old_bottom_line));
+    } else {
+        HideAnchor();
+    }
+    UpdateAnchorPosition();
+}
+
+static void OnArticleScrollBegin(lv_event_t* e) {
+    (void)e;
+    if (s_scroll_guard || s_ui.article == nullptr) {
+        return;
+    }
+    const lv_coord_t start = lv_obj_get_scroll_y(s_ui.article);
+    s_drag_article.start_y = start;
+    s_drag_article.last_y = start;
+    s_drag_article.active = true;
+    HideAnchor();
+    FastScrollBegin(s_ui.article);
+}
+
+static void OnArticleScrollEnd(lv_event_t* e) {
+    (void)e;
+    if (s_scroll_guard || !s_drag_article.active) {
+        return;
+    }
+    s_drag_article.active = false;
+    FastScrollEnd(s_ui.article);
+    lv_obj_t* view = s_ui.article;
+    if (view == nullptr) {
+        return;
+    }
+    const int line_h = std::max<int>(1, BodyFont()->line_height);
+    const int cur = lv_obj_get_scroll_y(view);
+    const int moved = cur - static_cast<int>(s_drag_article.start_y);
+    if (moved >= line_h / 2 || moved <= -line_h / 2) {
+        const int view_h = static_cast<int>(lv_obj_get_height(view));
+        ShowAnchorAt(ArticleAnchorDocY(view, static_cast<int>(s_drag_article.start_y), view_h));
+    } else {
+        HideAnchor();
+    }
+    UpdateAnchorPosition();
+}
+
+static void OnArticleScroll(lv_event_t* e) {
+    if (lv_event_get_code(e) == LV_EVENT_SCROLL) {
+        UpdateAnchorPosition();
+    }
+}
+
+// 列表翻页：按行步进、留 1 行重叠作上下文锚点，翻完对齐到行顶；在旧屏已读边界打标记。
+static bool FeedPage(int direction) {
+    lv_obj_t* sc = s_ui.scroller;
+    if (sc == nullptr) {
+        return false;
+    }
+    lv_obj_update_layout(sc);
+    const int row_h = std::max<int>(1, s_row_h);
+    const int cur = lv_obj_get_scroll_y(sc);
+    const int view_h = lv_obj_get_height(sc);
+    const int max_scroll = std::max(0, cur + static_cast<int>(lv_obj_get_scroll_bottom(sc)));
+    const int rows_per_view = std::max(1, view_h / row_h);
+    const int step_rows = std::max(1, rows_per_view - 1);
+    const int cur_row = (cur + row_h / 2) / row_h;
+    int target = (cur_row + direction * step_rows) * row_h;
+    if (target < 0) {
+        target = 0;
+    }
+    if (target > max_scroll) {
+        target = max_scroll;
+    }
+    if (target == cur) {
+        return direction > 0;
+    }
+    const int old_bottom_line = ((cur + view_h) / row_h) * row_h;
+    JumpToY(sc, static_cast<lv_coord_t>(target));
+    UpdateRowWindow(false);
+    const int delta = target - cur;
+    if (delta >= row_h / 2 || delta <= -row_h / 2) {
+        ShowAnchorAt(static_cast<lv_coord_t>(old_bottom_line));
+    } else {
+        HideAnchor();
+    }
+    UpdateAnchorPosition();
+    return true;
+}
+
+// 文章翻页：留 3 行重叠；在旧屏最后一行文字下沿打标记。
+static bool ArticlePage(int direction) {
+    lv_obj_t* view = s_ui.article;
+    if (view == nullptr) {
+        return false;
+    }
+    lv_obj_update_layout(view);
+    const int line_h = std::max<int>(1, BodyFont()->line_height);
+    const int cur = lv_obj_get_scroll_y(view);
+    const int view_h = lv_obj_get_height(view);
+    const int max_scroll = std::max(0, cur + static_cast<int>(lv_obj_get_scroll_bottom(view)));
+    const int step = std::max(line_h, view_h - line_h * 3);
+    int target = cur + direction * step;
+    if (target < 0) {
+        target = 0;
+    }
+    if (target > max_scroll) {
+        target = max_scroll;
+    }
+    if (target == cur) {
+        return direction > 0;
+    }
+    const lv_coord_t anchor_y = ArticleAnchorDocY(view, cur, view_h);
+    JumpToY(view, static_cast<lv_coord_t>(target));
+    const int delta = target - cur;
+    if (delta >= line_h / 2 || delta <= -line_h / 2) {
+        ShowAnchorAt(anchor_y);
+    } else {
+        HideAnchor();
+    }
+    UpdateAnchorPosition();
+    return true;
 }
 
 static bool OnVkKey(const char* key) {
     if (key == nullptr || !s_alive) {
         return false;
+    }
+    if (s_settings_open) {
+        if (std::strcmp(key, "vk_prev") == 0 || std::strcmp(key, "vk_home") == 0) {
+            CloseSettings();
+        }
+        return true;
     }
     int direction = 0;
     if (std::strcmp(key, "vk_next") == 0) {
@@ -975,23 +1752,12 @@ static bool OnVkKey(const char* key) {
             ShowFeedView();
             return true;
         }
-        return ScreenScrollViewportPage(s_ui.article, direction);
+        return ArticlePage(direction);
     }
     if (s_ui.scroller == nullptr) {
         return false;
     }
-    const lv_coord_t before = lv_obj_get_scroll_y(s_ui.scroller);
-    if (direction < 0 && before <= 0) {
-        return false;
-    }
-    const bool moved = ScreenScrollViewportPage(s_ui.scroller, direction);
-    if (moved) {
-        UpdateRowWindow(false);
-    }
-    if (direction > 0) {
-        return true;
-    }
-    return lv_obj_get_scroll_y(s_ui.scroller) < before;
+    return FeedPage(direction);
 }
 
 static void OnScreenLoaded(lv_event_t* e) {
@@ -1018,7 +1784,7 @@ static void CreateRowUi(int slot) {
     RowUi& r = s_ui.rows[slot];
     lv_obj_t* row = lv_obj_create(s_ui.scroller);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, s_content_w, kRowH);
+    lv_obj_set_size(row, s_content_w, s_row_h);
     lv_obj_set_pos(row, 0, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(row, UiColorForeground(), 0);
@@ -1034,7 +1800,7 @@ static void CreateRowUi(int slot) {
 
     lv_obj_t* img = lv_image_create(row);
     lv_obj_set_size(img, kThumbW, kThumbH);
-    lv_obj_set_pos(img, 0, (kRowH - kThumbH) / 2);
+    lv_obj_set_pos(img, 0, (s_row_h - kThumbH) / 2);
     lv_obj_set_style_radius(img, 10, 0);
     lv_obj_set_style_clip_corner(img, true, 0);
     lv_obj_set_style_bg_color(img, UiColorForeground(), 0);
@@ -1047,7 +1813,7 @@ static void CreateRowUi(int slot) {
     lv_obj_t* col = lv_obj_create(row);
     lv_obj_remove_style_all(col);
     lv_obj_set_pos(col, 0, 8);
-    lv_obj_set_size(col, s_content_w, kRowH - 16);
+    lv_obj_set_size(col, s_content_w, s_row_h - 16);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(col, 3, 0);
@@ -1056,22 +1822,24 @@ static void CreateRowUi(int slot) {
     lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
     r.text_col = col;
 
-    const lv_font_t* tf = TitleFont();
+    const auto* tf = ContentTitleFont();
     lv_obj_t* title = lv_label_create(col);
     lv_obj_set_style_text_font(title, tf, 0);
     lv_obj_set_style_text_color(title, UiColorForeground(), 0);
+    lv_obj_set_style_text_line_space(title, LineSpace(), 0);
     lv_obj_set_width(title, lv_pct(100));
-    lv_obj_set_height(title, static_cast<lv_coord_t>(tf->line_height * 2 + 2));
+    lv_obj_set_height(title, static_cast<lv_coord_t>(tf->line_height * 2 + LineSpace() + 2));
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     lv_label_set_text(title, "");
     lv_obj_clear_flag(title, LV_OBJ_FLAG_CLICKABLE);
     r.title = title;
 
-    const lv_font_t* bf = BodyFont();
+    const auto* bf = BodyFont();
     auto add_line = [col, bf]() -> lv_obj_t* {
         lv_obj_t* label = lv_label_create(col);
         lv_obj_set_style_text_font(label, bf, 0);
         lv_obj_set_style_text_color(label, UiColorForeground(), 0);
+        lv_obj_set_style_text_line_space(label, LineSpace(), 0);
         lv_obj_set_width(label, lv_pct(100));
         lv_obj_set_height(label, static_cast<lv_coord_t>(bf->line_height + 2));
         lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
@@ -1092,6 +1860,8 @@ lv_obj_t* NewsFeedScreen::Create() {
     s_row_base = -2;
     s_last_manual_refresh = 0;
     s_content_w = LV_HOR_RES - 2 * SideInset();
+    NewsFontsApply(NewsPrefsFontPx(), NewsPrefsLineSpace());
+    ComputeRowHeight();
 
     ScreenSetIsHome(false);
 
@@ -1247,13 +2017,22 @@ lv_obj_t* NewsFeedScreen::Create() {
     s_ui.empty_title = empty_title;
     s_ui.empty_sub = empty_sub;
 
-    lv_obj_add_event_cb(scroller, OnScroll, LV_EVENT_SCROLL_BEGIN, nullptr);
-    lv_obj_add_event_cb(scroller, OnScroll, LV_EVENT_SCROLL_END, nullptr);
-    lv_obj_add_event_cb(scroller, OnScrollerScroll, LV_EVENT_SCROLL, nullptr);
-    lv_obj_add_event_cb(article, OnScroll, LV_EVENT_SCROLL_BEGIN, nullptr);
-    lv_obj_add_event_cb(article, OnScroll, LV_EVENT_SCROLL_END, nullptr);
+    // 已读边界标记线：位于内容之上、设置面板之下
+    CreateAnchorMarker(scr);
 
-    VkKey_AttachScreen(scr, kScreenName, VkKeyScreenDesc{NewsFeedScreen::Create, OnVkKey});
+    // 阅读设置面板：覆盖内容区，最后创建保证位于最上层
+    CreateSettingsPanel(scr);
+
+    lv_obj_add_event_cb(scroller, OnFeedScrollBegin, LV_EVENT_SCROLL_BEGIN, nullptr);
+    lv_obj_add_event_cb(scroller, OnFeedScrollEnd, LV_EVENT_SCROLL_END, nullptr);
+    lv_obj_add_event_cb(scroller, OnScrollerScroll, LV_EVENT_SCROLL, nullptr);
+    lv_obj_add_event_cb(article, OnArticleScrollBegin, LV_EVENT_SCROLL_BEGIN, nullptr);
+    lv_obj_add_event_cb(article, OnArticleScrollEnd, LV_EVENT_SCROLL_END, nullptr);
+    lv_obj_add_event_cb(article, OnArticleScroll, LV_EVENT_SCROLL, nullptr);
+
+    VkKeyScreenDesc key_desc{NewsFeedScreen::Create, OnVkKey};
+    key_desc.on_boot_click = OnBootClick;
+    VkKey_AttachScreen(scr, kScreenName, key_desc);
     s_page.Bind(scr, {Update, OnPower, OnLeave, kUpdateIntervalMs});
     lv_obj_add_event_cb(scr, OnScreenLoaded, LV_EVENT_SCREEN_LOADED, nullptr);
     lv_obj_add_event_cb(scr, OnScreenUnloaded, LV_EVENT_SCREEN_UNLOADED, nullptr);

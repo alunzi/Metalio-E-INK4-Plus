@@ -484,6 +484,7 @@ idf_component_register(
 
         "ui/apps/checklist/checklist_screen.cc"
         "ui/apps/news/news_feed_screen.cc"
+        "ui/apps/news/news_fonts.cc"
         "ui/apps/files/files_screen.cc"
         "boards/common/audio/audio_codec.cc"
         "infra/audio/audio_service.cc"

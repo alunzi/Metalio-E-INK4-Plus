@@ -52,6 +52,12 @@ static bool IsAiPage() {
     return ConversationPresentation::IsActive() || std::strcmp(VkKey_ActiveScreen(), "WorkBuddyScreen") == 0;
 }
 
+// 当前页面是否把“阅读设置”类按键（默认 BOOT 短按）交给 on_boot_click 处理。
+static bool ScreenHandlesReaderSettingsKey() {
+    const char* screen = VkKey_ActiveScreen();
+    return std::strcmp(screen, "book_read") == 0 || VkKey_GetBootClick(screen) != nullptr;
+}
+
 static void BeginBootGesture(BindingKey key) {
     const uint32_t bit = uint32_t{1} << static_cast<unsigned>(key);
     if ((s_ptt & bit) != 0) {
@@ -105,11 +111,14 @@ static void Execute(BindingKey key, BindingMask mask, bool long_press) {
             return;
         }
     }
-    if (Has(mask, BindingAction::ReaderSettings) && (std::strcmp(VkKey_ActiveScreen(), "book_read") == 0)) {
+    if (Has(mask, BindingAction::ReaderSettings) && ScreenHandlesReaderSettingsKey()) {
         if (auto click = VkKey_GetBootClick(VkKey_ActiveScreen())) {
-            click();
+            if (click()) {
+                return;
+            }
+        } else {
+            return;
         }
-        return;
     }
     if (Has(mask, BindingAction::Interrupt) && IsAiPage()) {
         if (ConversationPresentation::IsActive()) {
@@ -279,7 +288,7 @@ void BindingDispatch(BindingKey key, InputAction action) {
         const bool opens_ai = Has(mask, BindingAction::OpenAi) &&
             (ScreenIsHome() || std::strncmp(VkKey_ActiveScreen(), "book", 4) == 0);
         const bool opens_reader_settings = Has(mask, BindingAction::ReaderSettings) &&
-            std::strcmp(VkKey_ActiveScreen(), "book_read") == 0;
+            ScreenHandlesReaderSettingsKey();
         const bool starts_recording = Has(mask, BindingAction::Record) && IsAiPage();
         if ((mask & navigation) || opens_ai || opens_reader_settings || starts_recording) {
             s_pending_call = {mask, key, long_press, call.call_id, lv_screen_active()};

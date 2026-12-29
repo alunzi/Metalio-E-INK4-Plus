@@ -56,6 +56,7 @@ void Home_OnAppNameDraw(lv_event_t* e) {
 
 static constexpr UiAppId kBuiltinApps[] = {
     UiAppId::Checklist, UiAppId::Assistant, UiAppId::Book, UiAppId::Wallpaper, UiAppId::Cloud, UiAppId::Settings,
+    UiAppId::News,
     #if !CONFIG_PRODUCT_GLOBAL
     UiAppId::WorkBuddy,
     #endif
@@ -63,6 +64,7 @@ static constexpr UiAppId kBuiltinApps[] = {
 
 static constexpr UiAppId kBuiltinSlashApps[] = {
     UiAppId::Book, UiAppId::Wallpaper, UiAppId::Assistant, UiAppId::Checklist, UiAppId::Cloud, UiAppId::Settings,
+    UiAppId::News,
     #if !CONFIG_PRODUCT_GLOBAL
     UiAppId::WorkBuddy,
     #endif
@@ -142,6 +144,7 @@ static void Home_RefreshInstalledApps(std::vector<AppStoreItem> items) {
     kSlashApps.clear();
     if (UiThemeIsReading()) {
         for (const auto id : {UiAppId::Wallpaper, UiAppId::Assistant, UiAppId::Cloud, UiAppId::Checklist,
+                              UiAppId::News,
                               #if !CONFIG_PRODUCT_GLOBAL
                               UiAppId::WorkBuddy,
                               #endif

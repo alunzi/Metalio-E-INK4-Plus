@@ -138,6 +138,8 @@ static inline size_t SdUtf8PrefixLength(const char* text, size_t max_bytes) {
 #define SD_PATH_TEMP SD_APP_ROOT "/temp"                           // 临时工作文件根目录
 #define SD_PATH_THUMB_CACHE SD_PATH_TEMP "/thumbs"                 // 列表缩略图缓存（可重建，开机按容量裁剪）
 #define SD_PATH_APPS SD_APP_ROOT "/apps"                           // 商店安装的应用
+#define SD_PATH_NEWS SD_APP_ROOT "/news"                           // 今日头条缓存（today.json）
+#define SD_PATH_NEWS_IMAGES SD_PATH_NEWS "/images"                 // 今日头条配图缓存
 #define SD_PATH_APP_STATE SD_PATH_SETTINGS "/apps"                 // 应用私有持久数据
 #define SD_PATH_APP_STORE_TEMP SD_PATH_TEMP "/app_store"           // 商店下载与安装工作文件
 #define SD_PATH_BOOK_STATE SD_PATH_SETTINGS "/books"               // 进度、时长与书签

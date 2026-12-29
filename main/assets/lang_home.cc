@@ -650,6 +650,7 @@ static bool s_language_writer = false;            // 同时只运行一个语言
     X(HOME_APP_SETTINGS, "设置", "Settings")                                                                                                                                               \
     X(HOME_APP_PHONE, "电话", "Phone")                                                                                                                                                     \
     X(HOME_APP_FILES, "文件管理", "Files")                                                                                                                                                 \
+    X(HOME_APP_NEWS, "今日头条", "Headlines")                                                                                                                                              \
     X(PHONE_END_CALL, "结束", "End") \
     X(PHONE_COLLAPSE_KEYPAD, "收起键盘", "Hide keypad") \
     X(HOME_APP_SMS, "短信", "SMS")                                                                                                                                                         \

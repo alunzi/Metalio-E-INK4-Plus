@@ -377,6 +377,7 @@ file(GLOB FEATURE_SERVICE_SRCS ${APP_SOURCE_GLOB_FLAGS}
     "${CMAKE_CURRENT_SOURCE_DIR}/business/cloud/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/weather/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/checklist/*.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/business/news/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/haptics/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/network/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/ime/*.cc"
@@ -482,6 +483,7 @@ idf_component_register(
         "business/conversation/vision/camera_vision.cc"
 
         "ui/apps/checklist/checklist_screen.cc"
+        "ui/apps/news/news_feed_screen.cc"
         "ui/apps/files/files_screen.cc"
         "boards/common/audio/audio_codec.cc"
         "infra/audio/audio_service.cc"
@@ -548,6 +550,7 @@ idf_component_register(
         "ui/apps/standby"
         "ui/apps/update"
         "ui/apps/checklist"
+        "ui/apps/news"
         "ui/apps/files"
         ${BOARD_INCLUDE_DIRS}
     REQUIRES

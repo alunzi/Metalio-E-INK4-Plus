@@ -14,6 +14,7 @@ enum class UiAppId : uint8_t {
     Phone, // 电话
     Sms,   // 短信
     Files, // 文件管理
+    News, // 今日头条
 };
 
 struct UiAppInfo {

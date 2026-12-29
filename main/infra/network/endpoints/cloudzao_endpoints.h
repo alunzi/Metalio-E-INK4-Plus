@@ -14,6 +14,7 @@ extern const char cloudzao_profile_url[];
 extern const char cloudzao_profile_confirm_url[];
 extern const char cloudzao_profile_rebuild_url[];
 extern const char cloudzao_app_download_url[];
+extern const char cloudzao_news_today_url[];                       // 今日头条当日内容接口
 extern const char yunxin_ota_url[];                                // 云信 OTA 检查地址
 extern const char yunxin_binding_url[];                            // 国际版云信扫码绑定完整地址
 extern const char yunxin_websocket_url[];                          // 云信 WebSocket 基址

@@ -24,6 +24,7 @@ static constexpr int kMaxRegistry = 28;
 static const char* s_stack[kMaxStack] = {};
 static int s_depth = 0;
 static std::atomic<uint32_t> s_screen_epoch{0};
+static bool s_swipe_dispatch = false;  // 标记当前 VkKey_Dispatch 是否来自横滑手势
 
 struct VkKeyHandlerTouchEdge {
     VkTouchPhase phase;
@@ -296,6 +297,17 @@ void VkKey_Dispatch(const char* key_name) {
 
     DispatchDefault(key_name, screen);
     ESP_LOGD(TAG, "%s default done in %d us", key_name, static_cast<int>(esp_timer_get_time() - t0));
+}
+
+void VkKey_DispatchSwipe(const char* key_name) {
+    const bool previous = s_swipe_dispatch;
+    s_swipe_dispatch = true;
+    VkKey_Dispatch(key_name);
+    s_swipe_dispatch = previous;
+}
+
+bool VkKey_DispatchIsSwipe() {
+    return s_swipe_dispatch;
 }
 
 bool VkKey_OnLongPress(const char* key_name) {

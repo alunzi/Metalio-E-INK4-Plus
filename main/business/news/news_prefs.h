@@ -4,6 +4,7 @@
 
 // 今日头条阅读显示偏好：字号档位与行距档位，保存在 NVS "news" 命名空间。
 // 字号档位对应像素值见 kNewsFontSizes；>30 档位使用 SD 卡 TTF，缺字体时由字体层回退内置 30 号。
+// 翻页固定为整页（每页一屏全新内容），步幅不再由用户设置。
 static constexpr int kNewsFontLevelCount = 4;
 static constexpr int kNewsLineLevelCount = 3;
 extern const int kNewsFontSizes[kNewsFontLevelCount];

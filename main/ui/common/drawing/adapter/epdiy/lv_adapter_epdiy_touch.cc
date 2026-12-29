@@ -185,14 +185,21 @@ void LvAdapterEpdiy_TouchBind(void) {
 void LvAdapterEpdiy_TouchReadCb(lv_indev_t* indev, lv_indev_data_t* data) {
     static bool tracking = false;
     static bool consumed = false;
+    static bool vertical_owner = false;      // 纵向拖动已交给可滚控件，仅跟踪越界翻篇
+    static bool overscroll_consumed = false; // 越界回调已消费本次手势
     static bool close_panel = false;
     static bool ignore_until_release = false;
     static lv_point_t origin = {};
     static lv_obj_t* start_screen = nullptr;
     if (s_ui_touch_cancelled.exchange(false, std::memory_order_acq_rel)) {
+        if (tracking) {
+            ScreenHandleVerticalOverscroll(ScreenOverscrollPhase::kEnd, 0, 0);
+        }
         lv_indev_reset(indev, nullptr);
         tracking = false;
         consumed = false;
+        vertical_owner = false;
+        overscroll_consumed = false;
         ignore_until_release = false;
     }
     touch_input_point_t p = {};
@@ -207,16 +214,26 @@ void LvAdapterEpdiy_TouchReadCb(lv_indev_t* indev, lv_indev_data_t* data) {
     lv_point_t swipe_point = {swipe_x, swipe_y};
     if (ScreenHandleHorizontalSwipe(indev, pressed, swipe_point,
                                     {swipe_start_x, swipe_start_y}, swipe_valid)) {
+        if (tracking && (vertical_owner || overscroll_consumed)) {
+            ScreenHandleVerticalOverscroll(ScreenOverscrollPhase::kEnd, 0, 0);
+        }
         tracking = false;
         consumed = false;
+        vertical_owner = false;
+        overscroll_consumed = false;
         ignore_until_release = pressed;
         data->state = LV_INDEV_STATE_RELEASED;
         data->continue_reading = touch_input_has_pending_edges();
         return;
     }
     if (blocked || (tracking && start_screen != lv_screen_active())) {
+        if (tracking && (vertical_owner || overscroll_consumed)) {
+            ScreenHandleVerticalOverscroll(ScreenOverscrollPhase::kEnd, 0, 0);
+        }
         tracking = false;
         consumed = false;
+        vertical_owner = false;
+        overscroll_consumed = false;
         ignore_until_release = pressed;
     }
     int ux = 0;
@@ -228,9 +245,14 @@ void LvAdapterEpdiy_TouchReadCb(lv_indev_t* indev, lv_indev_data_t* data) {
             data->continue_reading = touch_input_has_pending_edges();
             return;
         }
+        if (tracking && (vertical_owner || overscroll_consumed)) {
+            ScreenHandleVerticalOverscroll(ScreenOverscrollPhase::kEnd, 0, 0);
+        }
         data->state = LV_INDEV_STATE_RELEASED;
         tracking = false;
         consumed = false;
+        vertical_owner = false;
+        overscroll_consumed = false;
         ignore_until_release = pressed;
         return;
     }
@@ -246,13 +268,23 @@ void LvAdapterEpdiy_TouchReadCb(lv_indev_t* indev, lv_indev_data_t* data) {
         origin = {static_cast<int32_t>(start_x), static_cast<int32_t>(start_y)};
         start_screen = lv_screen_active();
         close_panel = ScreenFrontlightIsVisible();
-        if ((close_panel && ScreenFrontlightOwnsDrag(origin.x, origin.y)) ||
-            (!close_panel && ScreenPageOwnsVerticalDrag(origin))) {
+        vertical_owner = false;
+        overscroll_consumed = false;
+        if (close_panel && ScreenFrontlightOwnsDrag(origin.x, origin.y)) {
             tracking = false;
             ignore_until_release = true;
+        } else if (!close_panel && ScreenPageOwnsVerticalDrag(origin)) {
+            if (ScreenVerticalOverscrollAttached()) {
+                // 纵向拖动仍交给 LVGL 滚动，同时保留触摸跟踪以识别“滚到底继续上拖”。
+                vertical_owner = true;
+                ScreenHandleVerticalOverscroll(ScreenOverscrollPhase::kMove, 0, 0);
+            } else {
+                tracking = false;
+                ignore_until_release = true;
+            }
         }
     }
-    if (tracking && !consumed) {
+    if (tracking && !consumed && !vertical_owner) {
         const int dy = uy - origin.y;
         const int distance = close_panel ? -dy : dy;
         if (distance >= UiSy(60) && distance > 2 * std::abs(ux - origin.x)) {
@@ -260,10 +292,19 @@ void LvAdapterEpdiy_TouchReadCb(lv_indev_t* indev, lv_indev_data_t* data) {
             lv_indev_wait_release(indev);
         }
     }
+    if (tracking && !consumed && !overscroll_consumed && vertical_owner && pressed) {
+        if (ScreenHandleVerticalOverscroll(ScreenOverscrollPhase::kMove, ux - origin.x, uy - origin.y)) {
+            overscroll_consumed = true;
+            lv_indev_wait_release(indev);
+        }
+    }
     data->point = swipe_point;
     if (!pressed) {
         data->continue_reading = touch_input_has_pending_edges();
         data->state = LV_INDEV_STATE_RELEASED;
+        if (tracking && (vertical_owner || overscroll_consumed)) {
+            ScreenHandleVerticalOverscroll(ScreenOverscrollPhase::kEnd, 0, 0);
+        }
         if (consumed && !blocked) {
             // 松手后再创建遮罩，避免当前手势继续操作新面板。
             if (close_panel) {
@@ -282,10 +323,12 @@ void LvAdapterEpdiy_TouchReadCb(lv_indev_t* indev, lv_indev_data_t* data) {
         }
         tracking = false;
         consumed = false;
+        vertical_owner = false;
+        overscroll_consumed = false;
         ignore_until_release = false;
         return;
     }
-    if (consumed) {
+    if (consumed || overscroll_consumed) {
         data->state = LV_INDEV_STATE_RELEASED;
         data->continue_reading = touch_input_has_pending_edges();
         return;

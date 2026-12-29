@@ -29,6 +29,8 @@ struct ScreenSwipeRequest {
 
 static ScreenHorizontalSwipe s_swipe;
 static ScreenSwipeRequest s_pending_swipe;
+static ScreenVerticalOverscrollHandler s_overscroll_handler = nullptr;
+static void* s_overscroll_context = nullptr;
 
 static lv_obj_t* FindGestureTarget(lv_obj_t* obj, lv_point_t point) {
     if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) {
@@ -111,7 +113,7 @@ static void DispatchHorizontalSwipe(void*) {
     s_pending_swipe = {};
     if (request.key && request.screen == lv_screen_active() && request.epoch == VkKey_InputEpoch() &&
         SwipeNavigationAllowed()) {
-        VkKey_Dispatch(request.key);
+        VkKey_DispatchSwipe(request.key);
     }
 }
 
@@ -217,6 +219,22 @@ void ScreenHandlePagedGesture(lv_event_t* event, bool (*turn)(void*, int), void*
 
 bool ScreenPageOwnsVerticalDrag(lv_point_t point) {
     return ControlOwnsDrag(point, false);
+}
+
+void ScreenSetVerticalOverscrollHandler(ScreenVerticalOverscrollHandler handler, void* context) {
+    s_overscroll_handler = handler;
+    s_overscroll_context = context;
+}
+
+bool ScreenVerticalOverscrollAttached() {
+    return s_overscroll_handler != nullptr;
+}
+
+bool ScreenHandleVerticalOverscroll(ScreenOverscrollPhase phase, int dx, int dy) {
+    if (s_overscroll_handler == nullptr) {
+        return false;
+    }
+    return s_overscroll_handler(s_overscroll_context, phase, dx, dy);
 }
 
 bool ScreenHandleHorizontalSwipe(lv_indev_t* indev, bool pressed, lv_point_t& point,

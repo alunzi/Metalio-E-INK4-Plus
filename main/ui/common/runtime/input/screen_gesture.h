@@ -22,6 +22,24 @@ void ScreenHandlePagedGesture(lv_event_t* event, bool (*turn)(void*, int), void*
 /** @brief 判断触点下的页面是否保留纵向拖动；须在LVGL线程或持锁时调用。 */
 bool ScreenPageOwnsVerticalDrag(lv_point_t point);
 
+/** @brief 纵向滚动越界手势阶段：kMove 每次触点更新，kEnd 手势结束/取消。 */
+enum class ScreenOverscrollPhase {
+    kMove,
+    kEnd,
+};
+
+/** @brief 页面纵向滚动越界回调：dx/dy 为相对本次手势起点的位移（屏幕像素）；返回 true 表示已消费本次手势。 */
+using ScreenVerticalOverscrollHandler = bool (*)(void* context, ScreenOverscrollPhase phase, int dx, int dy);
+
+/** @brief 注册页面级纵向越界回调（单例，页面离开时须传 nullptr 注销）；手写滚动到底后继续同向拖动的场景使用。 */
+void ScreenSetVerticalOverscrollHandler(ScreenVerticalOverscrollHandler handler, void* context);
+
+/** @brief 是否已注册纵向越界回调；触摸适配层据此决定是否继续跟踪被可滚控件接管的纵向拖动。 */
+bool ScreenVerticalOverscrollAttached();
+
+/** @brief 由触摸适配层转发纵向越界阶段；返回 true 表示本次手势已消费。 */
+bool ScreenHandleVerticalOverscroll(ScreenOverscrollPhase phase, int dx, int dy);
+
 /**
  * @brief 在 UI 任务识别左右滑动，松手后分发底部翻页键的默认功能。
  * @param point 当前触点；方向未明确时回写起点，调用方须使用回写坐标向 LVGL 交付触摸。

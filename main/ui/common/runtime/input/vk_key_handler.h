@@ -67,6 +67,12 @@ void VkKey_AttachScreen(lv_obj_t* scr, const char* name, const VkKeyScreenDesc& 
 /** @brief 在 UI 任务分发虚拟键短按，HOME 默认返回上一页面 */
 void VkKey_Dispatch(const char* key_name);
 
+/** @brief 在 UI 任务分发由横滑手势产生的虚拟键；页面可用 VkKey_DispatchIsSwipe 区分来源 */
+void VkKey_DispatchSwipe(const char* key_name);
+
+/** @brief 当前是否正在分发横滑手势产生的虚拟键（同步回调期间有效） */
+bool VkKey_DispatchIsSwipe();
+
 /** @brief 在 UI 任务分发虚拟键长按，HOME 默认直达系统首页；true=已消费 */
 bool VkKey_OnLongPress(const char* key_name);
 

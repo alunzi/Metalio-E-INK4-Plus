@@ -1,7 +1,10 @@
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
+#include <esp_log.h>
 #include "news_feed_screen.h"
 #include "news_fonts.h"
 #include "assets/lang_config.h"
@@ -27,6 +30,7 @@
 LV_FONT_DECLARE(font_awesome_30_1);
 
 static constexpr const char* kScreenName = "news";
+static constexpr const char* kLogTag = "NewsFeed";
 static constexpr uint32_t kManualRefreshSpacingMs = 3000;
 static constexpr int kUpdateIntervalMs = 150;
 
@@ -37,6 +41,8 @@ static constexpr lv_coord_t kThumbH = 135;
 static constexpr int kRowPool = 8;
 static constexpr size_t kMaxViewItems = 160;  // 虚拟列表最多展示的条目（服务器默认 120）
 static constexpr int kMaxChips = 12;
+static constexpr lv_coord_t kProgressH = 4;  // 底部阅读进度条粗细
+static constexpr lv_coord_t kProgressBottomMargin = 8;
 
 struct RowUi {
     lv_obj_t* row = nullptr;
@@ -59,12 +65,6 @@ struct OptionUi {
     lv_obj_t* pill = nullptr;
 };
 
-struct ScrollDragState {
-    lv_coord_t start_y = 0;
-    lv_coord_t last_y = 0;
-    bool active = false;
-};
-
 struct NewsUiState {
     lv_obj_t* screen = nullptr;
     lv_obj_t* header = nullptr;
@@ -81,7 +81,8 @@ struct NewsUiState {
     lv_obj_t* empty_sub = nullptr;
     lv_obj_t* settings = nullptr;
     lv_obj_t* preview = nullptr;
-    lv_obj_t* anchor = nullptr;
+    lv_obj_t* progress_track = nullptr;
+    lv_obj_t* progress_fill = nullptr;
     OptionUi font_opts[kNewsFontLevelCount];
     OptionUi line_opts[kNewsLineLevelCount];
     ChipUi chips[kMaxChips];
@@ -98,11 +99,10 @@ static size_t s_view_count = 0;
 static int s_row_base = -2;     // 当前 pool 绑定的起始行；-2 强制重绑
 static lv_coord_t s_row_h = kRowMinH;
 static lv_coord_t s_article_gap = 14;
+static lv_coord_t s_feed_view_h = 0;    // 列表可视区域高度（不含底部进度条）
+static lv_coord_t s_article_view_h = 0; // 文章可视区域高度
+static lv_coord_t s_list_page_rows = 1; // 列表每页显示条数（整页翻页）
 static bool s_settings_open = false;
-static ScrollDragState s_drag_feed;
-static ScrollDragState s_drag_article;
-static bool s_anchor_valid = false;       // 是否有“上次读到这里”的锚点线
-static lv_coord_t s_anchor_doc_y = 0;     // 锚点在当前视图内容坐标中的 y
 static uint32_t s_index_rev = 0;
 static bool s_index_ready = false;
 static lv_coord_t s_content_w = 0;
@@ -313,166 +313,193 @@ static void ApplyDisplayPrefs();
 static void RefreshSettingsStyles();
 static void CloseSettings();
 
-// ------------------------------ fast scroll helpers ------------------------------
-
-static void FastScrollBegin(lv_obj_t* obj) {
-    if (obj == nullptr) {
-        return;
-    }
-    EpdSetUiScrolling(true);
-    // 滚动帧走二值快速通道；松手后恢复灰度角色，由下一帧自然差分刷新，不再额外强制 settle 整屏。
-    EpdSetContentRole(obj, EpdContentRole::FastMonochrome);
-}
-
-static void FastScrollEnd(lv_obj_t* obj) {
-    if (obj == nullptr) {
-        return;
-    }
-    EpdSetContentRole(obj, EpdContentRole::Monochrome);
-    EpdSetUiScrolling(false);
-}
-
-// ------------------------------ anchor marker ------------------------------
-// 翻页/滚动后，在“上一屏最后一条完整内容的底部”画一条标记线，标出已读与新内容的分界。
-
-static void UpdateAnchorPosition() {
-    if (s_ui.anchor == nullptr) {
-        return;
-    }
-    lv_obj_t* view = s_view == 1 ? s_ui.article : s_ui.scroller;
-    if (!s_anchor_valid || view == nullptr || lv_obj_has_flag(view, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_add_flag(s_ui.anchor, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_area_t area;
-    lv_obj_get_coords(view, &area);
-    const lv_coord_t y = area.y1 + (s_anchor_doc_y - lv_obj_get_scroll_y(view));
-    if (y < area.y1 + 10 || y > area.y2 - 10) {
-        lv_obj_add_flag(s_ui.anchor, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_set_pos(s_ui.anchor, lv_obj_get_x(view), static_cast<lv_coord_t>(y - 8));
-    lv_obj_clear_flag(s_ui.anchor, LV_OBJ_FLAG_HIDDEN);
-}
-
-static void ShowAnchorAt(lv_coord_t doc_y) {
-    s_anchor_valid = true;
-    s_anchor_doc_y = doc_y;
-    UpdateAnchorPosition();
-}
-
-static void HideAnchor() {
-    s_anchor_valid = false;
-    if (s_ui.anchor != nullptr) {
-        lv_obj_add_flag(s_ui.anchor, LV_OBJ_FLAG_HIDDEN);
-    }
-}
-
-// 程序化跳转（翻页/吸附/恢复位置）也会同步触发 SCROLL_BEGIN/END，
-// 用 guard 避免被当成手指拖动而再次吸附或计算锚点。
-static bool s_scroll_guard = false;
+// ------------------------------ paging helpers ------------------------------
 
 static void JumpToY(lv_obj_t* obj, lv_coord_t y) {
     if (obj == nullptr) {
         return;
     }
-    s_scroll_guard = true;
     lv_obj_scroll_to_y(obj, y, LV_ANIM_OFF);
-    s_scroll_guard = false;
 }
 
-// 锚点：3px 黑线落在行距/段距里 + 右侧页边 16×16 黑三角指向该线；不使用文字标签，不遮挡正文。
-static void DrawAnchorMarker(lv_event_t* e) {
-    lv_layer_t* layer = lv_event_get_layer(e);
-    auto* obj = static_cast<lv_obj_t*>(lv_event_get_target(e));
-    lv_area_t a;
-    lv_obj_get_coords(obj, &a);
-    const lv_coord_t cy = static_cast<lv_coord_t>(a.y1 + 8);
-
-    lv_draw_rect_dsc_t rect;
-    lv_draw_rect_dsc_init(&rect);
-    rect.bg_color = UiColorForeground();
-    rect.bg_opa = LV_OPA_COVER;
-    lv_area_t line = {a.x1, static_cast<lv_coord_t>(cy - 1), static_cast<lv_coord_t>(a.x1 + s_content_w - 1),
-                      static_cast<lv_coord_t>(cy + 1)};
-    lv_draw_rect(layer, &rect, &line);
-
-    lv_draw_triangle_dsc_t tri;
-    lv_draw_triangle_dsc_init(&tri);
-    tri.color = UiColorForeground();
-    tri.opa = LV_OPA_COVER;
-    const lv_coord_t tx = static_cast<lv_coord_t>(a.x1 + s_content_w + 4);
-    tri.p[0].x = tx;
-    tri.p[0].y = cy;
-    tri.p[1].x = static_cast<lv_coord_t>(tx + 16);
-    tri.p[1].y = static_cast<lv_coord_t>(cy - 8);
-    tri.p[2].x = static_cast<lv_coord_t>(tx + 16);
-    tri.p[2].y = static_cast<lv_coord_t>(cy + 8);
-    lv_draw_triangle(layer, &tri);
-}
-
-static void CreateAnchorMarker(lv_obj_t* scr) {
-    lv_obj_t* root = lv_obj_create(scr);
-    lv_obj_remove_style_all(root);
-    lv_obj_set_size(root, static_cast<lv_coord_t>(s_content_w + 20), 16);
-    lv_obj_set_pos(root, SideInset(), 0);
-    lv_obj_clear_flag(root, LV_OBJ_FLAG_CLICKABLE);
-    DisableScroll(root);
-    lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_event_cb(root, DrawAnchorMarker, LV_EVENT_DRAW_MAIN, nullptr);
-    s_ui.anchor = root;
-}
-
-// 文章页锚点：按内容块与文字行网格计算“上一屏最后一条完整内容”附近的行距位置，保证线不压字。
-static lv_coord_t ArticleAnchorDocY(lv_obj_t* view, int scroll_y, int view_h) {
-    const lv_coord_t fallback = static_cast<lv_coord_t>(
-        std::max<int>(0, scroll_y + view_h - std::max<int>(1, BodyFont()->line_height)));
-    lv_obj_t* col = lv_obj_get_child(view, 0);
-    if (col == nullptr) {
-        return fallback;
+// 列表按整页翻动：内容总高 = (页数-1) × 页步长 + 一屏高度，
+// 保证每一页（含最后一页）都能严格滚到页首对齐，底部不足一屏的部分自然留白，不会被最大滚动距离钳回页面底部。
+static lv_coord_t FeedSpacerHeight() {
+    if (s_view_count == 0) {
+        return 1;
     }
-    lv_area_t view_area;
-    lv_obj_get_coords(view, &view_area);
-    const int bottom = scroll_y + view_h;
-    lv_coord_t best = fallback;
-    const uint32_t count = lv_obj_get_child_count(col);
+    const int rows = std::max<int>(1, s_list_page_rows);
+    const int pages = (static_cast<int>(s_view_count) + rows - 1) / rows;
+    const int stride = rows * static_cast<int>(s_row_h);
+    const int view_h = std::max(stride, static_cast<int>(s_feed_view_h));
+    return static_cast<lv_coord_t>(static_cast<int64_t>(pages - 1) * stride + view_h);
+}
+
+// ------------------------------ article pages / progress ------------------------------
+// 阅读页按内容行分页：每页从整行/整块边界开始，一屏放不下的第一行/块归入下一页，
+// 页与页首尾相接、不重叠、不截断文字，每页都从顶部整行开始阅读。
+
+struct ArticleRow {
+    lv_coord_t top = 0;
+    lv_coord_t bottom = 0;
+};
+
+static void CollectArticleRows(lv_obj_t* obj, const lv_area_t& view_area, int scroll, std::vector<ArticleRow>& rows) {
+    const uint32_t count = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < count; ++i) {
-        lv_obj_t* block = lv_obj_get_child(col, i);
-        if (block == nullptr || lv_obj_has_flag(block, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_t* child = lv_obj_get_child(obj, i);
+        if (child == nullptr || lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN)) {
+            continue;
+        }
+        if (lv_obj_get_child_count(child) > 0) {
+            CollectArticleRows(child, view_area, scroll, rows);
             continue;
         }
         lv_area_t a;
-        lv_obj_get_coords(block, &a);
-        const int top = a.y1 - view_area.y1 + scroll_y;
-        const int block_bottom = a.y2 - view_area.y1 + scroll_y + 1;
-        if (top >= bottom) {
-            break;
-        }
-        if (block_bottom <= bottom) {
-            best = static_cast<lv_coord_t>(block_bottom + 2);
-            continue;
-        }
-        if (lv_obj_check_type(block, &lv_label_class)) {
-            const lv_font_t* font = lv_obj_get_style_text_font(block, LV_PART_MAIN);
-            const int lh = font != nullptr ? font->line_height : std::max<int>(1, BodyFont()->line_height);
-            int ls = static_cast<int>(lv_obj_get_style_text_line_space(block, LV_PART_MAIN));
+        lv_obj_get_coords(child, &a);
+        const int top = a.y1 - view_area.y1 + scroll;
+        const int bottom = a.y2 - view_area.y1 + scroll + 1;
+        if (lv_obj_check_type(child, &lv_label_class)) {
+            const lv_font_t* font = lv_obj_get_style_text_font(child, LV_PART_MAIN);
+            const int lh = font != nullptr ? std::max<int>(1, font->line_height)
+                                           : std::max<int>(1, BodyFont()->line_height);
+            int ls = static_cast<int>(lv_obj_get_style_text_line_space(child, LV_PART_MAIN));
             if (ls < 0) {
                 ls = 0;
             }
             const int pitch = std::max<int>(1, lh + ls);
-            int line_bottom = top + lh;
-            while (line_bottom + pitch <= bottom) {
-                line_bottom += pitch;
+            for (int line_top = top; line_top + lh <= bottom; line_top += pitch) {
+                rows.push_back({static_cast<lv_coord_t>(line_top),
+                                static_cast<lv_coord_t>(std::min(line_top + lh, bottom))});
             }
-            const int gap_half = ls > 2 ? std::min(ls / 2, 3) : 0;
-            best = static_cast<lv_coord_t>(line_bottom + gap_half);
-        } else {
-            best = static_cast<lv_coord_t>(
-                std::max<int>(0, bottom - std::max<int>(1, BodyFont()->line_height)));
+        } else if (lv_obj_get_width(child) * 2 >= s_content_w) {
+            // 图片、分割线等整宽块整体参与分页；标题竖条等窄装饰不参与。
+            rows.push_back({static_cast<lv_coord_t>(top), static_cast<lv_coord_t>(bottom)});
         }
-        break;
+    }
+}
+
+// LVGL 的换行标签创建后要等一次 UPDATE_LAYOUT_COMPLETED 回调才计算真实文本尺寸，并再次标脏父布局；
+// 单次 update_layout 读到的是尚未测量的高度（长文会被误判成 1 页，进度条直接 100%），这里连续跑两轮强制收敛。
+static void EnsureArticleLayout(lv_obj_t* view) {
+    lv_obj_update_layout(view);
+    lv_obj_update_layout(view);
+}
+
+static void BuildArticlePages(lv_obj_t* view, std::vector<lv_coord_t>& starts) {
+    starts.clear();
+    starts.push_back(0);
+    if (view == nullptr) {
+        return;
+    }
+    EnsureArticleLayout(view);
+    const int view_h = static_cast<int>(lv_obj_get_height(view));
+    lv_obj_t* col = lv_obj_get_child(view, 0);
+    if (view_h <= 0 || col == nullptr) {
+        return;
+    }
+    const int cur = static_cast<int>(lv_obj_get_scroll_y(view));
+    const int pad_bottom = std::max<int>(0, lv_obj_get_style_pad_bottom(col, LV_PART_MAIN));
+    const int content_h = std::max<int>(0, static_cast<int>(lv_obj_get_height(col)) - pad_bottom);
+    const int max_scroll = std::max(0, content_h - view_h);
+    if (max_scroll <= 0) {
+        if (pad_bottom != 0) {
+            lv_obj_set_style_pad_bottom(col, 0, 0);
+        }
+        return;
+    }
+    lv_area_t view_area;
+    lv_obj_get_coords(view, &view_area);
+    std::vector<ArticleRow> rows;
+    rows.reserve(256);
+    CollectArticleRows(col, view_area, cur, rows);
+    std::stable_sort(rows.begin(), rows.end(), [](const ArticleRow& a, const ArticleRow& b) { return a.top < b.top; });
+
+    int page_start = 0;
+    while (page_start < max_scroll) {
+        const int limit = page_start + view_h;
+        int next = -1;
+        for (const auto& row : rows) {
+            if (row.top < page_start || row.bottom <= limit) {
+                continue;
+            }
+            next = row.top;
+            break;
+        }
+        if (next <= page_start) {
+            next = page_start + view_h;
+        }
+        if (next >= content_h) {
+            break;
+        }
+        starts.push_back(static_cast<lv_coord_t>(next));
+        page_start = next;
+    }
+
+    // 尾部补白：把内容高度补到“最后一页页首 + 一屏”，最后一页不足一屏时顶部对齐、底部留白，
+    // 翻页（JumpToY）不再被最大滚动距离钳回底部，页数/进度索引也保持稳定。
+    const int last_start = static_cast<int>(starts.back());
+    const int desired_max_scroll = std::max(max_scroll, last_start);
+    const lv_coord_t extra = static_cast<lv_coord_t>(desired_max_scroll - max_scroll);
+    if (static_cast<lv_coord_t>(pad_bottom) != extra) {
+        lv_obj_set_style_pad_bottom(col, extra, 0);
+    }
+}
+
+static int FindPageIndex(const std::vector<lv_coord_t>& starts, int cur) {
+    int best = 0;
+    int best_diff = 1 << 30;
+    for (size_t i = 0; i < starts.size(); ++i) {
+        const int diff = std::abs(static_cast<int>(starts[i]) - cur);
+        if (diff < best_diff) {
+            best = static_cast<int>(i);
+            best_diff = diff;
+        }
     }
     return best;
+}
+
+// 底部进度条：按“当前页 / 总页数”填充；列表在空态时隐藏，文章在未就绪时隐藏。
+static void UpdateProgress() {
+    if (s_ui.progress_track == nullptr || s_ui.progress_fill == nullptr) {
+        return;
+    }
+    int permille = 0;
+    bool visible = true;
+    if (s_view == 1) {
+        if (!s_article_ready || s_ui.article == nullptr || lv_obj_has_flag(s_ui.article, LV_OBJ_FLAG_HIDDEN)) {
+            visible = false;
+        } else {
+            std::vector<lv_coord_t> starts;
+            BuildArticlePages(s_ui.article, starts);
+            const int cur = static_cast<int>(lv_obj_get_scroll_y(s_ui.article));
+            const int idx = FindPageIndex(starts, cur);
+            const int total = std::max<int>(1, static_cast<int>(starts.size()));
+            permille = (idx + 1) * 1000 / total;
+        }
+    } else {
+        const int rows = std::max<int>(1, s_list_page_rows);
+        const int pages = s_view_count > 0 ? (static_cast<int>(s_view_count) + rows - 1) / rows : 0;
+        if (pages <= 0 || s_ui.scroller == nullptr || lv_obj_has_flag(s_ui.scroller, LV_OBJ_FLAG_HIDDEN)) {
+            visible = false;
+        } else {
+            const int cur = static_cast<int>(lv_obj_get_scroll_y(s_ui.scroller));
+            const int stride = std::max<int>(1, rows * static_cast<int>(s_row_h));
+            const int page = std::clamp((cur + stride / 2) / stride, 0, pages - 1);
+            permille = (page + 1) * 1000 / pages;
+        }
+    }
+    if (!visible) {
+        lv_obj_add_flag(s_ui.progress_track, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_clear_flag(s_ui.progress_track, LV_OBJ_FLAG_HIDDEN);
+    permille = std::clamp(permille, 0, 1000);
+    lv_coord_t w = static_cast<lv_coord_t>(static_cast<int64_t>(s_content_w) * permille / 1000);
+    if (permille > 0) {
+        w = std::max<lv_coord_t>(w, kProgressH);
+    }
+    lv_obj_set_width(s_ui.progress_fill, w);
 }
 
 // ------------------------------ category bar ------------------------------
@@ -569,11 +596,10 @@ static void BuildView() {
         s_category = -1;
     }
     if (s_ui.spacer != nullptr) {
-        lv_obj_set_height(s_ui.spacer,
-                          s_view_count > 0 ? static_cast<lv_coord_t>(s_view_count * s_row_h) : 1);
+        lv_obj_set_height(s_ui.spacer, FeedSpacerHeight());
     }
     s_row_base = -2;
-    HideAnchor();
+    UpdateProgress();
 }
 
 static void ComputeRowHeight() {
@@ -582,7 +608,18 @@ static void ComputeRowHeight() {
     const int title_h = static_cast<int>(tf->line_height) * 2 + static_cast<int>(LineSpace()) + 2;
     const int line_h = static_cast<int>(bf->line_height) + 2;
     const int computed = 8 + title_h + 3 + line_h + 3 + line_h + 8;
-    s_row_h = static_cast<lv_coord_t>(std::max<int>(kRowMinH, computed));
+    int row_h = std::max<int>(kRowMinH, computed);
+    int rows = 1;
+    if (s_feed_view_h > 0) {
+        // 整页翻动：每页按整条显示，行高轻微拉伸到刚好铺满一页，避免页底留下半条空行。
+        rows = std::max<int>(1, static_cast<int>(s_feed_view_h) / row_h);
+        const int stretched = static_cast<int>(s_feed_view_h) / rows;
+        if (stretched > row_h) {
+            row_h = stretched;
+        }
+    }
+    s_row_h = static_cast<lv_coord_t>(row_h);
+    s_list_page_rows = static_cast<lv_coord_t>(rows);
     s_article_gap = static_cast<lv_coord_t>(14 + NewsFontsGet().line_space);
 }
 
@@ -630,6 +667,7 @@ static void SelectCategory(int category) {
     }
     s_feed_scroll_y = 0;
     UpdateRowWindow(true);
+    UpdateProgress();
 }
 
 // ------------------------------ virtual list rows ------------------------------
@@ -645,6 +683,7 @@ static void UpdateEmptyState() {
         }
         lv_obj_add_flag(s_ui.empty, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(s_ui.scroller, LV_OBJ_FLAG_HIDDEN);
+        UpdateProgress();
         return;
     }
     if (s_ui.cat_bar != nullptr) {
@@ -674,6 +713,7 @@ static void UpdateEmptyState() {
     if (s_ui.empty_sub != nullptr) {
         lv_label_set_text(s_ui.empty_sub, sub);
     }
+    UpdateProgress();
 }
 
 static void BindRow(int slot, int view_pos) {
@@ -746,13 +786,6 @@ static void UpdateRowWindow(bool force) {
     }
 }
 
-static void OnScrollerScroll(lv_event_t* e) {
-    if (lv_event_get_code(e) == LV_EVENT_SCROLL) {
-        UpdateRowWindow(false);
-    }
-    UpdateAnchorPosition();
-}
-
 static void OnRowClicked(lv_event_t* e) {
     if (lv_event_get_code(e) != LV_EVENT_SHORT_CLICKED) {
         return;
@@ -786,7 +819,6 @@ static void RenderArticle() {
     if (s_ui.article == nullptr) {
         return;
     }
-    HideAnchor();
     NewsImageCancelAll();
     lv_obj_clean(s_ui.article);
     const lv_coord_t content_w = s_content_w;
@@ -898,6 +930,7 @@ static void RenderArticle() {
             std::snprintf(source, sizeof(source), IsZh() ? "来源：%s" : "Source: %s", item.source.c_str());
         }
         MakeLabel(col, source, BodyFont(), false);
+        UpdateProgress();
         return;
     }
 
@@ -928,11 +961,11 @@ static void RenderArticle() {
     if (s_article_error[0] != '\0') {
         MakePillButton(col, IsZh() ? "重试" : "Retry", OnArticleRetryClicked);
     }
+    UpdateProgress();
 }
 
 static void ShowArticleView() {
     s_view = 1;
-    HideAnchor();
     if (s_ui.cat_bar != nullptr) {
         lv_obj_add_flag(s_ui.cat_bar, LV_OBJ_FLAG_HIDDEN);
     }
@@ -952,7 +985,6 @@ static void ShowArticleView() {
 
 static void ShowFeedView() {
     s_view = 0;
-    HideAnchor();
     s_article_id[0] = '\0';
     s_article_req.reset();
     s_article_loading = false;
@@ -1115,13 +1147,11 @@ static void RefreshSettingsStyles() {
 }
 
 static void ApplyDisplayPrefs() {
-    HideAnchor();
     NewsFontsApply(NewsPrefsFontPx(), NewsPrefsLineSpace());
     ComputeRowHeight();
     UpdateRowStyles();
     if (s_ui.spacer != nullptr) {
-        lv_obj_set_height(s_ui.spacer,
-                          s_view_count > 0 ? static_cast<lv_coord_t>(s_view_count * s_row_h) : 1);
+        lv_obj_set_height(s_ui.spacer, FeedSpacerHeight());
     }
     if (s_ui.preview != nullptr) {
         lv_obj_set_style_text_font(s_ui.preview, BodyFont(), 0);
@@ -1139,6 +1169,7 @@ static void ApplyDisplayPrefs() {
     }
     NewsFontsCommit();
     RefreshSettingsStyles();
+    UpdateProgress();
     if (s_ui.settings != nullptr) {
         lv_obj_invalidate(s_ui.settings);
     }
@@ -1228,6 +1259,8 @@ static void CreateSettingsPanel(lv_obj_t* scr) {
     lv_obj_set_style_radius(panel, 24, 0);
     lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(panel, LV_OBJ_FLAG_HIDDEN);
+    // 面板内起点不参与全局横滑导航：避免按面板按钮时被识别成横滑而提前松手/派发 vk_prev。
+    lv_obj_add_flag(panel, kTouchUiOwnsHorizontalDrag);
     DisableScroll(panel);
     s_ui.settings = panel;
 
@@ -1510,8 +1543,6 @@ static void OnPower(UiPagePowerEvent event) {
         return;
     }
     if (event == UiPagePowerEvent::PauseViews) {
-        s_drag_feed.active = false;
-        s_drag_article.active = false;
         if (s_ui.scroller != nullptr) {
             EpdSetContentRole(s_ui.scroller, EpdContentRole::Monochrome);
         }
@@ -1532,14 +1563,12 @@ static void OnPower(UiPagePowerEvent event) {
 }
 
 static void OnLeave() {
-    s_drag_feed = ScrollDragState{};
-    s_drag_article = ScrollDragState{};
-    s_anchor_valid = false;
-    s_anchor_doc_y = 0;
-    s_scroll_guard = false;
     s_settings_open = false;
     s_row_h = kRowMinH;
     s_article_gap = 14;
+    s_feed_view_h = 0;
+    s_article_view_h = 0;
+    s_list_page_rows = 1;
     NewsImageCancelAll();
     EpdSetUiScrolling(false);
     s_ui = NewsUiState{};
@@ -1565,97 +1594,7 @@ static void OnLeave() {
     NewsFontsRelease();
 }
 
-static void OnFeedScrollBegin(lv_event_t* e) {
-    (void)e;
-    if (s_scroll_guard || s_ui.scroller == nullptr) {
-        return;
-    }
-    const lv_coord_t start = lv_obj_get_scroll_y(s_ui.scroller);
-    s_drag_feed.start_y = start;
-    s_drag_feed.last_y = start;
-    s_drag_feed.active = true;
-    HideAnchor();  // 拖动期间隐藏旧标记，松手后再按新边界显示
-    FastScrollBegin(s_ui.scroller);
-}
-
-static void OnFeedScrollEnd(lv_event_t* e) {
-    (void)e;
-    if (s_scroll_guard || !s_drag_feed.active) {
-        return;
-    }
-    s_drag_feed.active = false;
-    FastScrollEnd(s_ui.scroller);
-    lv_obj_t* sc = s_ui.scroller;
-    if (sc == nullptr) {
-        return;
-    }
-    const int row_h = std::max<int>(1, s_row_h);
-    const int cur = lv_obj_get_scroll_y(sc);
-    const int max_scroll = std::max(0, cur + static_cast<int>(lv_obj_get_scroll_bottom(sc)));
-    // 松手后吸附到行边界，避免停在半行；墨屏上整行对齐更易辨认。
-    int snap = ((cur + row_h / 2) / row_h) * row_h;
-    if (snap > max_scroll) {
-        snap = max_scroll;
-    }
-    if (snap != cur) {
-        JumpToY(sc, static_cast<lv_coord_t>(snap));
-    }
-    UpdateRowWindow(false);
-    const int moved = cur - static_cast<int>(s_drag_feed.start_y);
-    if (moved >= row_h / 2 || moved <= -row_h / 2) {
-        const lv_coord_t view_h = lv_obj_get_height(sc);
-        const int old_bottom_line =
-            ((static_cast<int>(s_drag_feed.start_y) + static_cast<int>(view_h)) / row_h) * row_h;
-        ShowAnchorAt(static_cast<lv_coord_t>(old_bottom_line));
-    } else {
-        HideAnchor();
-    }
-    UpdateAnchorPosition();
-}
-
-static void OnArticleScrollBegin(lv_event_t* e) {
-    (void)e;
-    if (s_scroll_guard || s_ui.article == nullptr) {
-        return;
-    }
-    const lv_coord_t start = lv_obj_get_scroll_y(s_ui.article);
-    s_drag_article.start_y = start;
-    s_drag_article.last_y = start;
-    s_drag_article.active = true;
-    HideAnchor();
-    FastScrollBegin(s_ui.article);
-}
-
-static void OnArticleScrollEnd(lv_event_t* e) {
-    (void)e;
-    if (s_scroll_guard || !s_drag_article.active) {
-        return;
-    }
-    s_drag_article.active = false;
-    FastScrollEnd(s_ui.article);
-    lv_obj_t* view = s_ui.article;
-    if (view == nullptr) {
-        return;
-    }
-    const int line_h = std::max<int>(1, BodyFont()->line_height);
-    const int cur = lv_obj_get_scroll_y(view);
-    const int moved = cur - static_cast<int>(s_drag_article.start_y);
-    if (moved >= line_h / 2 || moved <= -line_h / 2) {
-        const int view_h = static_cast<int>(lv_obj_get_height(view));
-        ShowAnchorAt(ArticleAnchorDocY(view, static_cast<int>(s_drag_article.start_y), view_h));
-    } else {
-        HideAnchor();
-    }
-    UpdateAnchorPosition();
-}
-
-static void OnArticleScroll(lv_event_t* e) {
-    if (lv_event_get_code(e) == LV_EVENT_SCROLL) {
-        UpdateAnchorPosition();
-    }
-}
-
-// 列表翻页：按行步进、留 1 行重叠作上下文锚点，翻完对齐到行顶；在旧屏已读边界打标记。
+// 列表整页翻动：每页恰好是一屏整条新闻（rows_per_page 条），页首对齐、无重叠、不截断。
 static bool FeedPage(int direction) {
     lv_obj_t* sc = s_ui.scroller;
     if (sc == nullptr) {
@@ -1663,67 +1602,107 @@ static bool FeedPage(int direction) {
     }
     lv_obj_update_layout(sc);
     const int row_h = std::max<int>(1, s_row_h);
-    const int cur = lv_obj_get_scroll_y(sc);
-    const int view_h = lv_obj_get_height(sc);
-    const int max_scroll = std::max(0, cur + static_cast<int>(lv_obj_get_scroll_bottom(sc)));
-    const int rows_per_view = std::max(1, view_h / row_h);
-    const int step_rows = std::max(1, rows_per_view - 1);
-    const int cur_row = (cur + row_h / 2) / row_h;
-    int target = (cur_row + direction * step_rows) * row_h;
-    if (target < 0) {
-        target = 0;
+    const int rows = std::max<int>(1, s_list_page_rows);
+    const int pages = s_view_count > 0 ? (static_cast<int>(s_view_count) + rows - 1) / rows : 0;
+    if (pages <= 0) {
+        return direction < 0 ? false : true;
     }
-    if (target > max_scroll) {
-        target = max_scroll;
+    const int cur = static_cast<int>(lv_obj_get_scroll_y(sc));
+    const int stride = rows * row_h;
+    const int page = std::clamp((cur + stride / 2) / stride, 0, pages - 1);
+    const int next = page + direction;
+    ESP_LOGD(kLogTag, "feed page dir=%d page=%d/%d rows=%d cur=%d next=%d", direction, page + 1, pages, rows, cur, next);
+    if (next < 0) {
+        return false;
     }
-    if (target == cur) {
-        return direction > 0;
+    if (next >= pages) {
+        return true;  // 已是最后一页：向下继续翻保持吞键
     }
-    const int old_bottom_line = ((cur + view_h) / row_h) * row_h;
-    JumpToY(sc, static_cast<lv_coord_t>(target));
+    JumpToY(sc, static_cast<lv_coord_t>(next * stride));
     UpdateRowWindow(false);
-    const int delta = target - cur;
-    if (delta >= row_h / 2 || delta <= -row_h / 2) {
-        ShowAnchorAt(static_cast<lv_coord_t>(old_bottom_line));
-    } else {
-        HideAnchor();
-    }
-    UpdateAnchorPosition();
+    UpdateProgress();
     return true;
 }
 
-// 文章翻页：留 3 行重叠；在旧屏最后一行文字下沿打标记。
+// 阅读页滚到当前文章末尾后继续下翻：在当前视图列表里找到本篇的下一篇并打开（回到顶部）。
+static bool OpenNextArticle() {
+    if (!s_article_ready || s_article_id[0] == '\0') {
+        ESP_LOGD(kLogTag, "next article skipped: article not ready");
+        return true;  // 加载中/失败页不跳篇，保持吞键
+    }
+    auto index = NewsIndexSnapshot();
+    if (index == nullptr) {
+        return true;
+    }
+    for (size_t i = 0; i + 1 < s_view_count; ++i) {
+        const uint16_t item_index = s_view_ids[i];
+        if (item_index < index->count && std::strcmp(index->items[item_index].id, s_article_id) == 0) {
+            ESP_LOGI(kLogTag, "open next article: pos %u -> %u (count=%u)", static_cast<unsigned>(i),
+                     static_cast<unsigned>(i + 1), static_cast<unsigned>(s_view_count));
+            OpenArticle(static_cast<int>(i + 1));
+            return true;
+        }
+    }
+    ESP_LOGD(kLogTag, "next article ignored: last article or not in view (article=%s count=%u)", s_article_id,
+             static_cast<unsigned>(s_view_count));
+    return true;  // 已是最后一篇（或已不在当前视图）：保持当前页
+}
+
+// 文章整页翻动：按内容行分页，每页从整行顶部开始；已是最后一页再向下翻自动打开下一篇。
 static bool ArticlePage(int direction) {
     lv_obj_t* view = s_ui.article;
     if (view == nullptr) {
         return false;
     }
-    lv_obj_update_layout(view);
-    const int line_h = std::max<int>(1, BodyFont()->line_height);
-    const int cur = lv_obj_get_scroll_y(view);
-    const int view_h = lv_obj_get_height(view);
-    const int max_scroll = std::max(0, cur + static_cast<int>(lv_obj_get_scroll_bottom(view)));
-    const int step = std::max(line_h, view_h - line_h * 3);
-    int target = cur + direction * step;
-    if (target < 0) {
-        target = 0;
-    }
-    if (target > max_scroll) {
-        target = max_scroll;
-    }
-    if (target == cur) {
+    if (!s_article_ready) {
+        // 加载中/失败页只有一屏：向下翻吞掉，向上翻由调用方回列表。
         return direction > 0;
     }
-    const lv_coord_t anchor_y = ArticleAnchorDocY(view, cur, view_h);
-    JumpToY(view, static_cast<lv_coord_t>(target));
-    const int delta = target - cur;
-    if (delta >= line_h / 2 || delta <= -line_h / 2) {
-        ShowAnchorAt(anchor_y);
-    } else {
-        HideAnchor();
+    std::vector<lv_coord_t> starts;
+    BuildArticlePages(view, starts);
+    const int cur = static_cast<int>(lv_obj_get_scroll_y(view));
+    const int page = FindPageIndex(starts, cur);
+    const int pages = static_cast<int>(starts.size());
+    const int next = page + direction;
+    ESP_LOGD(kLogTag, "article page dir=%d page=%d/%d cur=%d next=%d", direction, page + 1, pages, cur, next);
+    if (next < 0) {
+        return false;
     }
-    UpdateAnchorPosition();
+    if (next >= pages) {
+        return OpenNextArticle();
+    }
+    const lv_coord_t target = starts[static_cast<size_t>(next)];
+    if (target == static_cast<lv_coord_t>(cur)) {
+        return true;
+    }
+    JumpToY(view, target);
+    UpdateProgress();
     return true;
+}
+
+// 手指纵向滑动固定整页翻动：每次翻到完整下一屏（列表一屏条数 / 文章一屏行数）。
+static bool FeedGestureTurn(void* context, int direction) {
+    (void)context;
+    if (s_settings_open || !s_alive || s_view != 0) {
+        return false;
+    }
+    return FeedPage(direction);
+}
+
+static void OnFeedGesture(lv_event_t* e) {
+    ScreenHandlePagedGesture(e, FeedGestureTurn, nullptr);
+}
+
+static bool ArticleGestureTurn(void* context, int direction) {
+    (void)context;
+    if (s_settings_open || !s_alive || s_view != 1) {
+        return false;
+    }
+    return ArticlePage(direction);
+}
+
+static void OnArticleGesture(lv_event_t* e) {
+    ScreenHandlePagedGesture(e, ArticleGestureTurn, nullptr);
 }
 
 static bool OnVkKey(const char* key) {
@@ -1748,6 +1727,11 @@ static bool OnVkKey(const char* key) {
         if (s_ui.article == nullptr) {
             return false;
         }
+        // 横滑返回方向直接回列表，不再要求先滚到顶部；盖板/音量键仍保持“滚到顶再返回”。
+        if (direction < 0 && VkKey_DispatchIsSwipe()) {
+            ShowFeedView();
+            return true;
+        }
         if (direction < 0 && lv_obj_get_scroll_y(s_ui.article) <= 0) {
             ShowFeedView();
             return true;
@@ -1758,6 +1742,17 @@ static bool OnVkKey(const char* key) {
         return false;
     }
     return FeedPage(direction);
+}
+
+// 盖板/按键翻页（Next 动作）经 VkKey_DispatchPage 优先派发到页面；未注册时 vk_next 会被直接丢弃，
+// 页面收不到任何下一次翻页。注册后 NEXT/PREV 的翻页动作与横滑派发走同一 OnVkKey 逻辑。
+static bool OnPageKey(const char* key, bool long_press) {
+    (void)long_press;
+    if (key == nullptr || !s_alive) {
+        return false;
+    }
+    ESP_LOGD(kLogTag, "page key %s", key);
+    return OnVkKey(key);
 }
 
 static void OnScreenLoaded(lv_event_t* e) {
@@ -1861,7 +1856,6 @@ lv_obj_t* NewsFeedScreen::Create() {
     s_last_manual_refresh = 0;
     s_content_w = LV_HOR_RES - 2 * SideInset();
     NewsFontsApply(NewsPrefsFontPx(), NewsPrefsLineSpace());
-    ComputeRowHeight();
 
     ScreenSetIsHome(false);
 
@@ -1947,24 +1941,30 @@ lv_obj_t* NewsFeedScreen::Create() {
     lv_obj_clear_flag(cat_bar, LV_OBJ_FLAG_SCROLL_MOMENTUM);
     s_ui.cat_bar = cat_bar;
 
+    // 底部预留进度条区域：内容区下沿在进度条上方，避免正文与进度条重叠。
+    const lv_coord_t progress_y = LV_VER_RES - kProgressBottomMargin - kProgressH;
+    const lv_coord_t content_bottom = progress_y - kProgressBottomMargin;
     const lv_coord_t content_y = cat_y + cat_h + 4;
-    const lv_coord_t content_h = LV_VER_RES - content_y - 8;
+    const lv_coord_t article_top = cat_y + 4;
+    s_feed_view_h = std::max<lv_coord_t>(0, content_bottom - content_y);
+    s_article_view_h = std::max<lv_coord_t>(0, content_bottom - article_top);
+    ComputeRowHeight();
+    const lv_coord_t content_h = s_feed_view_h;
 
-    // 列表滚动容器：spacer 撑总高度 + 固定 8 行 pool（虚拟列表）
+    // 列表滚动容器：spacer 撑总高度 + 固定 8 行 pool（虚拟列表）。
+    // 关闭 LVGL 自由拖动，改由 LV_EVENT_GESTURE 整页翻动（每页一屏完整条目）。
     lv_obj_t* scroller = lv_obj_create(scr);
     lv_obj_remove_style_all(scroller);
     lv_obj_set_size(scroller, s_content_w, content_h);
     lv_obj_set_pos(scroller, side, content_y);
     lv_obj_set_style_bg_opa(scroller, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(scroller, 0, 0);
-    lv_obj_add_flag(scroller, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(scroller, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(scroller, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(scroller, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_flag(scroller, kTouchUiPagedVerticalDrag, true);
     lv_obj_set_scroll_dir(scroller, LV_DIR_VER);
-    lv_obj_clear_flag(scroller, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_clear_flag(scroller, LV_OBJ_FLAG_SCROLL_MOMENTUM);
-    lv_obj_set_style_width(scroller, 4, LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_color(scroller, UiColorForeground(), LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(scroller, LV_OPA_50, LV_PART_SCROLLBAR);
-    lv_obj_set_style_radius(scroller, 2, LV_PART_SCROLLBAR);
+    lv_obj_set_scrollbar_mode(scroller, LV_SCROLLBAR_MODE_OFF);
     s_ui.scroller = scroller;
 
     lv_obj_t* list_spacer = lv_obj_create(scroller);
@@ -1983,21 +1983,19 @@ lv_obj_t* NewsFeedScreen::Create() {
     // 文章页容器（默认隐藏；占满分类条所在区域，页面进入后隐藏分类条）
     lv_obj_t* article = lv_obj_create(scr);
     lv_obj_remove_style_all(article);
-    lv_obj_set_size(article, s_content_w, LV_VER_RES - (cat_y + 4) - 8);
-    lv_obj_set_pos(article, side, cat_y + 4);
+    lv_obj_set_size(article, s_content_w, s_article_view_h);
+    lv_obj_set_pos(article, side, article_top);
     lv_obj_set_style_bg_opa(article, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(article, 0, 0);
     lv_obj_set_style_pad_row(article, 16, 0);
     lv_obj_set_flex_flow(article, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(article, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_add_flag(article, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(article, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(article, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(article, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_flag(article, kTouchUiPagedVerticalDrag, true);
     lv_obj_set_scroll_dir(article, LV_DIR_VER);
-    lv_obj_clear_flag(article, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_clear_flag(article, LV_OBJ_FLAG_SCROLL_MOMENTUM);
-    lv_obj_set_style_width(article, 4, LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_color(article, UiColorForeground(), LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(article, LV_OPA_50, LV_PART_SCROLLBAR);
-    lv_obj_set_style_radius(article, 2, LV_PART_SCROLLBAR);
+    lv_obj_set_scrollbar_mode(article, LV_SCROLLBAR_MODE_OFF);
     lv_obj_add_flag(article, LV_OBJ_FLAG_HIDDEN);
     s_ui.article = article;
 
@@ -2017,21 +2015,39 @@ lv_obj_t* NewsFeedScreen::Create() {
     s_ui.empty_title = empty_title;
     s_ui.empty_sub = empty_sub;
 
-    // 已读边界标记线：位于内容之上、设置面板之下
-    CreateAnchorMarker(scr);
+    // 底部阅读进度条：整条为浅色轨道，左侧实心部分表示当前页进度（放在设置面板下层，面板展开时被覆盖）。
+    lv_obj_t* progress_track = lv_obj_create(scr);
+    lv_obj_remove_style_all(progress_track);
+    lv_obj_set_pos(progress_track, side, progress_y);
+    lv_obj_set_size(progress_track, s_content_w, kProgressH);
+    lv_obj_set_style_bg_color(progress_track, UiColorForeground(), 0);
+    lv_obj_set_style_bg_opa(progress_track, LV_OPA_20, 0);
+    lv_obj_set_style_radius(progress_track, kProgressH / 2, 0);
+    DisableScroll(progress_track);
+    lv_obj_clear_flag(progress_track, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(progress_track, LV_OBJ_FLAG_HIDDEN);
+    s_ui.progress_track = progress_track;
+
+    lv_obj_t* progress_fill = lv_obj_create(progress_track);
+    lv_obj_remove_style_all(progress_fill);
+    lv_obj_set_pos(progress_fill, 0, 0);
+    lv_obj_set_size(progress_fill, 0, kProgressH);
+    lv_obj_set_style_bg_color(progress_fill, UiColorForeground(), 0);
+    lv_obj_set_style_bg_opa(progress_fill, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(progress_fill, kProgressH / 2, 0);
+    DisableScroll(progress_fill);
+    lv_obj_clear_flag(progress_fill, LV_OBJ_FLAG_CLICKABLE);
+    s_ui.progress_fill = progress_fill;
 
     // 阅读设置面板：覆盖内容区，最后创建保证位于最上层
     CreateSettingsPanel(scr);
 
-    lv_obj_add_event_cb(scroller, OnFeedScrollBegin, LV_EVENT_SCROLL_BEGIN, nullptr);
-    lv_obj_add_event_cb(scroller, OnFeedScrollEnd, LV_EVENT_SCROLL_END, nullptr);
-    lv_obj_add_event_cb(scroller, OnScrollerScroll, LV_EVENT_SCROLL, nullptr);
-    lv_obj_add_event_cb(article, OnArticleScrollBegin, LV_EVENT_SCROLL_BEGIN, nullptr);
-    lv_obj_add_event_cb(article, OnArticleScrollEnd, LV_EVENT_SCROLL_END, nullptr);
-    lv_obj_add_event_cb(article, OnArticleScroll, LV_EVENT_SCROLL, nullptr);
+    lv_obj_add_event_cb(scroller, OnFeedGesture, LV_EVENT_GESTURE, nullptr);
+    lv_obj_add_event_cb(article, OnArticleGesture, LV_EVENT_GESTURE, nullptr);
 
     VkKeyScreenDesc key_desc{NewsFeedScreen::Create, OnVkKey};
     key_desc.on_boot_click = OnBootClick;
+    key_desc.on_page_key = OnPageKey;
     VkKey_AttachScreen(scr, kScreenName, key_desc);
     s_page.Bind(scr, {Update, OnPower, OnLeave, kUpdateIntervalMs});
     lv_obj_add_event_cb(scr, OnScreenLoaded, LV_EVENT_SCREEN_LOADED, nullptr);

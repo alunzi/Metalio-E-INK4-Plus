@@ -374,8 +374,7 @@ flowchart LR
 
 - **idle**：百问等页面经 `PowerNeed` / 音频会话声明保网需求
 - **listening / speaking**：流式 ASR / TTS
-- **OTA**：双槽 `ota_0` / `ota_1`；全屏 `OtaUpgradeScreen`
-  网络升级先擦除目标非运行分区，再建立下载连接；下载后仍校验镜像，成功后才切换启动分区。
+- **固件升级**：仅支持 USB 有线烧录。分区表为单个 10MB `factory` 槽，没有 OTA 槽，网络 / SD 卡升级路径找不到更新分区，处于不可用状态。
 
 SD 卡升级：将适用于本机的应用固件 `Metalio-E-Ink4-Plus.bin` 复制到 SD 卡根目录（不要使用整包 `merged-binary.bin`），插卡后重启设备，在提示框中选择立即升级，等待完成并自动重启。升级期间请勿断电或拔卡；无需连接 Wi-Fi。
 
@@ -420,9 +419,9 @@ docs/                             # 开发说明
 
 | 分区 | 约大小 | 用途 |
 |:---|:---|:---|
-| nvs / otadata / phy_init | 16K / 8K / 4K | NVS、OTA 元数据、PHY |
+| nvs / phy_init | 16K / 4K | NVS、PHY |
 | model | 400K | 模型分区（SPIFFS） |
-| ota_0 / ota_1 | 各 5MB | 双 OTA 应用 |
+| factory | 10MB | 单应用槽（仅 USB 烧录） |
 | resources | 400K | 资源 SPIFFS |
 | font_data | 5MB | UI fontpack（mmap） |
 | coredump | 64K | 崩溃转储 |

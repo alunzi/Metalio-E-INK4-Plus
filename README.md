@@ -373,8 +373,7 @@ After startup, `app_main` returns so the SDK can reclaim its stack. At runtime, 
 
 - **idle**: Baiwen and similar pages declare network needs via `PowerNeed` / audio session
 - **listening / speaking**: streaming ASR / TTS
-- **OTA**: dual slots `ota_0` / `ota_1`; fullscreen `OtaUpgradeScreen`
-  Network OTA erases the inactive target slot before opening the download connection; image validation must succeed before the boot slot is switched.
+- **Firmware update**: USB flashing only. The partition table has a single 10 MB `factory` slot and no OTA slots, so network / SD-card upgrade paths find no update partition and are inactive.
 
 SD card upgrade: copy the application firmware `Metalio-E-Ink4-Plus.bin` for this device to the SD card root (do not use the full `merged-binary.bin` image). Insert the card, restart the device, and confirm the upgrade when prompted. Wait for completion and the automatic restart. Keep the device powered and the card inserted throughout the upgrade. Wi-Fi is not required.
 
@@ -419,9 +418,9 @@ Both boards share one table. See the [partition documentation](partitions/README
 
 | Partition | ~Size | Use |
 |:---|:---|:---|
-| nvs / otadata / phy_init | 16K / 8K / 4K | NVS, OTA meta, PHY |
+| nvs / phy_init | 16K / 4K | NVS, PHY |
 | model | 400K | Model partition (SPIFFS) |
-| ota_0 / ota_1 | 5MB each | Dual OTA apps |
+| factory | 10MB | Single application slot (USB flash only) |
 | resources | 400K | Resource SPIFFS |
 | font_data | 5MB | UI fontpack (mmap) |
 | coredump | 64K | Crash dump |

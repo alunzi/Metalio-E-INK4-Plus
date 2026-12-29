@@ -6,7 +6,9 @@
 
 公共 `sdkconfig.defaults` 统一选择该表，芯片和板级默认配置不再重复覆盖。已有配置的 `CONFIG_PARTITION_TABLE_CUSTOM_FILENAME` 应指向 `partitions/16m.csv`；`CONFIG_PARTITION_TABLE_FILENAME` 由 ESP-IDF 在配置时派生。
 
-该表提供 NVS、OTA 元数据、PHY 初始化、预留模型区、双 OTA 应用槽、图片资源、字体数据和崩溃转储分区。字体包写入 `font_data`，图片资源使用 `resources`。
+该表提供 NVS、PHY 初始化、预留模型区、单个 10MB `factory` 应用槽、图片资源、字体数据和崩溃转储分区。字体包写入 `font_data`，图片资源使用 `resources`。
+
+2026-12-29 起删除原 `otadata` / `ota_0` / `ota_1`，合并为一个 10MB `factory` 分区；固件仅通过 USB 烧录，网络与 SD 卡升级不再可用。给仍使用旧分区表的设备烧录时，必须同时写入新的 `partition-table.bin`（`0x8000`）与应用（`0x80000`）；bootloader 会直接加载 `factory`（`0x9000` 的 NVS 保留不受影响）。
 
 仅维护当前硬件支持的布局。新增布局时按 Flash 容量和用途命名，不使用板型名称或版本目录分类。
 

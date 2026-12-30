@@ -11,6 +11,7 @@
 #include "recorder_screen.h"
 #include "assets/lang_config.h"
 #include "boards/common/board/board.h"
+#include "business/recorder/recorder_playback.h"
 #include "business/recorder/recorder_service.h"
 #include "ui/common/drawing/font/ui_fonts.h"
 #include "ui/common/drawing/ui_theme.h"
@@ -62,6 +63,8 @@ struct RecorderUiState {
     // detail sheet
     lv_obj_t* detail = nullptr;
     lv_obj_t* sheet = nullptr;
+    lv_obj_t* play_btn = nullptr;
+    lv_obj_t* play_lbl = nullptr;
 
     // document viewer
     lv_obj_t* doc_view = nullptr;
@@ -97,6 +100,7 @@ static int64_t s_last_poll_us = 0;
 static std::vector<std::string> s_doc_lines;
 static int s_doc_page_index = 0;
 static int s_doc_page_count = 1;
+static char s_play_text[64] = {};
 
 static void RebuildHome();
 static void UpdateFreeLabel();
@@ -266,7 +270,60 @@ static lv_obj_t* MakeSolidButton(lv_obj_t* parent, lv_coord_t x, lv_coord_t y, l
 
 // ------------------------------------------------------------------ 主页
 
+static bool IsGenericMinutesTitle(const std::string& text) {
+    return text.empty() || text == "会议纪要" || text == "录音转写" || text == "转写结果" || text == "未命名纪要";
+}
+
+static std::string SummarizeTitleText(const std::string& text, size_t max_bytes) {
+    // 折叠换行/连续空白为单空格，避免标题里出现控制字符；按 UTF-8 字符边界截断。
+    std::string out;
+    out.reserve(std::min(text.size(), max_bytes + 8));
+    bool last_space = true;
+    for (size_t i = 0; i < text.size();) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+            if (!last_space && out.size() < max_bytes) {
+                out.push_back(' ');
+                last_space = true;
+            }
+            ++i;
+            continue;
+        }
+        size_t seq = 1;
+        if ((c & 0xE0) == 0xC0) {
+            seq = 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            seq = 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            seq = 4;
+        }
+        if (i + seq > text.size()) {
+            break;
+        }
+        if (out.size() + seq > max_bytes) {
+            break;
+        }
+        out.append(text, i, seq);
+        last_space = false;
+        i += seq;
+    }
+    while (!out.empty() && out.back() == ' ') {
+        out.pop_back();
+    }
+    return out;
+}
+
 static std::string RowTitle(const RecordingItem& item) {
+    // 已转写的录音优先用 AI 生成纪要标题；标题缺失或只是占位词时，用摘要首段粗略代表内容。
+    if (!IsGenericMinutesTitle(item.minutes_title)) {
+        return SummarizeTitleText(item.minutes_title, 72);
+    }
+    if (!IsGenericMinutesTitle(item.summary)) {
+        const std::string excerpt = SummarizeTitleText(item.summary, 72);
+        if (!excerpt.empty()) {
+            return excerpt;
+        }
+    }
     if (item.created.size() >= 16) {
         return "录音 " + item.created.substr(11, 5);
     }
@@ -297,6 +354,8 @@ static void OnRecordClicked(lv_event_t*) {
         EnterRecordingView();
         return;
     }
+    // 录音与播放共用音频硬件，开始录音前先停止本地回放。
+    RecorderPlaybackStopAndWait(500);
     if (!RecorderStart()) {
         const std::string err = RecorderGetError();
         ScreenShowToast(err.empty() ? "无法开始录音" : err.c_str());
@@ -630,6 +689,61 @@ static void OnRecBackClicked(lv_event_t*) {
 
 // ------------------------------------------------------------------ 详情 Sheet
 
+static void FormatClock(uint32_t ms, char* buf, size_t sz) {
+    const unsigned total = ms / 1000u;
+    std::snprintf(buf, sz, "%02u:%02u", total / 60u, total % 60u);
+}
+
+static void RefreshPlayButton(bool force) {
+    if (!s_alive || s_ui.play_btn == nullptr || s_ui.play_lbl == nullptr || s_detail_name.empty()) {
+        return;
+    }
+    RecorderPlaybackInfo info;
+    RecorderPlaybackGetInfo(info);
+    char text[64];
+    if (info.active && info.name == s_detail_name) {
+        char pos[16];
+        char dur[16];
+        FormatClock(info.position_ms, pos, sizeof(pos));
+        FormatClock(info.duration_ms, dur, sizeof(dur));
+        std::snprintf(text, sizeof(text), "停止播放  %s / %s", pos, dur);
+    } else {
+        std::snprintf(text, sizeof(text), "播放录音");
+    }
+    if (!force && std::strcmp(text, s_play_text) == 0) {
+        return;
+    }
+    std::strncpy(s_play_text, text, sizeof(s_play_text) - 1);
+    s_play_text[sizeof(s_play_text) - 1] = '\0';
+    lv_label_set_text(s_ui.play_lbl, s_play_text);
+    lv_obj_center(s_ui.play_lbl);
+}
+
+static void OnDetailPlayClicked(lv_event_t*) {
+    if (!s_alive || s_detail_name.empty()) {
+        return;
+    }
+    RecorderPlaybackInfo info;
+    RecorderPlaybackGetInfo(info);
+    if (info.active && info.name == s_detail_name) {
+        RecorderPlaybackStop();
+    } else {
+        std::string error;
+        if (!RecorderPlaybackStart(s_detail_name, &error)) {
+            ScreenShowToast(error.empty() ? "无法播放录音" : error.c_str());
+        }
+    }
+    RefreshPlayButton(true);
+}
+
+static void AddPlayButton(lv_obj_t* sheet, lv_coord_t y) {
+    lv_obj_t* btn = MakeSolidButton(sheet, 24, y, kSheetW - 48, 76, 22, "播放录音", false, OnDetailPlayClicked);
+    s_ui.play_btn = btn;
+    s_ui.play_lbl = lv_obj_get_child(btn, 0);
+    s_play_text[0] = '\0';
+    RefreshPlayButton(true);
+}
+
 static void OnDetailBackClicked(lv_event_t*) {
     CloseDetail();
 }
@@ -662,6 +776,12 @@ static void OnDetailDeleteClicked(lv_event_t*) {
     ScreenConfirmDelete(s_ui.screen, [name] {
         if (!s_alive) {
             return;
+        }
+        // 正在播放该录音时先停止并等文件句柄关闭，再删除。
+        RecorderPlaybackInfo info;
+        RecorderPlaybackGetInfo(info);
+        if (info.active && info.name == name) {
+            RecorderPlaybackStopAndWait(800);
         }
         if (!RecorderDelete(name)) {
             ScreenShowToast("删除失败（可能正在上传）");
@@ -775,8 +895,12 @@ static void AddCenteredHint(lv_obj_t* parent, lv_coord_t y, const char* text) {
 }
 
 static void CloseDetail() {
+    RecorderPlaybackStop();
     s_detail_open = false;
     s_detail_name.clear();
+    s_ui.play_btn = nullptr;
+    s_ui.play_lbl = nullptr;
+    s_play_text[0] = '\0';
     if (s_ui.detail != nullptr) {
         lv_obj_add_flag(s_ui.detail, LV_OBJ_FLAG_HIDDEN);
     }
@@ -805,8 +929,10 @@ static void BuildDetail() {
         return;
     }
     lv_obj_clean(s_ui.sheet);
+    s_ui.play_btn = nullptr;
+    s_ui.play_lbl = nullptr;
     const bool done = item.cloud == RecordingCloud::Done;
-    const lv_coord_t sheet_h = done ? 832 : 712;
+    const lv_coord_t sheet_h = done ? 880 : 760;
     lv_obj_set_size(s_ui.sheet, kSheetW, sheet_h);
     lv_obj_align(s_ui.sheet, LV_ALIGN_BOTTOM_MID, 0, 0);
 
@@ -834,10 +960,13 @@ static void BuildDetail() {
     MakeInfoRow(info, 73, 73, "时长 / 大小",
                 FormatDuration(item.duration_ms) + " · " + FormatSize(item.size), true);
 
+    // 固件端回放本地 WAV：所有状态都可播放（未上传/上传中/转写中/已转写/失败）。
+    AddPlayButton(s_ui.sheet, 278);
+
     if (done) {
         lv_obj_t* sec = lv_label_create(s_ui.sheet);
         lv_label_set_text(sec, "会议纪要");
-        lv_obj_set_pos(sec, 28, 278);
+        lv_obj_set_pos(sec, 28, 376);
         lv_obj_set_height(sec, 44);
         lv_obj_set_style_text_font(sec, UiFont(UiFontRole::TitleEmphasis), 0);
         lv_obj_set_style_text_color(sec, UiColorForeground(), 0);
@@ -845,12 +974,12 @@ static void BuildDetail() {
 
         lv_obj_t* ai = lv_label_create(s_ui.sheet);
         lv_label_set_text(ai, "AI 整理");
-        lv_obj_align(ai, LV_ALIGN_TOP_RIGHT, -28, 282);
+        lv_obj_align(ai, LV_ALIGN_TOP_RIGHT, -28, 380);
         lv_obj_set_style_text_font(ai, UiFont(UiFontRole::Caption), 0);
         lv_obj_set_style_text_color(ai, UiColorForeground(), 0);
         lv_obj_clear_flag(ai, LV_OBJ_FLAG_CLICKABLE);
 
-        lv_obj_t* mcard = MakeCard(s_ui.sheet, 24, 330, 624, 198, 18);
+        lv_obj_t* mcard = MakeCard(s_ui.sheet, 24, 432, 624, 198, 18);
         lv_obj_t* mtitle = lv_label_create(mcard);
         const std::string m_title = item.minutes_title.empty() ? "会议纪要" : item.minutes_title;
         lv_label_set_text(mtitle, m_title.c_str());
@@ -888,15 +1017,15 @@ static void BuildDetail() {
         lv_obj_set_style_text_color(mcount, UiColorForeground(), 0);
         lv_obj_clear_flag(mcount, LV_OBJ_FLAG_CLICKABLE);
 
-        lv_obj_t* actions = MakeCard(s_ui.sheet, 24, 552, 624, 162, 18);
+        lv_obj_t* actions = MakeCard(s_ui.sheet, 24, 656, 624, 162, 18);
         MakeSheetActionRow(actions, 0, 78, "打开完整纪要", true, OnDetailOpenDocClicked, false);
         MakeSheetActionRow(actions, 78, 78, "删除录音", false, OnDetailDeleteClicked, true);
-        AddCenteredHint(s_ui.sheet, 736, "纪要已保存在 NAS，可在手机或电脑查看并导出 docx");
+        AddCenteredHint(s_ui.sheet, 840, "纪要已保存在 NAS，可在手机或电脑查看并导出 docx");
     } else if (item.cloud == RecordingCloud::Uploading) {
         lv_obj_t* pct = lv_label_create(s_ui.sheet);
         const std::string pct_text = "正在上传 " + std::to_string(item.progress) + "%";
         lv_label_set_text(pct, pct_text.c_str());
-        lv_obj_set_pos(pct, 24, 280);
+        lv_obj_set_pos(pct, 24, 382);
         lv_obj_set_width(pct, 624);
         lv_obj_set_height(pct, 44);
         lv_obj_set_style_text_align(pct, LV_TEXT_ALIGN_CENTER, 0);
@@ -904,7 +1033,7 @@ static void BuildDetail() {
         lv_obj_set_style_text_color(pct, UiColorForeground(), 0);
         lv_obj_clear_flag(pct, LV_OBJ_FLAG_CLICKABLE);
 
-        lv_obj_t* bar = MakeCard(s_ui.sheet, 24, 334, 624, 16, LV_RADIUS_CIRCLE);
+        lv_obj_t* bar = MakeCard(s_ui.sheet, 24, 436, 624, 16, LV_RADIUS_CIRCLE);
         lv_obj_t* fill = lv_obj_create(bar);
         lv_obj_remove_style_all(fill);
         lv_obj_set_pos(fill, 2, 2);
@@ -921,14 +1050,14 @@ static void BuildDetail() {
         DisableScroll(fill);
         lv_obj_clear_flag(fill, LV_OBJ_FLAG_CLICKABLE);
 
-        AddCenteredHint(s_ui.sheet, 372, "请保持联网；也可离开本页，稍后回来查看进度");
-        lv_obj_t* actions = MakeCard(s_ui.sheet, 24, 448, 624, 84, 18);
+        AddCenteredHint(s_ui.sheet, 484, "请保持联网；也可离开本页，稍后回来查看进度");
+        lv_obj_t* actions = MakeCard(s_ui.sheet, 24, 572, 624, 84, 18);
         MakeSheetActionRow(actions, 0, 78, "删除录音", false, OnDetailDeleteClicked, false);
-        AddCenteredHint(s_ui.sheet, 548, "上传过程中删除将被拒绝，请等待上传结束");
+        AddCenteredHint(s_ui.sheet, 670, "上传过程中删除将被拒绝，请等待上传结束");
         lv_obj_t* path = lv_label_create(s_ui.sheet);
         const std::string p = "本地文件：recordings/" + item.name;
         lv_label_set_text(path, p.c_str());
-        lv_obj_set_pos(path, 24, 590);
+        lv_obj_set_pos(path, 24, 704);
         lv_obj_set_width(path, 624);
         lv_obj_set_height(path, LV_SIZE_CONTENT);
         lv_label_set_long_mode(path, LV_LABEL_LONG_DOT);
@@ -939,7 +1068,7 @@ static void BuildDetail() {
     } else if (item.cloud == RecordingCloud::Transcribing) {
         lv_obj_t* state = lv_label_create(s_ui.sheet);
         lv_label_set_text(state, "正在转写并生成纪要…");
-        lv_obj_set_pos(state, 24, 282);
+        lv_obj_set_pos(state, 24, 382);
         lv_obj_set_width(state, 624);
         lv_obj_set_height(state, 44);
         lv_obj_set_style_text_align(state, LV_TEXT_ALIGN_CENTER, 0);
@@ -947,13 +1076,13 @@ static void BuildDetail() {
         lv_obj_set_style_text_color(state, UiColorForeground(), 0);
         lv_obj_clear_flag(state, LV_OBJ_FLAG_CLICKABLE);
 
-        AddCenteredHint(s_ui.sheet, 340, "NAS 正在识别语音并整理会议纪要，通常需要 1～2 分钟。\n可关闭本页稍后回来查看。");
-        lv_obj_t* actions = MakeCard(s_ui.sheet, 24, 448, 624, 84, 18);
+        AddCenteredHint(s_ui.sheet, 440, "NAS 正在识别语音并整理会议纪要，通常需要 1～2 分钟。\n可关闭本页稍后回来查看。");
+        lv_obj_t* actions = MakeCard(s_ui.sheet, 24, 572, 624, 84, 18);
         MakeSheetActionRow(actions, 0, 78, "删除录音", false, OnDetailDeleteClicked, false);
         lv_obj_t* path = lv_label_create(s_ui.sheet);
         const std::string p = "本地文件：recordings/" + item.name;
         lv_label_set_text(path, p.c_str());
-        lv_obj_set_pos(path, 24, 552);
+        lv_obj_set_pos(path, 24, 676);
         lv_obj_set_width(path, 624);
         lv_obj_set_height(path, LV_SIZE_CONTENT);
         lv_label_set_long_mode(path, LV_LABEL_LONG_DOT);
@@ -964,17 +1093,17 @@ static void BuildDetail() {
     } else {
         // 本地待上传 / 失败
         const bool failed = item.cloud == RecordingCloud::Failed;
-        MakeSolidButton(s_ui.sheet, 24, 278, 624, 88, 22, failed ? "重试上传" : "上传并转写", true,
+        MakeSolidButton(s_ui.sheet, 24, 382, 624, 88, 22, failed ? "重试上传" : "上传并转写", true,
                         OnDetailUploadClicked);
-        AddCenteredHint(s_ui.sheet, 378, failed ? (item.error.empty() ? "上次上传失败，请重试" : item.error.c_str())
+        AddCenteredHint(s_ui.sheet, 482, failed ? (item.error.empty() ? "上次上传失败，请重试" : item.error.c_str())
                                                 : "上传后在 NAS 转写为文字并生成会议纪要");
-        lv_obj_t* actions = MakeCard(s_ui.sheet, 24, 448, 624, 84, 18);
+        lv_obj_t* actions = MakeCard(s_ui.sheet, 24, 572, 624, 84, 18);
         MakeSheetActionRow(actions, 0, 78, "删除录音", false, OnDetailDeleteClicked, false);
 
         lv_obj_t* path = lv_label_create(s_ui.sheet);
         const std::string p = "本地文件：recordings/" + item.name;
         lv_label_set_text(path, p.c_str());
-        lv_obj_set_pos(path, 24, 558);
+        lv_obj_set_pos(path, 24, 668);
         lv_obj_set_width(path, 624);
         lv_obj_set_height(path, LV_SIZE_CONTENT);
         lv_label_set_long_mode(path, LV_LABEL_LONG_DOT);
@@ -983,7 +1112,7 @@ static void BuildDetail() {
         lv_obj_set_style_text_color(path, UiColorForeground(), 0);
         lv_obj_clear_flag(path, LV_OBJ_FLAG_CLICKABLE);
 
-        AddCenteredHint(s_ui.sheet, 596, "删除后不可恢复，已生成的纪要不受影响");
+        AddCenteredHint(s_ui.sheet, 706, "删除后不可恢复，已生成的纪要不受影响");
     }
     lv_obj_invalidate(s_ui.sheet);
 }
@@ -1164,6 +1293,11 @@ static void Tick() {
     }
 
     if (s_detail_open) {
+        RefreshPlayButton(false);
+        std::string play_error;
+        if (RecorderPlaybackTakeError(play_error)) {
+            ScreenShowToast(play_error.c_str());
+        }
         const uint32_t rev = RecorderListRevision();
         if (rev != s_detail_rev && (now - s_detail_rebuild_us) > 500000) {
             s_detail_rev = rev;
@@ -1237,6 +1371,7 @@ static void OnScreenUnloaded(lv_event_t* e) {
     if (static_cast<lv_obj_t*>(lv_event_get_target(e)) != s_ui.screen) {
         return;
     }
+    RecorderPlaybackStopAndWait(300);
     s_page.Unbind();
     s_alive = false;
     s_detail_open = false;
@@ -1264,6 +1399,7 @@ lv_obj_t* RecorderScreen::Create() {
     s_last_meter_pattern = -1;
     s_last_rev = 0xFFFFFFFFu;
     s_last_poll_us = 0;
+    s_play_text[0] = '\0';
 
     ScreenSetIsHome(false);
 
@@ -1371,6 +1507,9 @@ lv_obj_t* RecorderScreen::Create() {
     lv_obj_set_style_text_font(mic, &font_awesome_30_1, 0);
     lv_obj_set_style_text_color(mic, UiColorBackground(), 0);
     lv_obj_set_style_transform_scale(mic, 384, 0);
+    // LVGL 变换默认以对象左上角为轴心，绕左上角放大 1.5 倍会使图标整体偏右下；改为绕对象中心缩放。
+    lv_obj_set_style_transform_pivot_x(mic, lv_pct(50), 0);
+    lv_obj_set_style_transform_pivot_y(mic, lv_pct(50), 0);
     lv_obj_center(mic);
     lv_obj_clear_flag(mic, LV_OBJ_FLAG_CLICKABLE);
 

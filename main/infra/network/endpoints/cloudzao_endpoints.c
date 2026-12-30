@@ -4,8 +4,8 @@
 // Production endpoints.
 const char cloudzao_app_store_url[] = "";
 const char cloudzao_app_store_bug_reports_url[] = "";
-const char cloudzao_host[] = "";
-const char cloudzao_ota_url[] = "";
+const char cloudzao_host[] = "https://ai.kiazoldyck.site:56667";
+const char cloudzao_ota_url[] = "https://ai.kiazoldyck.site:56667/config";
 const char cloudzao_profile_url[] = "";
 const char cloudzao_profile_confirm_url[] = "";
 const char cloudzao_profile_rebuild_url[] = "";
@@ -29,9 +29,9 @@ const char cloudzao_dictionaries_url[] = "";
 const char cloudzao_book_tools_url[] = "";
 const char cloudzao_font_pack_download_url[] = "";
 const char cloudzao_path_asr_transcribe[] = "";
-const char cloudzao_path_checklist_items_all[] = "";
-const char cloudzao_path_checklist_item_prefix[] = "";
-const char cloudzao_path_checklist_item_complete_suffix[] = "";
+const char cloudzao_path_checklist_items_all[] = "/api/checklist/items";
+const char cloudzao_path_checklist_item_prefix[] = "/api/checklist/items/";
+const char cloudzao_path_checklist_item_complete_suffix[] = "/complete";
 const char cloudzao_path_weather_latest[] = "";
 const char cloudzao_path_device_settings_tts[] = "";
 const char cloudzao_audiobook_preview_url[] = "";

@@ -8,6 +8,7 @@
 #include "assets/lang_config.h"
 #include "boards/common/audio/audio_codec.h"
 #include "boards/common/board/board.h"
+#include "business/checklist/checklist_service.h"
 #include "business/conversation/activation_polling.h"
 #include "business/conversation/chat_cloud.h"
 #include "sysmgmt/audio/audio_runtime.h"
@@ -168,6 +169,10 @@ void ConversationController::EnsureProtocolReady() {
                             } else {
                                 SetDeviceState(kDeviceStateListening);
                             }
+                        }
+                        // 本轮回答结束：刷新待办缓存，AI 语音新增/完成的待办无需重进页面即可显示
+                        if (!ChecklistIsBusy()) {
+                            ChecklistSubmit(ChecklistOperation::Refresh);
                         }
                     };
                     if (ChatCloudIsYunxin()) {

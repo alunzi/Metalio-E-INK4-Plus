@@ -1,0 +1,6 @@
+.env
+data/
+.testdata/
+.tmpdata/
+__pycache__/
+*.pyc

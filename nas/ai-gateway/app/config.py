@@ -1,0 +1,171 @@
+"""Environment-driven settings for the Metalio AI gateway (N0-N2)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+
+def _env(name: str, default: str = "") -> str:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = _env(name)
+    if not raw:
+        return default
+    return raw.lower() in ("1", "true", "yes", "on")
+
+
+def _env_set(name: str) -> frozenset[str]:
+    raw = _env(name)
+    return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+
+@dataclass(frozen=True)
+class Settings:
+    tz: str = "Asia/Shanghai"
+    public_base_url: str = "https://ai.example.com:8443"
+    ws_public_url: str = ""
+    ws_token: str = ""
+    allowed_device_ids: frozenset[str] = frozenset()
+    admin_token: str = ""
+
+    data_dir: Path = Path("/app/data")
+    max_upload_mb: int = 512
+    max_recording_minutes: int = 240
+    history_turns: int = 6
+
+    llm_provider: str = "auto"
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "deepseek-chat"
+    llm_temperature: float = 0.4
+    llm_max_tokens: int = 800
+    llm_timeout_s: float = 60.0
+
+    asr_provider: str = "auto"
+    asr_model: str = "small"
+    asr_device: str = "cpu"
+    asr_compute_type: str = "int8"
+    asr_language: str = "zh"
+    asr_base_url: str = ""
+    asr_api_key: str = ""
+    asr_api_model: str = "whisper-1"
+
+    tts_provider: str = "auto"
+    tts_voice: str = "zh-CN-XiaoxiaoNeural"
+    tts_base_url: str = ""
+    tts_api_key: str = ""
+    tts_api_model: str = "tts-1"
+    tts_voice_api: str = "alloy"
+    tts_rate: str = "+0%"
+
+    @property
+    def files_dir(self) -> Path:
+        return self.data_dir / "files"
+
+    @property
+    def docs_dir(self) -> Path:
+        return self.data_dir / "documents"
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
+    @property
+    def ws_url(self) -> str:
+        if self.ws_public_url:
+            return self.ws_public_url
+        base = self.public_base_url.rstrip("/")
+        if base.startswith("https://"):
+            base = "wss://" + base[len("https://"):]
+        elif base.startswith("http://"):
+            base = "ws://" + base[len("http://"):]
+        return base + "/ws"
+
+    def resolved_llm_provider(self) -> str:
+        if self.llm_provider != "auto":
+            return self.llm_provider
+        return "openai" if self.llm_api_key else "mock"
+
+    def resolved_asr_provider(self) -> str:
+        if self.asr_provider != "auto":
+            return self.asr_provider
+        try:
+            import faster_whisper  # noqa: F401
+            return "faster_whisper"
+        except Exception:
+            if self.asr_base_url and self.asr_api_key:
+                return "openai"
+            return "mock"
+
+    def resolved_tts_provider(self) -> str:
+        if self.tts_provider != "auto":
+            return self.tts_provider
+        try:
+            import edge_tts  # noqa: F401
+            return "edge"
+        except Exception:
+            if self.tts_base_url and self.tts_api_key:
+                return "openai"
+            return "mock"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings(
+        tz=_env("TZ", "Asia/Shanghai") or "Asia/Shanghai",
+        public_base_url=_env("PUBLIC_BASE_URL", "https://ai.example.com:8443").rstrip("/"),
+        ws_public_url=_env("WS_PUBLIC_URL"),
+        ws_token=_env("WS_TOKEN"),
+        allowed_device_ids=_env_set("ALLOWED_DEVICE_IDS"),
+        admin_token=_env("ADMIN_TOKEN"),
+        data_dir=Path(_env("DATA_DIR", "/app/data")),
+        max_upload_mb=_env_int("MAX_UPLOAD_MB", 512),
+        max_recording_minutes=_env_int("MAX_RECORDING_MINUTES", 240),
+        history_turns=_env_int("HISTORY_TURNS", 6),
+        llm_provider=_env("LLM_PROVIDER", "auto"),
+        llm_base_url=_env("LLM_BASE_URL", "https://api.deepseek.com/v1").rstrip("/"),
+        llm_api_key=_env("LLM_API_KEY"),
+        llm_model=_env("LLM_MODEL", "deepseek-chat"),
+        llm_temperature=_env_float("LLM_TEMPERATURE", 0.4),
+        llm_max_tokens=_env_int("LLM_MAX_TOKENS", 800),
+        llm_timeout_s=_env_float("LLM_TIMEOUT_S", 60.0),
+        asr_provider=_env("ASR_PROVIDER", "auto"),
+        asr_model=_env("ASR_MODEL", "small"),
+        asr_device=_env("ASR_DEVICE", "cpu"),
+        asr_compute_type=_env("ASR_COMPUTE_TYPE", "int8"),
+        asr_language=_env("ASR_LANGUAGE", "zh"),
+        asr_base_url=_env("ASR_BASE_URL").rstrip("/"),
+        asr_api_key=_env("ASR_API_KEY"),
+        asr_api_model=_env("ASR_API_MODEL", "whisper-1"),
+        tts_provider=_env("TTS_PROVIDER", "auto"),
+        tts_voice=_env("TTS_VOICE", "zh-CN-XiaoxiaoNeural"),
+        tts_base_url=_env("TTS_BASE_URL").rstrip("/"),
+        tts_api_key=_env("TTS_API_KEY"),
+        tts_api_model=_env("TTS_API_MODEL", "tts-1"),
+        tts_voice_api=_env("TTS_VOICE_API", "alloy"),
+        tts_rate=_env("TTS_RATE", "+0%"),
+    )

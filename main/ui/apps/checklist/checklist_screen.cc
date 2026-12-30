@@ -1022,8 +1022,13 @@ static void OnScreenLoaded(lv_event_t* e) {
     if (scr != s_ui.screen || !s_screen_alive) {
         return;
     }
-    // 只读 cache；无缓存显示空态，不在本页主动 GET
+    // 先立即显示缓存；随后自动刷新一次，让 AI 语音新增/完成的待办进入页面
     ApplyFromCache();
+    if (Board::GetInstance().IsNetworkReady() && !ChecklistIsBusy() && !AnyWorkerBusy()) {
+        if (SubmitChecklist(ChecklistOperation::Refresh)) {
+            SetStatusText(LangString_TASK_REFRESHING, false);
+        }
+    }
 }
 
 lv_obj_t* ChecklistScreen::Create() {

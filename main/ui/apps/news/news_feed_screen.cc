@@ -41,7 +41,11 @@ static constexpr lv_coord_t kThumbH = 135;
 static constexpr int kRowPool = 8;
 static constexpr size_t kMaxViewItems = 160;  // 虚拟列表最多展示的条目（服务器默认 120）
 static constexpr int kMaxChips = 12;
-static constexpr lv_coord_t kProgressH = 4;  // 底部阅读进度条粗细
+// 底部阅读进度条：I1 单色渲染下 LV_OPA_20 会被画成纯黑，不能用半透明浅色轨道；
+// 改为“黑色描边胶囊 + 内部黑色实心填充”，在 1-bit 与灰度模式下都清晰可辨。
+static constexpr lv_coord_t kProgressH = 8;
+static constexpr lv_coord_t kProgressBorder = 2;
+static constexpr lv_coord_t kProgressInner = kProgressH - 2 * kProgressBorder;
 static constexpr lv_coord_t kProgressBottomMargin = 8;
 
 struct RowUi {
@@ -119,6 +123,10 @@ static bool s_article_loading = false;
 static bool s_article_ready = false;
 static char s_article_error[80] = {};
 static NewsItem s_article_item;
+static bool s_article_measure_pending = false;  // 首帧渲染后延迟复测一次分页（等 LVGL 完成布局）
+static uint32_t s_article_measure_at = 0;
+static int s_last_progress_idx = -1;
+static int s_last_progress_total = -1;
 
 static bool IsZh() {
     return std::strcmp(LangCode, "zh-CN") == 0;
@@ -379,11 +387,47 @@ static void CollectArticleRows(lv_obj_t* obj, const lv_area_t& view_area, int sc
     }
 }
 
-// LVGL 的换行标签创建后要等一次 UPDATE_LAYOUT_COMPLETED 回调才计算真实文本尺寸，并再次标脏父布局；
-// 单次 update_layout 读到的是尚未测量的高度（长文会被误判成 1 页，进度条直接 100%），这里连续跑两轮强制收敛。
+// LVGL 的换行标签创建后要等布局完成回调（LV_EVENT_UPDATE_LAYOUT_COMPLETED）重算文本尺寸，
+// 并再次标脏父布局；只调用一两次 update_layout 在部分场景下（尤其是纯文字长文）仍可能读到
+// 按单行算的旧高度，导致整篇被误判成 1 页、进度条直接 100%。
+// 这里反复标脏列容器并比较高度，直到高度稳定（通常多跑一两轮即可）。
 static void EnsureArticleLayout(lv_obj_t* view) {
+    lv_obj_t* col = lv_obj_get_child(view, 0);
     lv_obj_update_layout(view);
-    lv_obj_update_layout(view);
+    if (col == nullptr) {
+        return;
+    }
+    lv_coord_t prev = lv_obj_get_height(col);
+    for (int i = 0; i < 4; ++i) {
+        lv_obj_mark_layout_as_dirty(col);
+        lv_obj_update_layout(view);
+        const lv_coord_t now = lv_obj_get_height(col);
+        if (now == prev && now > 0) {
+            break;
+        }
+        prev = now;
+    }
+}
+
+// 按直接子项实测高度累加列内容高度（含内边距与行距），不依赖列容器自身可能滞后的缓存高度。
+static int ColumnStackHeight(lv_obj_t* col) {
+    int total = static_cast<int>(lv_obj_get_style_pad_top(col, LV_PART_MAIN));
+    const int row_gap = static_cast<int>(lv_obj_get_style_pad_row(col, LV_PART_MAIN));
+    const uint32_t count = lv_obj_get_child_count(col);
+    int visible = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        lv_obj_t* child = lv_obj_get_child(col, i);
+        if (child == nullptr || lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN)) {
+            continue;
+        }
+        total += static_cast<int>(lv_obj_get_height(child));
+        ++visible;
+    }
+    if (visible > 1) {
+        total += (visible - 1) * row_gap;
+    }
+    total += static_cast<int>(lv_obj_get_style_pad_bottom(col, LV_PART_MAIN));
+    return total;
 }
 
 static void BuildArticlePages(lv_obj_t* view, std::vector<lv_coord_t>& starts) {
@@ -400,9 +444,13 @@ static void BuildArticlePages(lv_obj_t* view, std::vector<lv_coord_t>& starts) {
     }
     const int cur = static_cast<int>(lv_obj_get_scroll_y(view));
     const int pad_bottom = std::max<int>(0, lv_obj_get_style_pad_bottom(col, LV_PART_MAIN));
-    const int content_h = std::max<int>(0, static_cast<int>(lv_obj_get_height(col)) - pad_bottom);
+    const int col_content = std::max<int>(0, static_cast<int>(lv_obj_get_height(col)) - pad_bottom);
+    const int stacked = std::max<int>(0, ColumnStackHeight(col) - pad_bottom);
+    const int content_h = std::max(col_content, stacked);
     const int max_scroll = std::max(0, content_h - view_h);
     if (max_scroll <= 0) {
+        ESP_LOGD(kLogTag, "article pages single view_h=%d col=%d stacked=%d pad=%d",
+                 view_h, static_cast<int>(lv_obj_get_height(col)), stacked, pad_bottom);
         if (pad_bottom != 0) {
             lv_obj_set_style_pad_bottom(col, 0, 0);
         }
@@ -444,6 +492,9 @@ static void BuildArticlePages(lv_obj_t* view, std::vector<lv_coord_t>& starts) {
     if (static_cast<lv_coord_t>(pad_bottom) != extra) {
         lv_obj_set_style_pad_bottom(col, extra, 0);
     }
+    ESP_LOGD(kLogTag, "article pages view_h=%d col=%d stacked=%d content=%d rows=%u pages=%u extra=%d",
+             view_h, static_cast<int>(lv_obj_get_height(col)), stacked, content_h,
+             static_cast<unsigned>(rows.size()), static_cast<unsigned>(starts.size()), static_cast<int>(extra));
 }
 
 static int FindPageIndex(const std::vector<lv_coord_t>& starts, int cur) {
@@ -476,6 +527,11 @@ static void UpdateProgress() {
             const int idx = FindPageIndex(starts, cur);
             const int total = std::max<int>(1, static_cast<int>(starts.size()));
             permille = (idx + 1) * 1000 / total;
+            if (idx != s_last_progress_idx || total != s_last_progress_total) {
+                s_last_progress_idx = idx;
+                s_last_progress_total = total;
+                ESP_LOGI(kLogTag, "article progress %d/%d", idx + 1, total);
+            }
         }
     } else {
         const int rows = std::max<int>(1, s_list_page_rows);
@@ -495,9 +551,10 @@ static void UpdateProgress() {
     }
     lv_obj_clear_flag(s_ui.progress_track, LV_OBJ_FLAG_HIDDEN);
     permille = std::clamp(permille, 0, 1000);
-    lv_coord_t w = static_cast<lv_coord_t>(static_cast<int64_t>(s_content_w) * permille / 1000);
+    const lv_coord_t inner_w = std::max<lv_coord_t>(1, s_content_w - 2 * kProgressBorder);
+    lv_coord_t w = static_cast<lv_coord_t>(static_cast<int64_t>(inner_w) * permille / 1000);
     if (permille > 0) {
-        w = std::max<lv_coord_t>(w, kProgressH);
+        w = std::max<lv_coord_t>(w, kProgressInner);
     }
     lv_obj_set_width(s_ui.progress_fill, w);
 }
@@ -821,6 +878,9 @@ static void RenderArticle() {
     }
     NewsImageCancelAll();
     lv_obj_clean(s_ui.article);
+    s_article_measure_pending = false;
+    s_last_progress_idx = -1;
+    s_last_progress_total = -1;
     const lv_coord_t content_w = s_content_w;
 
     if (s_article_ready) {
@@ -895,6 +955,10 @@ static void RenderArticle() {
                     break;
                 }
                 case NewsBlockType::Image: {
+                    // 服务端把正文首图同时作为封面（cover）返回，这里跳过与封面同一 URL 的图块，避免同图出现两次。
+                    if (item.cover.Valid() && block.image.url == item.cover.url) {
+                        break;
+                    }
                     const lv_coord_t h = ScaledImageHeight(block.image, content_w);
                     CreateImagePlaceholder(col, block.image, content_w, h);
                     if (!block.caption.empty()) {
@@ -931,6 +995,10 @@ static void RenderArticle() {
         }
         MakeLabel(col, source, BodyFont(), false);
         UpdateProgress();
+        // 首帧渲染时换行标签可能还在单行高度；等 LVGL 完成一次完整刷新/布局后再复测一次，
+        // 避免纯文字长文被误判成 1 页（进度条 100%）。
+        s_article_measure_pending = true;
+        s_article_measure_at = lv_tick_get() + 200;
         return;
     }
 
@@ -991,6 +1059,9 @@ static void ShowFeedView() {
     s_article_ready = false;
     s_article_error[0] = '\0';
     s_article_item = NewsItem{};
+    s_article_measure_pending = false;
+    s_last_progress_idx = -1;
+    s_last_progress_total = -1;
     NewsImageCancelAll();
     if (s_ui.article != nullptr) {
         lv_obj_add_flag(s_ui.article, LV_OBJ_FLAG_HIDDEN);
@@ -1495,6 +1566,12 @@ static void Update() {
         return;
     }
     NewsImagePoll();
+    if (s_article_measure_pending && static_cast<int32_t>(lv_tick_get() - s_article_measure_at) >= 0) {
+        s_article_measure_pending = false;
+        if (s_view == 1 && s_article_ready) {
+            UpdateProgress();
+        }
+    }
     if (s_request != nullptr && s_request->completed.load(std::memory_order_acquire)) {
         s_refreshing = false;
         if (!s_request->ok) {
@@ -1591,6 +1668,9 @@ static void OnLeave() {
     s_article_ready = false;
     s_article_error[0] = '\0';
     s_article_item = NewsItem{};
+    s_article_measure_pending = false;
+    s_last_progress_idx = -1;
+    s_last_progress_total = -1;
     NewsFontsRelease();
 }
 
@@ -2020,8 +2100,10 @@ lv_obj_t* NewsFeedScreen::Create() {
     lv_obj_remove_style_all(progress_track);
     lv_obj_set_pos(progress_track, side, progress_y);
     lv_obj_set_size(progress_track, s_content_w, kProgressH);
-    lv_obj_set_style_bg_color(progress_track, UiColorForeground(), 0);
-    lv_obj_set_style_bg_opa(progress_track, LV_OPA_20, 0);
+    lv_obj_set_style_bg_opa(progress_track, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(progress_track, kProgressBorder, 0);
+    lv_obj_set_style_border_color(progress_track, UiColorForeground(), 0);
+    lv_obj_set_style_border_opa(progress_track, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(progress_track, kProgressH / 2, 0);
     DisableScroll(progress_track);
     lv_obj_clear_flag(progress_track, LV_OBJ_FLAG_CLICKABLE);
@@ -2030,11 +2112,11 @@ lv_obj_t* NewsFeedScreen::Create() {
 
     lv_obj_t* progress_fill = lv_obj_create(progress_track);
     lv_obj_remove_style_all(progress_fill);
-    lv_obj_set_pos(progress_fill, 0, 0);
-    lv_obj_set_size(progress_fill, 0, kProgressH);
+    lv_obj_set_pos(progress_fill, kProgressBorder, kProgressBorder);
+    lv_obj_set_size(progress_fill, 0, kProgressInner);
     lv_obj_set_style_bg_color(progress_fill, UiColorForeground(), 0);
     lv_obj_set_style_bg_opa(progress_fill, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(progress_fill, kProgressH / 2, 0);
+    lv_obj_set_style_radius(progress_fill, kProgressInner / 2, 0);
     DisableScroll(progress_fill);
     lv_obj_clear_flag(progress_fill, LV_OBJ_FLAG_CLICKABLE);
     s_ui.progress_fill = progress_fill;

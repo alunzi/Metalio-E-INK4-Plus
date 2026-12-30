@@ -269,20 +269,36 @@ void PersistIndexLocked() {
         return;
     }
     const std::string temp = std::string(SD_PATH_RECORDINGS) + "/.recorder.json.tmp";
+    SdAccessTransaction tx;
+    if (!tx) {
+        cJSON_free(printed);
+        ESP_LOGW(kTag, "operation=persist stage=access result=failed");
+        return;
+    }
     FILE* file = fopen(temp.c_str(), "wb");
+    bool written = false;
     if (file != nullptr) {
         const size_t len = std::strlen(printed);
-        const bool ok = fwrite(printed, 1, len, file) == len && fflush(file) == 0;
-        fclose(file);
-        if (ok) {
-            rename(temp.c_str(), IndexPath().c_str());
-        } else {
-            unlink(temp.c_str());
+        written = fwrite(printed, 1, len, file) == len && fflush(file) == 0 && fsync(fileno(file)) == 0;
+        if (fclose(file) != 0) {
+            written = false;
         }
     } else {
         ESP_LOGW(kTag, "operation=persist stage=open result=failed errno=%d", errno);
     }
     cJSON_free(printed);
+    if (!written) {
+        unlink(temp.c_str());
+        ESP_LOGW(kTag, "operation=persist stage=write result=failed");
+        return;
+    }
+    // FatFs 的 rename 不会覆盖已存在的目标（返回 FR_EXIST），直接用 rename 会导致索引只在首次创建成功。
+    // 这里走带备份回滚的原子替换，保证每次云端状态变化都能落盘。
+    const SdCommitResult committed = SdCommitFile(temp, IndexPath(), true);
+    if (committed != SdCommitResult::Ok) {
+        unlink(temp.c_str());
+        ESP_LOGW(kTag, "operation=persist stage=commit result=failed code=%d", static_cast<int>(committed));
+    }
 }
 
 void RefreshListLocked() {

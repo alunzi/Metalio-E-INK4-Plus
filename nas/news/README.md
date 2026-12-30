@@ -108,7 +108,7 @@ curl -s http://192.168.31.118:8080/api/news/today | python3 -m json.tool | head 
 - `NEWS_THUMB_WIDTH` / `NEWS_THUMB_MAX_KB`（默认 320 / 30）：列表缩略图（4:3 裁剪）；正文图见 `NEWS_IMAGE_WIDTH` / `NEWS_IMAGE_MAX_KB`。
 - `NEWS_ARCHIVE_DAYS`（默认 7，1–30）：往期保留天数（含今天），过期清理；旧变量 `NEWS_RETENTION_DAYS` 仍兼容读取。
 - `NEWS_EXTRACT_CONCURRENCY` / `NEWS_IMAGE_CONCURRENCY` / `AI_CONCURRENCY`：默认 8 / 4 / 6。
-- `ADMIN_TOKEN`：`POST /api/news/refresh` 的 `X-Admin-Token`；留空则不校验（仅内网使用）。
+- `ADMIN_TOKEN`：`POST /api/news/refresh` 的 `X-Admin-Token`；留空则不校验（仅内网使用）。设备端今日头条页右上角「重新抓取」会用固件内置令牌（`cloudzao_endpoints.c` 的 `cloudzao_news_admin_token`，当前为 `6608646b635d051a35d574423bc52da4`）调用该接口，**修改 `.env` 后需 `docker compose up -d` 重建容器生效**；换令牌时两端同步改。
 
 ## 接口
 

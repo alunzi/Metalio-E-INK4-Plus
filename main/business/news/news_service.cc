@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <dirent.h>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -10,6 +11,10 @@
 
 #include <cJSON.h>
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
+#include <freertos/task.h>
+#include <unistd.h>
 
 #include "news_service.h"
 #include "assets/lang_config.h"
@@ -19,6 +24,7 @@
 #include "infra/network/http/api_http.h"
 #include "infra/storage/file_write.h"
 #include "infra/storage/sd_paths.h"
+#include "infra/tasks/task_create.h"
 #include "sysmgmt/power/policy/power_policy.h"
 #include "sysmgmt/tasks/task_executor.h"
 
@@ -33,6 +39,7 @@ static std::mutex s_index_mu;
 static NewsIndexPtr s_index;
 static std::atomic<uint32_t> s_index_revision{0};
 static std::atomic<bool> s_refresh_busy{false};
+static std::atomic<bool> s_refetch_busy{false};
 static bool s_cache_attempted = false;
 
 static std::mutex s_article_mu;
@@ -108,6 +115,10 @@ static bool ParseJsonPsram(const char* data, size_t len, Fn&& fn) {
     if (data == nullptr || len == 0) {
         return false;
     }
+    // cJSON 的分配钩子是全局状态；并发解析（索引刷新/重新抓取/文章加载）必须串行，
+    // 否则一边切到 PSRAM 钩子另一边的 cJSON_Delete 会用错 free。
+    static std::mutex s_json_mu;
+    std::lock_guard<std::mutex> json_lock(s_json_mu);
     cJSON_InitHooks(&s_psram_hooks);
     cJSON* root = cJSON_ParseWithLengthOpts(data, len + 1, nullptr, true);
     bool ok = false;
@@ -377,6 +388,71 @@ static void PublishIndex(NewsIndexPtr next) {
     s_index_revision.fetch_add(1, std::memory_order_release);
 }
 
+// 版次变化（跨天或同日重新生成）后清掉旧文章缓存：同一天重新抓取时文章 ID 会复用，
+// 内容却可能已变，继续用旧缓存会张冠李戴。只动 articles/，图片仍由 24MB LRU 上限管理。
+static void PruneArticleCache(const char* keep_date, bool purge_same_day) {
+    if (keep_date == nullptr || std::strlen(keep_date) != 10 || keep_date[4] != '-' || keep_date[7] != '-') {
+        return;
+    }
+    char day[9] = {};
+    day[0] = keep_date[0];
+    day[1] = keep_date[1];
+    day[2] = keep_date[2];
+    day[3] = keep_date[3];
+    day[4] = keep_date[5];
+    day[5] = keep_date[6];
+    day[6] = keep_date[8];
+    day[7] = keep_date[9];
+    SdAccessTransaction access;
+    if (!access) {
+        return;
+    }
+    DIR* dir = opendir(SD_PATH_NEWS_ARTICLES);
+    if (dir == nullptr) {
+        return;
+    }
+    struct dirent* item = nullptr;
+    while ((item = readdir(dir)) != nullptr) {
+        const char* name = item->d_name;
+        const size_t len = std::strlen(name);
+        if (len < 14 || len >= 32 || std::strcmp(name + len - 5, ".json") != 0) {
+            continue;
+        }
+        const bool same_day = name[8] == '-' && std::memcmp(name, day, 8) == 0;
+        if (same_day && !purge_same_day) {
+            continue;
+        }
+        char path[96] = {};
+        std::snprintf(path, sizeof(path), SD_PATH_NEWS_ARTICLES "/%s", name);
+        unlink(path);
+    }
+    closedir(dir);
+}
+
+// 发布新索引并按需要清理过期文章缓存；持久化 index-today.json。
+static void PublishFetchedIndex(NewsIndexPtr index, const std::string& body, bool persist) {
+    NewsIndexPtr previous = NewsIndexSnapshot();
+    bool same_day = false;
+    bool changed = true;
+    if (previous != nullptr) {
+        same_day = std::strcmp(previous->date, index->date) == 0;
+        changed = !(same_day && std::strcmp(previous->updated_at, index->updated_at) == 0);
+    }
+    char keep_date[16] = {};
+    CopyText(keep_date, sizeof(keep_date), index->date);
+    PublishIndex(std::move(index));
+    if (persist) {
+        SdAccessTransaction access;
+        if (access && SdEnsureDirectory(SD_PATH_NEWS) == 1) {
+            WriteFileAtomic(SD_PATH_NEWS "/index-today.json", reinterpret_cast<const uint8_t*>(body.data()),
+                            body.size());
+        }
+    }
+    if (changed) {
+        PruneArticleCache(keep_date, same_day);
+    }
+}
+
 NewsIndexPtr NewsIndexSnapshot() {
     std::lock_guard<std::mutex> lock(s_index_mu);
     return s_index;
@@ -489,14 +565,7 @@ static void RunRefresh(const std::shared_ptr<NewsRequestState>& state) {
         finish(false, LangString_TASK_PARSE_FAIL);
         return;
     }
-    PublishIndex(std::move(index));
-    {
-        SdAccessTransaction access;
-        if (access && SdEnsureDirectory(SD_PATH_NEWS) == 1) {
-            WriteFileAtomic(SD_PATH_NEWS "/index-today.json", reinterpret_cast<const uint8_t*>(body.data()),
-                            body.size());
-        }
-    }
+    PublishFetchedIndex(std::move(index), body, true);
     finish(true, nullptr);
 }
 
@@ -513,6 +582,175 @@ NewsRequest NewsRefreshAsync() {
     }
     s_refresh_busy.store(false, std::memory_order_release);
     return {};
+}
+
+// ------------------------------ manual refetch (NAS re-run) ------------------------------
+
+struct RefetchWorkerArg {
+    NewsRefetchPtr state;
+};
+
+static void RefetchTask(void* raw) {
+    {
+        std::unique_ptr<RefetchWorkerArg> arg(static_cast<RefetchWorkerArg*>(raw));
+        const NewsRefetchPtr state = arg->state;
+        arg.reset();
+        const auto finish = [&](bool ok, const char* error) {
+            if (!ok && error != nullptr) {
+                SetError(state->error, sizeof(state->error), error);
+            }
+            state->ok = ok;
+            state->completed.store(true, std::memory_order_release);
+            s_refetch_busy.store(false, std::memory_order_release);
+        };
+        PowerNeedHold hold(PowerNeed::OtaDownload);
+        if (!Board::GetInstance().EnsureNetworkReady()) {
+            finish(false, LangString_TASK_NET_NOT_READY);
+        } else {
+            auto network = Board::GetInstance().GetNetwork();
+            if (network == nullptr) {
+                finish(false, LangString_TASK_NO_NETWORK);
+            } else {
+                char base_date[16] = {};
+                char base_updated[40] = {};
+                bool had_index = false;
+                if (auto current = NewsIndexSnapshot()) {
+                    had_index = true;
+                    CopyText(base_date, sizeof(base_date), current->date);
+                    CopyText(base_updated, sizeof(base_updated), current->updated_at);
+                }
+                // 本地尚无索引（例如首次打开且还没拉到）时先取一次现有版次做基线，
+                // 否则轮询第一次读到旧版就会被误判成"抓取完成"。
+                if (!had_index) {
+                    auto probe = network->CreateHttp(0);
+                    if (probe != nullptr) {
+                        probe->SetTimeout(kHttpTimeoutMs);
+                        ApiApplyCommonHeaders(probe);
+                        if (probe->Open("GET", IndexUrl().c_str())) {
+                            const int probe_status = probe->GetStatusCode();
+                            std::string probe_body = probe->ReadAll();
+                            probe->Close();
+                            if (probe_status == 200 && !probe_body.empty() &&
+                                probe_body.size() <= kMaxIndexBytes) {
+                                auto baseline = MakeIndex();
+                                if (baseline != nullptr) {
+                                    NewsIndex* raw_base = const_cast<NewsIndex*>(baseline.get());
+                                    if (ParseJsonPsram(probe_body.data(), probe_body.size(),
+                                                       [raw_base](const cJSON* root) {
+                                                           return ParseIndexRoot(root, *raw_base);
+                                                       })) {
+                                        had_index = true;
+                                        CopyText(base_date, sizeof(base_date), baseline->date);
+                                        CopyText(base_updated, sizeof(base_updated), baseline->updated_at);
+                                    }
+                                }
+                            }
+                        } else {
+                            probe->Close();
+                        }
+                    }
+                }
+                bool post_ok = false;
+                const char* post_error = LangString_TASK_REQUEST_FAIL;
+                {
+                    auto http = network->CreateHttp(0);
+                    if (http == nullptr) {
+                        post_error = LangString_TASK_CONN_FAIL;
+                    } else {
+                        http->SetTimeout(kHttpTimeoutMs);
+                        ApiApplyCommonHeaders(http);
+                        http->SetHeader("X-Admin-Token", cloudzao_news_admin_token);
+                        // 必须显式给请求体/Content-Length：HttpClient 对无 body 的 POST
+                        // 会发 Transfer-Encoding: chunked 但不发结束块，服务端会一直等。
+                        http->SetHeader("Content-Type", "application/json");
+                        http->SetContent(std::string("{}"));
+                        if (http->Open("POST", cloudzao_news_refresh_url)) {
+                            const int status = http->GetStatusCode();
+                            http->ReadAll();
+                            http->Close();
+                            if (status == 200 || status == 202 || status == 409) {
+                                post_ok = true;  // 409 = NAS 已在抓取，同样等新版本发布
+                            } else if (status == 401 || status == 403) {
+                                post_error = "重新抓取鉴权失败，请检查 NAS 的 ADMIN_TOKEN";
+                            }
+                        }
+                    }
+                }
+                if (!post_ok) {
+                    finish(false, post_error);
+                } else {
+                    const std::string url = IndexUrl();
+                    bool done = false;
+                    // NAS 抓取 120 条 + AI 精排通常 1~2 分钟；最多等 4 分钟。
+                    for (int attempt = 0; attempt < 60 && !done; ++attempt) {
+                        vTaskDelay(pdMS_TO_TICKS(4000));
+                        auto poll = network->CreateHttp(0);
+                        if (poll == nullptr) {
+                            continue;
+                        }
+                        poll->SetTimeout(kHttpTimeoutMs);
+                        ApiApplyCommonHeaders(poll);
+                        if (!poll->Open("GET", url.c_str())) {
+                            poll->Close();
+                            continue;
+                        }
+                        const int status = poll->GetStatusCode();
+                        std::string body = poll->ReadAll();
+                        poll->Close();
+                        if (status != 200 || body.empty() || body.size() > kMaxIndexBytes) {
+                            continue;
+                        }
+                        auto index = MakeIndex();
+                        if (index == nullptr) {
+                            continue;
+                        }
+                        NewsIndex* raw_index = const_cast<NewsIndex*>(index.get());
+                        if (!ParseJsonPsram(body.data(), body.size(),
+                                            [raw_index](const cJSON* root) {
+                                                return ParseIndexRoot(root, *raw_index);
+                                            })) {
+                            continue;
+                        }
+                        const bool changed = !had_index || std::strcmp(base_date, index->date) != 0 ||
+                                             std::strcmp(base_updated, index->updated_at) != 0;
+                        if (!changed) {
+                            continue;
+                        }
+                        PublishFetchedIndex(std::move(index), body, true);
+                        finish(true, nullptr);
+                        done = true;
+                    }
+                    if (!done) {
+                        finish(false, "重新抓取超时，请稍后刷新");
+                    }
+                }
+            }
+        }
+    }
+    vTaskDeleteWithCaps(nullptr);
+}
+
+NewsRefetchPtr NewsRefetchAsync() {
+    if (s_refetch_busy.exchange(true, std::memory_order_acq_rel)) {
+        return {};
+    }
+    try {
+        auto state = std::make_shared<NewsRefetchState>();
+        auto arg = std::make_unique<RefetchWorkerArg>();
+        arg->state = state;
+        if (FirmwareCreateTask(RefetchTask, "news_refetch", 12288, arg.get(), tskIDLE_PRIORITY + 2, nullptr,
+                               tskNO_AFFINITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+            arg.release();
+            return state;
+        }
+    } catch (const std::bad_alloc&) {
+    }
+    s_refetch_busy.store(false, std::memory_order_release);
+    return {};
+}
+
+bool NewsRefetchBusy() {
+    return s_refetch_busy.load(std::memory_order_acquire);
 }
 
 // ------------------------------ article service ------------------------------

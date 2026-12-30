@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -73,8 +74,13 @@ struct NewsUiState {
     lv_obj_t* screen = nullptr;
     lv_obj_t* header = nullptr;
     lv_obj_t* title = nullptr;
-    lv_obj_t* right_btn = nullptr;
+    lv_obj_t* seg = nullptr;          // 页头刷新分段控件外框（更新 | 重新抓取）
+    lv_obj_t* right_btn = nullptr;    // 左段：拉取最新索引
+    lv_obj_t* right_icon = nullptr;
     lv_obj_t* right_lbl = nullptr;
+    lv_obj_t* refetch_btn = nullptr;  // 右段：让 NAS 重新抓取
+    lv_obj_t* refetch_lbl = nullptr;
+    lv_obj_t* article_meta = nullptr; // 文章页显示来源·分类
     lv_obj_t* cat_bar = nullptr;
     lv_obj_t* scroller = nullptr;
     lv_obj_t* spacer = nullptr;
@@ -113,6 +119,8 @@ static lv_coord_t s_content_w = 0;
 static lv_coord_t s_feed_scroll_y = 0;
 static NewsRequest s_request;
 static bool s_refreshing = false;
+static NewsRefetchPtr s_refetch_req;
+static bool s_refetching = false;
 static char s_error[80] = {};
 static char s_right_text[96] = {};
 static uint32_t s_last_manual_refresh = 0;
@@ -1463,6 +1471,42 @@ static void OnEmptyRefreshClicked(lv_event_t* e) {
     UpdateEmptyState();
 }
 
+// 真正让 NAS 重新抓取源站：POST /api/news/refresh，随后后台轮询新索引。
+static void StartRefetch() {
+    if (s_refetching || NewsRefetchBusy()) {
+        return;
+    }
+    auto request = NewsRefetchAsync();
+    if (!request) {
+        ScreenShowToast(IsZh() ? "无法开始重新抓取" : "Unable to start refetch");
+        return;
+    }
+    s_refetch_req = std::move(request);
+    s_refetching = true;
+    s_error[0] = '\0';
+    UpdateHeader();
+    ScreenShowToast(IsZh() ? "已通知 NAS 重新抓取，约需 1~2 分钟" : "NAS refetch started (1-2 min)");
+}
+
+static void OnRefetchClicked(lv_event_t* e) {
+    (void)e;
+    if (s_view != 0) {
+        return;
+    }
+    if (s_refetching || NewsRefetchBusy()) {
+        ScreenShowToast(IsZh() ? "正在重新抓取，请稍候" : "Refetch in progress");
+        return;
+    }
+    ScreenDialogAction actions[] = {
+        {IsZh() ? "开始重新抓取" : "Start refetch", [] { StartRefetch(); }},
+        {LangString_COMMON_CANCEL, {}},
+    };
+    ScreenShowChoiceDialog(s_ui.screen,
+                           IsZh() ? "让 NAS 重新抓取新闻？\n会重新抓取源站并由 AI 重排，约需 1～2 分钟"
+                                  : "Refetch news on NAS?\nRe-crawls sources and re-ranks with AI (1-2 min)",
+                           actions, 2);
+}
+
 static void OnRefreshClicked(lv_event_t* e) {
     (void)e;
     if (s_view != 0) {
@@ -1507,47 +1551,98 @@ static void StartRefresh(bool manual) {
     }
 }
 
-static void UpdateHeader() {
-    if (!s_alive || s_ui.right_lbl == nullptr) {
+// 统一分段按钮的状态样式：进行中的一段整段反白，另一段保持白底描边。
+static void StyleSegment(lv_obj_t* box, lv_obj_t* label, lv_obj_t* icon, bool inverted, bool clickable) {
+    if (box == nullptr || label == nullptr) {
         return;
     }
-    char text[96] = {};
-    bool clickable = false;
+    if (inverted) {
+        lv_obj_set_style_bg_color(box, UiColorForeground(), 0);
+        lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+        lv_obj_set_style_text_color(label, UiColorBackground(), 0);
+        if (icon != nullptr) {
+            lv_obj_set_style_text_color(icon, UiColorBackground(), 0);
+        }
+    } else {
+        lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_text_color(label, UiColorForeground(), 0);
+        if (icon != nullptr) {
+            lv_obj_set_style_text_color(icon, UiColorForeground(), 0);
+        }
+    }
+    if (clickable) {
+        lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    } else {
+        lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    }
+}
+
+static void UpdateHeader() {
+    if (!s_alive || s_ui.seg == nullptr || s_ui.right_lbl == nullptr) {
+        return;
+    }
     if (s_view == 1) {
+        // 文章页：隐藏刷新区，右侧显示来源 · 分类
+        char meta[96] = {};
         if (s_article_ready) {
-            std::snprintf(text, sizeof(text), "%s · %s", s_article_item.source.c_str(),
+            std::snprintf(meta, sizeof(meta), "%s · %s", s_article_item.source.c_str(),
                           s_article_item.category.c_str());
         } else {
             const NewsIndexItem* entry = FindIndexItem(s_article_id);
             if (entry != nullptr) {
-                std::snprintf(text, sizeof(text), "%s · %s", entry->source, entry->category);
+                std::snprintf(meta, sizeof(meta), "%s · %s", entry->source, entry->category);
             }
         }
-        lv_obj_clear_flag(s_ui.right_btn, LV_OBJ_FLAG_CLICKABLE);
-    } else {
-        clickable = true;
-        auto index = NewsIndexSnapshot();
-        if (s_refreshing) {
-            std::snprintf(text, sizeof(text), "%s", IsZh() ? "正在更新…" : "Updating…");
-        } else if (s_error[0] != '\0' && index != nullptr) {
-            std::snprintf(text, sizeof(text), "%s", IsZh() ? "更新失败，重试" : "Retry");
-        } else if (index != nullptr) {
-            char stamp[24] = {};
-            FormatStamp(index->updated_at, stamp, sizeof(stamp));
-            const char* hhmm = std::strlen(stamp) >= 5 ? stamp + std::strlen(stamp) - 5 : stamp;
-            std::snprintf(text, sizeof(text), "%s %s", IsZh() ? "更新" : "Updated", hhmm);
-        } else {
-            std::snprintf(text, sizeof(text), "%s", IsZh() ? "刷新" : "Refresh");
+        if (s_ui.article_meta != nullptr) {
+            lv_label_set_text(s_ui.article_meta, meta);
+            lv_obj_clear_flag(s_ui.article_meta, LV_OBJ_FLAG_HIDDEN);
         }
-        if (clickable) {
-            lv_obj_add_flag(s_ui.right_btn, LV_OBJ_FLAG_CLICKABLE);
-        }
+        lv_obj_add_flag(s_ui.seg, LV_OBJ_FLAG_HIDDEN);
+        return;
     }
-    if (std::strcmp(text, s_right_text) != 0) {
-        std::strncpy(s_right_text, text, sizeof(s_right_text) - 1);
+    if (s_ui.article_meta != nullptr) {
+        lv_obj_add_flag(s_ui.article_meta, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_clear_flag(s_ui.seg, LV_OBJ_FLAG_HIDDEN);
+
+    const bool refetch_busy = s_refetching || NewsRefetchBusy();
+    const bool list_busy = s_refreshing;
+    auto index = NewsIndexSnapshot();
+
+    // 左段：06:30 更新（拉取最新索引）
+    char left_text[64] = {};
+    bool left_inv = false;
+    if (list_busy) {
+        std::snprintf(left_text, sizeof(left_text), "%s", IsZh() ? "正在更新…" : "Updating…");
+        left_inv = true;
+    } else if (s_error[0] != '\0' && index != nullptr) {
+        std::snprintf(left_text, sizeof(left_text), "%s", IsZh() ? "更新失败" : "Retry");
+        left_inv = true;
+    } else if (index != nullptr) {
+        char stamp[24] = {};
+        FormatStamp(index->updated_at, stamp, sizeof(stamp));
+        const char* hhmm = std::strlen(stamp) >= 5 ? stamp + std::strlen(stamp) - 5 : stamp;
+        if (IsZh()) {
+            std::snprintf(left_text, sizeof(left_text), "%s 更新", hhmm);
+        } else {
+            std::snprintf(left_text, sizeof(left_text), "Updated %s", hhmm);
+        }
+    } else {
+        std::snprintf(left_text, sizeof(left_text), "%s", IsZh() ? "刷新" : "Refresh");
+    }
+    if (std::strcmp(left_text, s_right_text) != 0) {
+        std::strncpy(s_right_text, left_text, sizeof(s_right_text) - 1);
         s_right_text[sizeof(s_right_text) - 1] = '\0';
         lv_label_set_text(s_ui.right_lbl, s_right_text);
     }
+    // 右段在抓取中时，左段暂时置为不可点；列表更新中时右段不可点
+    StyleSegment(s_ui.right_btn, s_ui.right_lbl, s_ui.right_icon, left_inv, !refetch_busy);
+
+    // 右段：重新抓取（让 NAS 重抓源站并 AI 重排）
+    lv_label_set_text(s_ui.refetch_lbl,
+                      refetch_busy ? (IsZh() ? "抓取中…" : "Refetching…")
+                                   : (IsZh() ? "重新抓取" : "Refetch"));
+    StyleSegment(s_ui.refetch_btn, s_ui.refetch_lbl, nullptr, refetch_busy, !list_busy);
 }
 
 static void RefreshFromIndex() {
@@ -1590,6 +1685,27 @@ static void Update() {
         if (s_view == 0) {
             UpdateEmptyState();
         }
+    }
+    if (s_refetch_req != nullptr && s_refetch_req->completed.load(std::memory_order_acquire)) {
+        const bool ok = s_refetch_req->ok;
+        char err[80] = {};
+        std::strncpy(err, s_refetch_req->error, sizeof(err) - 1);
+        s_refetch_req.reset();
+        s_refetching = false;
+        if (ok) {
+            s_error[0] = '\0';
+            ScreenShowToast(IsZh() ? "今日头条已更新" : "Headlines updated");
+        } else {
+            std::strncpy(s_error, err[0] != '\0' ? err : (IsZh() ? "重新抓取失败" : "Refetch failed"),
+                         sizeof(s_error) - 1);
+            s_error[sizeof(s_error) - 1] = '\0';
+            ScreenShowToast(s_error);
+        }
+        UpdateHeader();
+    } else if (s_refetch_req == nullptr && s_refetching && !NewsRefetchBusy()) {
+        // 离开再进入页面时丢失句柄，任务结束后恢复按钮状态
+        s_refetching = false;
+        UpdateHeader();
     }
     if (!s_index_ready || NewsIndexRevision() != s_index_rev) {
         RefreshFromIndex();
@@ -1652,6 +1768,8 @@ static void OnLeave() {
     s_alive = false;
     s_request.reset();
     s_refreshing = false;
+    s_refetch_req.reset();
+    s_refetching = false;
     s_view = 0;
     s_category = -1;
     s_chip_count = 0;
@@ -1934,6 +2052,8 @@ lv_obj_t* NewsFeedScreen::Create() {
     s_category = -1;
     s_row_base = -2;
     s_last_manual_refresh = 0;
+    s_refetch_req.reset();
+    s_refetching = NewsRefetchBusy();
     s_content_w = LV_HOR_RES - 2 * SideInset();
     NewsFontsApply(NewsPrefsFontPx(), NewsPrefsLineSpace());
 
@@ -1980,24 +2100,88 @@ lv_obj_t* NewsFeedScreen::Create() {
     DisableScroll(spacer);
     lv_obj_clear_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
 
-    lv_obj_t* right = lv_obj_create(header);
+    // 文章页来源·分类（仅文章页显示，替代刷新区）
+    lv_obj_t* article_meta = lv_label_create(header);
+    lv_obj_set_style_text_font(article_meta, UiFont(UiFontRole::Caption), 0);
+    lv_obj_set_style_text_color(article_meta, UiColorForeground(), 0);
+    lv_label_set_text(article_meta, "");
+    lv_obj_clear_flag(article_meta, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(article_meta, LV_OBJ_FLAG_HIDDEN);
+    s_ui.article_meta = article_meta;
+
+    // 刷新区：紧凑分段控件（高 44 / 圆角 12 / 2px 描边），左段拉索引，右段 NAS 重抓。
+    lv_obj_t* seg = lv_obj_create(header);
+    lv_obj_remove_style_all(seg);
+    lv_obj_set_size(seg, LV_SIZE_CONTENT, UiSy(29));  // 约 44px@4-Plus
+    lv_obj_set_style_bg_color(seg, UiColorBackground(), 0);
+    lv_obj_set_style_bg_opa(seg, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(seg, UiColorForeground(), 0);
+    lv_obj_set_style_border_width(seg, 2, 0);
+    lv_obj_set_style_radius(seg, UiSx(8), 0);         // 约 12px@4-Plus
+    lv_obj_set_style_clip_corner(seg, true, 0);
+    lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(seg, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(seg, 0, 0);
+    lv_obj_set_style_pad_column(seg, 0, 0);
+    DisableScroll(seg);
+    lv_obj_clear_flag(seg, LV_OBJ_FLAG_CLICKABLE);
+    s_ui.seg = seg;
+
+    lv_obj_t* right = lv_obj_create(seg);
     lv_obj_remove_style_all(right);
-    lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_ver(right, 8, 0);
-    lv_obj_set_style_pad_hor(right, 4, 0);
+    lv_obj_set_size(right, LV_SIZE_CONTENT, lv_pct(100));
     lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_hor(right, UiSx(9), 0);
+    lv_obj_set_style_pad_column(right, UiSx(4), 0);
+    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_flag(right, LV_OBJ_FLAG_CLICKABLE);
     DisableScroll(right);
     HapticAttachClick(right);
     lv_obj_add_event_cb(right, OnRefreshClicked, LV_EVENT_CLICKED, nullptr);
     s_ui.right_btn = right;
 
+    lv_obj_t* right_icon = lv_label_create(right);
+    lv_obj_set_style_text_font(right_icon, &font_awesome_30_1, 0);
+    lv_obj_set_style_text_color(right_icon, UiColorForeground(), 0);
+    lv_label_set_text(right_icon, FONT_AWESOME_ARROWS_ROTATE);
+    lv_obj_clear_flag(right_icon, LV_OBJ_FLAG_CLICKABLE);
+    s_ui.right_icon = right_icon;
+
     lv_obj_t* right_lbl = lv_label_create(right);
-    lv_obj_set_style_text_font(right_lbl, BodyFont(), 0);
+    lv_obj_set_style_text_font(right_lbl, UiFont(UiFontRole::Caption), 0);
     lv_obj_set_style_text_color(right_lbl, UiColorForeground(), 0);
     lv_label_set_text(right_lbl, "");
     lv_obj_clear_flag(right_lbl, LV_OBJ_FLAG_CLICKABLE);
     s_ui.right_lbl = right_lbl;
+
+    lv_obj_t* seg_divider = lv_obj_create(seg);
+    lv_obj_remove_style_all(seg_divider);
+    lv_obj_set_size(seg_divider, 2, lv_pct(100));
+    lv_obj_set_style_bg_color(seg_divider, UiColorForeground(), 0);
+    lv_obj_set_style_bg_opa(seg_divider, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(seg_divider, LV_OBJ_FLAG_CLICKABLE);
+    DisableScroll(seg_divider);
+
+    lv_obj_t* refetch = lv_obj_create(seg);
+    lv_obj_remove_style_all(refetch);
+    lv_obj_set_size(refetch, LV_SIZE_CONTENT, lv_pct(100));
+    lv_obj_set_style_bg_opa(refetch, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_hor(refetch, UiSx(9), 0);
+    lv_obj_set_flex_flow(refetch, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(refetch, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_flag(refetch, LV_OBJ_FLAG_CLICKABLE);
+    DisableScroll(refetch);
+    HapticAttachClick(refetch);
+    lv_obj_add_event_cb(refetch, OnRefetchClicked, LV_EVENT_CLICKED, nullptr);
+    s_ui.refetch_btn = refetch;
+
+    lv_obj_t* refetch_lbl = lv_label_create(refetch);
+    lv_obj_set_style_text_font(refetch_lbl, UiFont(UiFontRole::CaptionEmphasis), 0);
+    lv_obj_set_style_text_color(refetch_lbl, UiColorForeground(), 0);
+    lv_label_set_text(refetch_lbl, IsZh() ? "重新抓取" : "Refetch");
+    lv_obj_clear_flag(refetch_lbl, LV_OBJ_FLAG_CLICKABLE);
+    s_ui.refetch_lbl = refetch_lbl;
 
     // 分类条：横向可滑
     const lv_coord_t cat_y = status.height + 4 + kScreenListHeaderH + 2;

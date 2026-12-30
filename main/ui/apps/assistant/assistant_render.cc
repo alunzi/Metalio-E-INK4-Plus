@@ -34,7 +34,7 @@ bool BuildPageJson(const FlowList& page, ChatString& out_json) try {
     cJSON* children = cJSON_AddArrayToObject(col, "children");
     cJSON_AddItemToArray(comps, col);
 
-    std::vector<std::string> open_cards;  // card ids awaiting children
+    std::vector<std::string> open_parents;  // 未闭合容器（Card/Bubble）id：子项挂到栈顶
     int seq = 0;
     auto next_id = [&]() {
         char buf[24];
@@ -42,13 +42,13 @@ bool BuildPageJson(const FlowList& page, ChatString& out_json) try {
         return std::string(buf);
     };
     auto add_child_to_parent = [&](const std::string& id) {
-        if (!open_cards.empty()) {
-            // 挂到当前 Card：在 comps 里找到该 card 的 children 数组
-            const char* card_id = open_cards.back().c_str();
+        if (!open_parents.empty()) {
+            // 挂到当前未闭合容器（Card/Bubble）：在 comps 里找到该容器的 children 数组
+            const char* parent_id = open_parents.back().c_str();
             const cJSON* it = nullptr;
             cJSON_ArrayForEach(it, comps) {
                 const cJSON* id_j = cJSON_GetObjectItemCaseSensitive(it, "id");
-                if (cJSON_IsString(id_j) && id_j->valuestring && std::strcmp(id_j->valuestring, card_id) == 0) {
+                if (cJSON_IsString(id_j) && id_j->valuestring && std::strcmp(id_j->valuestring, parent_id) == 0) {
                     cJSON* ch = cJSON_GetObjectItemCaseSensitive(it, "children");
                     if (!cJSON_IsArray(ch)) {
                         ch = cJSON_AddArrayToObject(const_cast<cJSON*>(it), "children");
@@ -61,7 +61,21 @@ bool BuildPageJson(const FlowList& page, ChatString& out_json) try {
         cJSON_AddItemToArray(children, cJSON_CreateString(id.c_str()));
     };
 
-    for (const auto& item : page) {
+    // 气泡在本页是否仍未闭合（跨页续写，底边平口）
+    auto bubble_stays_open = [&](size_t index) {
+        for (size_t j = index + 1; j < page.size(); ++j) {
+            if (page[j].kind == FlowKind::BubbleEnd) {
+                return false;
+            }
+            if (page[j].kind == FlowKind::BubbleBegin) {
+                return true;
+            }
+        }
+        return true;
+    };
+
+    for (size_t index = 0; index < page.size(); ++index) {
+        const auto& item = page[index];
         if (item.kind == FlowKind::MsgGap) {
             continue;
         }
@@ -71,12 +85,35 @@ bool BuildPageJson(const FlowList& page, ChatString& out_json) try {
             cJSON_AddArrayToObject(card, "children");
             cJSON_AddItemToArray(comps, card);
             add_child_to_parent(id);
-            open_cards.push_back(id);
+            open_parents.push_back(id);
             continue;
         }
         if (item.kind == FlowKind::CardEnd) {
-            if (!open_cards.empty()) {
-                open_cards.pop_back();
+            if (!open_parents.empty()) {
+                open_parents.pop_back();
+            }
+            continue;
+        }
+        if (item.kind == FlowKind::BubbleBegin) {
+            const std::string id = next_id();
+            cJSON* bubble = MakeComp(id.c_str(), "Bubble");
+            cJSON_AddStringToObject(bubble, "role",
+                                    item.bubble_role == BubbleRole::kUser ? "user" : "assistant");
+            if (item.bubble_cont) {
+                cJSON_AddBoolToObject(bubble, "cont", true);
+            }
+            if (bubble_stays_open(index)) {
+                cJSON_AddBoolToObject(bubble, "open", true);
+            }
+            cJSON_AddArrayToObject(bubble, "children");
+            cJSON_AddItemToArray(comps, bubble);
+            add_child_to_parent(id);
+            open_parents.push_back(id);
+            continue;
+        }
+        if (item.kind == FlowKind::BubbleEnd) {
+            if (!open_parents.empty()) {
+                open_parents.pop_back();
             }
             continue;
         }
@@ -249,6 +286,17 @@ bool BuildPageJson(const FlowList& page, ChatString& out_json) try {
                 fill_image(comp);
                 break;
             }
+            case FlowKind::ResultCard:
+                comp = MakeComp(id.c_str(), "ResultCard");
+                cJSON_AddStringToObject(comp, "icon", item.done ? "done" : "todo");
+                cJSON_AddStringToObject(comp, "title", item.text.c_str());
+                if (!item.text2.empty()) {
+                    cJSON_AddStringToObject(comp, "subtitle", item.text2.c_str());
+                }
+                if (!item.variant.empty()) {
+                    cJSON_AddStringToObject(comp, "badge", item.variant.c_str());
+                }
+                break;
             case FlowKind::Divider:
                 comp = MakeComp(id.c_str(), "Divider");
                 break;

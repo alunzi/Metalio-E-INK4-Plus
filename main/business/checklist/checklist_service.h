@@ -11,6 +11,7 @@ enum class ChecklistOperation {
     Refresh, // 拉取完整待办
     Delete, // 删除指定条目
     Complete, // 完成指定条目
+    Reopen, // 取消完成，回到待办
 };
 
 struct ChecklistResult {

@@ -6,6 +6,8 @@ components/*
 !components/esp-wifi-connect/**
 !components/esp_lvgl_port/
 !components/esp_lvgl_port/**
+!components/expat/
+!components/expat/**
 !components/epdiy/
 !components/epdiy/**
 managed_components/

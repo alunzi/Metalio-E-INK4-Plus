@@ -109,6 +109,7 @@ extern const char* LangString_HOME_APP_SMS;
 
 extern const char* LangString_HOME_APP_FILES;
 extern const char* LangString_HOME_APP_NEWS;
+extern const char* LangString_HOME_APP_RECORDER;
 extern const char* LangString_FILES_PARENT;
 extern const char* LangString_FILES_NEW_FOLDER;
 extern const char* LangString_FILES_NAME_HINT;

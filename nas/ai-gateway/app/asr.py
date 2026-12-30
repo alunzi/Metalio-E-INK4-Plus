@@ -20,6 +20,8 @@ class Asr:
         self.provider = settings.resolved_asr_provider()
         self._model = None
         self._lock = threading.Lock()
+        # faster-whisper 模型不可并发调用：实时转写与问答可能同时触发
+        self._infer_lock = threading.Lock()
 
     async def warmup(self) -> None:
         if self.provider != "faster_whisper":
@@ -59,15 +61,16 @@ class Asr:
         model = self._load_model()
         audio = pcm16_to_float32(pcm)
         language = self.settings.asr_language or None
-        segments, _info = model.transcribe(
-            audio,
-            language=language,
-            beam_size=1,
-            vad_filter=True,
-            condition_on_previous_text=False,
-            initial_prompt=None,
-        )
-        return "".join(seg.text for seg in segments).strip()
+        with self._infer_lock:
+            segments, _info = model.transcribe(
+                audio,
+                language=language,
+                beam_size=1,
+                vad_filter=True,
+                condition_on_previous_text=False,
+                initial_prompt=None,
+            )
+            return "".join(seg.text for seg in segments).strip()
 
     async def _transcribe_openai(self, pcm: bytes) -> str:
         import httpx  # type: ignore

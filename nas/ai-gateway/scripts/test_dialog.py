@@ -5,6 +5,7 @@ Runs without network/PyAV/FastAPI. Usage: python scripts/test_dialog.py
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -58,6 +59,9 @@ class RecordingSink:
     async def user_text(self, text):
         self.events.append(("user", text))
 
+    async def tool_card(self, payload):
+        self.events.append(("card", payload))
+
     async def start_speaking(self):
         self.events.append(("start", ""))
 
@@ -83,6 +87,12 @@ async def main():
     assert sink.events[-1] == ("stop", "")
     sentences = [t for kind, t in sink.events if kind == "sentence"]
     assert sentences == ["好的，", "已经记下了。", "明天上午九点交电费。"], sentences
+    cards = [json.loads(payload) for kind, payload in sink.events if kind == "card"]
+    assert len(cards) == 1, cards
+    card_comp = cards[0]["updateComponents"]["components"][1]
+    assert card_comp["component"] == "ResultCard" and card_comp["title"] == "交电费", card_comp
+    assert card_comp["badge"] == "待办" and card_comp["icon"] == "todo", card_comp
+    print("tool card:", card_comp)
     items = checklist.list_items()
     assert len(items) == 1 and items[0]["title"] == "交电费" and items[0]["planTime"] == "09:00", items
     print("todo after tool:", items[0])

@@ -16,6 +16,8 @@ extern const char cloudzao_profile_rebuild_url[];
 extern const char cloudzao_app_download_url[];
 extern const char cloudzao_news_base_url[];                        // 今日头条 API 基址（v2，拼 /edition|/article）
 extern const char cloudzao_news_today_url[];                       // 今日头条当日内容接口（v1 兼容）
+extern const char cloudzao_news_refresh_url[];                     // 今日头条重新抓取（POST，需 X-Admin-Token）
+extern const char cloudzao_news_admin_token[];                     // 今日头条管理令牌（匹配 NAS ADMIN_TOKEN）
 extern const char yunxin_ota_url[];                                // 云信 OTA 检查地址
 extern const char yunxin_binding_url[];                            // 国际版云信扫码绑定完整地址
 extern const char yunxin_websocket_url[];                          // 云信 WebSocket 基址
@@ -29,6 +31,13 @@ extern const char cloudzao_path_asr_transcribe[];                  // ASR 转写
 extern const char cloudzao_path_checklist_items_all[];             // 全部待办
 extern const char cloudzao_path_checklist_item_prefix[];           // 待办项前缀
 extern const char cloudzao_path_checklist_item_complete_suffix[];  // 待办项完成后缀
+extern const char cloudzao_path_checklist_item_reopen_suffix[];   // 待办项取消完成后缀
+extern const char cloudzao_path_checklist_voice[];                 // 语音添加待办（WAV 上传）
+extern const char cloudzao_path_files_upload_init[];                // 录音分片上传初始化
+extern const char cloudzao_path_files_upload_prefix[];              // 分片上传会话前缀
+extern const char cloudzao_path_files_upload_complete_suffix[];     // 分片上传完成后缀
+extern const char cloudzao_path_tasks_prefix[];                     // 后台任务查询前缀
+extern const char cloudzao_path_documents_prefix[];                 // 文档查询前缀
 extern const char cloudzao_path_weather_latest[];                  // 实时天气
 extern const char cloudzao_path_device_settings_tts[];             // TTS 偏好
 extern const char cloudzao_audiobook_preview_url[];                // 听书音色试听完整地址

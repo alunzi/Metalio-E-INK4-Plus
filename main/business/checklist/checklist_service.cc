@@ -144,10 +144,19 @@ static bool UpdateChecklist(const char* id, ChecklistOperation operation, std::s
         return false;
     }
     const bool complete = operation == ChecklistOperation::Complete;
-    const char* fallback = complete ? LangString_TASK_COMPLETE_FAIL : LangString_TASK_DELETE_FAIL;
+    const bool reopen = operation == ChecklistOperation::Reopen;
+    const char* fallback = complete   ? LangString_TASK_COMPLETE_FAIL
+                           : reopen   ? "取消完成失败"
+                                      : LangString_TASK_DELETE_FAIL;
+    std::string url = operation == ChecklistOperation::Delete
+                          ? ApiChecklistItemUrl(id)
+                          : (complete ? ApiChecklistItemCompleteUrl(id) : ApiChecklistItemReopenUrl(id));
+    if (url.empty()) {
+        error = fallback;
+        return false;
+    }
     std::string body;
-    if (!HttpJson(complete ? "POST" : "DELETE", complete ? ApiChecklistItemCompleteUrl(id) : ApiChecklistItemUrl(id),
-                  body, error)) {
+    if (!HttpJson(operation == ChecklistOperation::Delete ? "DELETE" : "POST", url, body, error)) {
         return false;
     }
     if (body.empty()) {
@@ -233,7 +242,11 @@ static void RunChecklistRequest(const std::shared_ptr<ChecklistResult>& result, 
     }
     if (result->operation != ChecklistOperation::Refresh) {
         for (int i = 0; i < result->succeeded; ++i) {
-            checklist_cache_apply_action(ids[i].c_str(), result->operation == ChecklistOperation::Delete);
+            if (result->operation == ChecklistOperation::Reopen) {
+                checklist_cache_apply_reopen(ids[i].c_str());
+            } else {
+                checklist_cache_apply_action(ids[i].c_str(), result->operation == ChecklistOperation::Delete);
+            }
         }
     }
     result->completed.store(true, std::memory_order_release);
@@ -242,7 +255,7 @@ static void RunChecklistRequest(const std::shared_ptr<ChecklistResult>& result, 
 
 ChecklistRequest ChecklistSubmit(ChecklistOperation operation, std::vector<std::string> ids, bool batch) {
     if (operation != ChecklistOperation::Refresh && operation != ChecklistOperation::Delete &&
-        operation != ChecklistOperation::Complete) {
+        operation != ChecklistOperation::Complete && operation != ChecklistOperation::Reopen) {
         return {};
     }
     if (operation == ChecklistOperation::Refresh) {

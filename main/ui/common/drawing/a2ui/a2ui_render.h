@@ -8,7 +8,8 @@ extern "C" {
 #endif
 
 /** @brief 绑定显示和字体并重置父容器；无强调字体时使用正文字体。 */
-void a2ui_render_init(lv_display_t* disp, const lv_font_t* font_regular, const lv_font_t* font_bold);
+void a2ui_render_init(lv_display_t* disp, const lv_font_t* font_regular, const lv_font_t* font_bold,
+                      const lv_font_t* font_caption);
 
 /** @brief 设置内容更新的父容器，空指针时使用活动屏幕。 */
 void a2ui_render_set_host(lv_obj_t* host);

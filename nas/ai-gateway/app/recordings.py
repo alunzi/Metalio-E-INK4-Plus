@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from pathlib import Path
 
-from . import audio, devices, documents
-from .timeutil import now_local
+from . import archive, audio, devices, documents
+from .live import join_text
+from .timeutil import now_iso, now_local
+
+logger = logging.getLogger(__name__)
 
 MINUTES_SYSTEM_PROMPT = """你是一名严谨的中文会议秘书。请把给定的录音转写文本整理成会议纪要。
 只输出一个 JSON 对象，结构如下（不要输出任何解释或 Markdown 代码块）：
@@ -116,6 +120,15 @@ async def process_recording(task: dict, jobs) -> dict:
     if not file:
         raise RuntimeError("录音文件不存在")
 
+    # 先把原始录音复制到 NAS 可读的归档目录（后续转写失败也能拿到录音）
+    jobs.update(task_id, progress=0.08, message="归档录音")
+    archive_dir: Path | None = None
+    try:
+        archive_dir = await asyncio.to_thread(archive.archive_recording, file)
+        devices.update_file(file_id, meta={**(file.get("meta") or {}), "archive_dir": str(archive_dir)})
+    except Exception:
+        logger.exception("archive recording failed for %s", file_id)
+
     jobs.update(task_id, progress=0.15, message="读取录音")
     pcm = await asyncio.to_thread(audio.read_wav_pcm16, file["path"])
     if not pcm:
@@ -124,10 +137,43 @@ async def process_recording(task: dict, jobs) -> dict:
     devices.update_file(file_id, status="transcribing", duration_ms=duration_ms)
 
     jobs.update(task_id, progress=0.25, message="语音转写中")
-    transcript = (await services.asr.transcribe(pcm)).strip()
+    payload = task.get("payload") or {}
+    live_text = str(payload.get("live_text") or "").strip()
+    try:
+        live_pcm_bytes = int(payload.get("live_pcm_bytes") or 0)
+    except (TypeError, ValueError):
+        live_pcm_bytes = 0
+    transcript = ""
+    if live_text and 0 < live_pcm_bytes <= len(pcm):
+        covered = min(live_pcm_bytes, len(pcm)) & ~1
+        tail = pcm[covered:]
+        if len(tail) >= 1600:
+            jobs.update(task_id, progress=0.45, message="转写最后一段")
+            try:
+                tail_text = (await services.asr.transcribe(tail)).strip()
+                transcript = join_text(live_text, tail_text)
+            except Exception:
+                logger.exception("tail transcribe failed for %s, fallback full", file_id)
+                transcript = ""
+        else:
+            transcript = live_text
+        if transcript:
+            logger.info(
+                "recording %s resumed live transcript: covered=%.1fs tail=%.1fs",
+                file_id,
+                covered / 32000,
+                len(tail) / 32000,
+            )
+    if not transcript:
+        transcript = (await services.asr.transcribe(pcm)).strip()
     if not transcript:
         raise RuntimeError("转写结果为空，可能是录音太短或没有人声")
     devices.update_file(file_id, status="transcribed", text=transcript, duration_ms=duration_ms)
+    if archive_dir is not None:
+        try:
+            await asyncio.to_thread(archive.write_transcript, archive_dir, transcript)
+        except Exception:
+            logger.exception("archive transcript failed for %s", file_id)
 
     base_title = Path(file["name"]).stem or "录音"
     transcript_doc = documents.create_document(
@@ -157,6 +203,29 @@ async def process_recording(task: dict, jobs) -> dict:
             "todos": minutes["todos"],
         },
     )
+    if archive_dir is not None:
+        try:
+            await asyncio.to_thread(archive.write_minutes, archive_dir, minutes_doc)
+            await asyncio.to_thread(
+                archive.write_info,
+                archive_dir,
+                {
+                    "file_id": file_id,
+                    "device_id": device_id,
+                    "name": file["name"],
+                    "size": file.get("size", 0),
+                    "sha256": file.get("sha256", ""),
+                    "duration_ms": duration_ms,
+                    "recorded_at": file.get("created_at", ""),
+                    "archived_at": now_iso(),
+                    "transcript_document_id": transcript_doc["id"],
+                    "minutes_document_id": minutes_doc["id"],
+                    "minutes_title": minutes["title"],
+                },
+            )
+        except Exception:
+            logger.exception("archive minutes failed for %s", file_id)
+
     devices.update_file(file_id, status="done")
     return {
         "file_id": file_id,
@@ -165,6 +234,7 @@ async def process_recording(task: dict, jobs) -> dict:
         "minutes_document_id": minutes_doc["id"],
         "minutes_title": minutes["title"],
         "fallback": minutes["fallback"],
+        "archive_dir": str(archive_dir) if archive_dir else "",
     }
 
 

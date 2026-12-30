@@ -10,3 +10,5 @@ services:
       # 代码目录挂载：替换 app/ 文件后只需重建容器，无需重新构建镜像
       - ./app:/app/app:ro
       - ./data:/app/data
+      # 归档目录：录音 / 转写全文 / 会议纪要落到飞牛的独立目录，便于在文件管理/手机查看
+      - ${ARCHIVE_HOST_DIR:-./archive}:/app/archive

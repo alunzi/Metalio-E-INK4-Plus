@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import logging
+import wave
 import re
 import shutil
 import time
@@ -12,9 +15,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import checklist, db, devices, documents, jobs
+from . import archive, audio, checklist, db, devices, documents, jobs, live
 from .services import get_services
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _UPLOAD_ID_RE = re.compile(r"^u-[0-9a-f]{12}$")
@@ -112,6 +116,65 @@ async def checklist_delete(item_id: str) -> JSONResponse:
     return JSONResponse({"code": 0, "msg": ""})
 
 
+@router.post("/api/checklist/items/{item_id}/reopen")
+async def checklist_reopen(item_id: str) -> JSONResponse:
+    if not checklist.reopen_item(item_id):
+        return _fail("待办不存在", status=404)
+    return JSONResponse({"code": 0, "msg": ""})
+
+
+_VOICE_TODO_PROMPT = """你是待办提取助手。把用户说的话整理成一条待办，只输出一个 JSON 对象：
+{"title": "待办内容（去掉提醒我、帮我记一下等口头语，保留事项本身）", "planDate": "今天/明天/后天/YYYY-MM-DD，没有就空字符串", "planTime": "HH:MM，没有就空字符串"}
+只根据用户说的话提取，不要编造；title 要简短明确。"""
+
+
+def _wav_bytes_to_pcm16(data: bytes) -> bytes:
+    with wave.open(io.BytesIO(data), "rb") as wf:
+        if wf.getnchannels() != 1 or wf.getsampwidth() != 2 or wf.getframerate() != 16000:
+            raise ValueError("unsupported wav format")
+        return wf.readframes(wf.getnframes())
+
+
+def _voice_error(message: str) -> JSONResponse:
+    return JSONResponse({"code": 1, "msg": message, "data": None})
+
+
+@router.post("/api/checklist/voice")
+async def checklist_voice(request: Request) -> JSONResponse:
+    """语音添加待办：16k 单声道 WAV -> ASR -> LLM 提取 -> 写入待办。"""
+    services = get_services()
+    body = await request.body()
+    if len(body) > 2 * 1024 * 1024:
+        return _voice_error("录音过长")
+    try:
+        pcm = _wav_bytes_to_pcm16(body)
+    except Exception:
+        return _voice_error("没听清，请再说一次")
+    if len(pcm) < 16000 * 2 * 3 // 10:
+        return _voice_error("说话时间太短，请按住再说一次")
+    try:
+        text = (await services.asr.transcribe(pcm)).strip()
+    except Exception:
+        logging.getLogger(__name__).exception("checklist voice asr failed")
+        return _voice_error("语音识别暂时不可用，请稍后再试")
+    if not text:
+        return _voice_error("没听清，请再说一次")
+
+    title, plan_date, plan_time = text, "", ""
+    data = await services.llm.complete_json(_VOICE_TODO_PROMPT, text)
+    if isinstance(data, dict):
+        extracted = str(data.get("title") or "").strip()
+        if extracted:
+            title = extracted
+        plan_date = checklist.normalize_date(str(data.get("planDate", data.get("plan_date", "")) or ""))
+        plan_time = checklist.normalize_time(str(data.get("planTime", data.get("plan_time", "")) or ""))
+    try:
+        item = checklist.add_item(title, plan_date, plan_time)
+    except checklist.ChecklistError as exc:
+        return _voice_error(str(exc))
+    return JSONResponse({"code": 0, "msg": "", "data": {"text": text, "item": item}})
+
+
 # --------------------------------------------------------------------- device files
 
 def _uploads_dir() -> Path:
@@ -152,6 +215,9 @@ async def upload_init(request: Request) -> JSONResponse:
         size = 0
     if size < 0 or size > settings.max_upload_mb * 1024 * 1024:
         return _fail("文件大小超出限制")
+    stream = str(body.get("stream", "") or "").strip().lower()
+    if stream and stream != "pcm16":
+        return _fail("不支持的上传流格式")
     upload_id = db.new_id("u")
     meta = {
         "upload_id": upload_id,
@@ -159,13 +225,18 @@ async def upload_init(request: Request) -> JSONResponse:
         "kind": devices.normalize_kind(str(body.get("kind", "other"))),
         "name": name,
         "size": size,
+        "stream": stream,
         "sha256": str(body.get("sha256", "") or "").lower(),
         "duration_ms": int(body.get("duration_ms", 0) or 0),
         "meta": body.get("meta") if isinstance(body.get("meta"), dict) else {},
         "created_at": db.now_iso(),
     }
     _upload_meta_path(upload_id).write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-    _upload_part_path(upload_id).touch()
+    part = _upload_part_path(upload_id)
+    part.touch()
+    if stream == "pcm16":
+        live.manager.ensure(upload_id, part)
+        live.manager.notify(upload_id)
     return JSONResponse({"code": 0, "msg": "", "data": {"upload_id": upload_id, "offset": 0, "chunk_size": DEFAULT_CHUNK_BYTES}})
 
 
@@ -182,16 +253,55 @@ async def upload_chunk(upload_id: str, request: Request) -> JSONResponse:
     if len(body) > MAX_CHUNK_BYTES:
         return _fail("分片过大")
     part = _upload_part_path(upload_id)
+    streaming = meta.get("stream") == "pcm16"
+    limit_bytes = get_services().settings.max_upload_mb * 1024 * 1024
     with _UPLOAD_LOCK:
         current = part.stat().st_size if part.exists() else 0
         if offset != current:
             return _fail("分片偏移不一致", status=409, data={"offset": current})
         if meta["size"] and current + len(body) > meta["size"]:
             return _fail("超过声明的文件大小")
+        if streaming and current + len(body) > limit_bytes:
+            return _fail("录音超出大小限制")
         with part.open("ab") as fh:
             fh.write(body)
         new_size = current + len(body)
-    return JSONResponse({"code": 0, "msg": "", "data": {"received": new_size}})
+    data: dict = {"received": new_size}
+    if streaming:
+        live.manager.ensure(upload_id, part)
+        live.manager.notify(upload_id)
+        data["live"] = live.manager.status(upload_id)
+    return JSONResponse({"code": 0, "msg": "", "data": data})
+
+
+@router.get("/api/files/upload/{upload_id}/status")
+async def upload_status(upload_id: str) -> JSONResponse:
+    meta = _load_upload(upload_id)
+    if meta is None:
+        return _fail("上传会话不存在", status=404)
+    part = _upload_part_path(upload_id)
+    received = part.stat().st_size if part.exists() else 0
+    data: dict = {"received": received, "offset": received}
+    if meta.get("stream") == "pcm16":
+        data["stream"] = "pcm16"
+        data["live"] = live.manager.status(upload_id)
+    return JSONResponse({"code": 0, "msg": "", "data": data})
+
+
+@router.delete("/api/files/upload/{upload_id}")
+async def upload_abort(upload_id: str) -> JSONResponse:
+    """设备放弃本次录音时清理未完成会话。"""
+    meta = _load_upload(upload_id)
+    if meta is None:
+        return _fail("上传会话不存在", status=404)
+    live.manager.drop(upload_id)
+    for path in (_upload_part_path(upload_id), _upload_meta_path(upload_id), _upload_part_path(upload_id).with_suffix(".wav")):
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError:
+            pass
+    return JSONResponse({"code": 0, "msg": ""})
 
 
 @router.post("/api/files/upload/{upload_id}/complete")
@@ -203,8 +313,47 @@ async def upload_complete(upload_id: str, request: Request) -> JSONResponse:
     part = _upload_part_path(upload_id)
     if not part.exists():
         return _fail("上传文件不存在", status=404)
+
+    streaming = meta.get("stream") == "pcm16"
+    live_snapshot = {"text": "", "pcm_bytes": 0, "chars": 0}
+    mime = str(body.get("mime", "") or "")
+    duration_ms = int(meta.get("duration_ms") or 0)
+    if streaming:
+        live_snapshot = live.manager.snapshot(upload_id)
+        pcm_size = part.stat().st_size
+        if pcm_size <= 0:
+            live.manager.drop(upload_id)
+            return _fail("录音为空", status=400)
+        if pcm_size % 2:
+            pcm_size -= 1
+        # 把流式 PCM 收尾成标准 WAV（44 字节头 + 数据），后续沿用转写/归档链路
+        wav_path = part.with_suffix(".wav")
+        try:
+            header = audio.wav_header_bytes(pcm_size)
+            with wav_path.open("wb") as out, part.open("rb") as src:
+                out.write(header)
+                remaining = pcm_size
+                while remaining > 0:
+                    chunk = src.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    remaining -= len(chunk)
+        except OSError:
+            logger.exception("wrap pcm upload failed %s", upload_id)
+            live.manager.drop(upload_id)
+            return _fail("录音保存失败", status=500)
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        part = wav_path
+        mime = mime or "audio/wav"
+        if not duration_ms:
+            duration_ms = pcm_size // 32
+
     size = part.stat().st_size
-    if meta["size"] and size != meta["size"]:
+    if meta["size"] and not streaming and size != meta["size"]:
         return _fail(f"文件未传完（{size}/{meta['size']} 字节）", status=400)
     digest = hashlib.sha256()
     with part.open("rb") as fh:
@@ -225,9 +374,13 @@ async def upload_complete(upload_id: str, request: Request) -> JSONResponse:
         path=target,
         size=size,
         sha256=actual_sha,
-        mime=str(body.get("mime", "") or ""),
-        duration_ms=int(meta.get("duration_ms") or 0),
-        meta={**meta.get("meta", {}), **({"request_meta": body["meta"]} if isinstance(body.get("meta"), dict) else {})},
+        mime=mime,
+        duration_ms=duration_ms,
+        meta={
+            **meta.get("meta", {}),
+            **({"stream": "pcm16"} if streaming else {}),
+            **({"request_meta": body["meta"]} if isinstance(body.get("meta"), dict) else {}),
+        },
         file_id=file_id,
     )
     try:
@@ -238,7 +391,11 @@ async def upload_complete(upload_id: str, request: Request) -> JSONResponse:
     task_id = ""
     services = get_services()
     if record["kind"] == "recording":
-        task_id = services.jobs.submit("transcribe_recording", record["device_id"], {"file_id": file_id})
+        payload: dict = {"file_id": file_id}
+        if live_snapshot.get("chars") and live_snapshot.get("pcm_bytes"):
+            payload["live_text"] = live_snapshot["text"]
+            payload["live_pcm_bytes"] = live_snapshot["pcm_bytes"]
+        task_id = services.jobs.submit("transcribe_recording", record["device_id"], payload)
     data = {**record, "task_id": task_id}
     return JSONResponse({"code": 0, "msg": "", "data": data})
 
@@ -310,6 +467,10 @@ async def documents_create(request: Request) -> JSONResponse:
         blocks,
         meta=body.get("meta") if isinstance(body.get("meta"), dict) else {},
     )
+    try:
+        archive.archive_document(doc)
+    except Exception:
+        logger.exception("archive document failed: %s", doc.get("id"))
     return JSONResponse({"code": 0, "msg": "", "data": doc})
 
 

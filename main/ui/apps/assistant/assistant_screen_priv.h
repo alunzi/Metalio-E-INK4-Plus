@@ -45,6 +45,28 @@ constexpr lv_coord_t kHeaderExtra = UiSy(10);
 constexpr lv_coord_t kHeaderSubGap = UiSy(2);
 constexpr lv_coord_t kListItemExtra = UiSy(20);
 constexpr lv_coord_t kDividerH = UiSy(2);
+
+// 对话气泡几何（按 684×1216 设计稿实际像素；窄屏由分页按视口宽收敛）
+constexpr lv_coord_t kBubbleRadius = 22;
+constexpr lv_coord_t kBubbleBorder = 2;
+constexpr lv_coord_t kBubbleUserMaxW = 524;  // 用户气泡最大外宽（含内边距）
+constexpr lv_coord_t kBubbleAiMaxW = 518;    // AI 气泡最大外宽（含 2px 描边与内边距）
+constexpr lv_coord_t kBubbleUserPadH = 22;
+constexpr lv_coord_t kBubbleUserPadV = 16;
+constexpr lv_coord_t kBubbleAiPadH = 24;
+constexpr lv_coord_t kBubbleAiPadV = 18;
+constexpr lv_coord_t kBubbleAvatarSize = 44;
+constexpr lv_coord_t kBubbleAvatarGap = 12;
+constexpr lv_coord_t kBubbleGapSame = 10;  // 连续同角色气泡间距
+constexpr lv_coord_t kBubbleGapTurn = 24;  // 不同角色/轮次间距
+
+// 结构化结果卡（待办等工具结果，与 AI 气泡左沿对齐）
+constexpr lv_coord_t kResultCardPadH = 20;
+constexpr lv_coord_t kResultCardPadV = 16;
+constexpr lv_coord_t kResultCardGap = 16;
+constexpr lv_coord_t kResultCardIcon = 38;
+constexpr lv_coord_t kResultCardMaxW = 474;
+constexpr lv_coord_t kResultCardRadius = 18;
 constexpr lv_coord_t kBootColGap = UiSy(10);
 constexpr lv_coord_t kBootColPadding = UiSx(8);
 constexpr lv_coord_t kPttWaveMinBarH = UiSy(12);
@@ -114,6 +136,12 @@ struct SpanRun {
     bool bold = false;
 };
 
+enum class BubbleRole : uint8_t {
+    kNone = 0,
+    kUser = 1,
+    kAssistant = 2,
+};
+
 enum class FlowKind : uint8_t {
     Text,
     RichText,
@@ -129,7 +157,10 @@ enum class FlowKind : uint8_t {
     Spacer,
     CardBegin,
     CardEnd,
-    MsgGap,  // 多轮之间的间距（不渲染控件）
+    BubbleBegin,
+    BubbleEnd,
+    ResultCard,  // 工具结果卡：text=标题 text2=副标题 variant=胶囊文案 done=已完成图标
+    MsgGap,      // 多轮之间的间距（不渲染控件）
 };
 
 struct FlowItem {
@@ -150,6 +181,8 @@ struct FlowItem {
     int spacer_h = kDefaultSpacerH;
     int pct = 0;
     bool math_display = false;
+    BubbleRole bubble_role = BubbleRole::kNone;  // BubbleBegin/End：角色；End 保留同角色用于内边距
+    bool bubble_cont = false;                    // BubbleBegin：续页气泡（无头像、顶部平口）
 };
 
 using FlowList = SpirVec<FlowItem>;

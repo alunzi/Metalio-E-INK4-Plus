@@ -53,6 +53,7 @@ class Settings:
     admin_token: str = ""
 
     data_dir: Path = Path("/app/data")
+    archive_dir: Path = Path("/app/archive")
     max_upload_mb: int = 512
     max_recording_minutes: int = 240
     history_turns: int = 6
@@ -135,6 +136,7 @@ class Settings:
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    data_dir = Path(_env("DATA_DIR", "/app/data"))
     return Settings(
         tz=_env("TZ", "Asia/Shanghai") or "Asia/Shanghai",
         public_base_url=_env("PUBLIC_BASE_URL", "https://ai.example.com:8443").rstrip("/"),
@@ -142,7 +144,8 @@ def get_settings() -> Settings:
         ws_token=_env("WS_TOKEN"),
         allowed_device_ids=_env_set("ALLOWED_DEVICE_IDS"),
         admin_token=_env("ADMIN_TOKEN"),
-        data_dir=Path(_env("DATA_DIR", "/app/data")),
+        data_dir=data_dir,
+        archive_dir=Path(_env("ARCHIVE_DIR", str(data_dir / "archive"))),
         max_upload_mb=_env_int("MAX_UPLOAD_MB", 512),
         max_recording_minutes=_env_int("MAX_RECORDING_MINUTES", 240),
         history_turns=_env_int("HISTORY_TURNS", 6),

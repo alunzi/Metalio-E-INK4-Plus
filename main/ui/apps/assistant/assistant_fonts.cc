@@ -69,6 +69,7 @@ void Assistant_EnsureA2ui(lv_obj_t* scr) {
     cfg.disp = disp;
     cfg.font_regular = Assistant_UiFont();
     cfg.font_bold = Assistant_UiFontBold();
+    cfg.font_caption = UiFont(UiFontRole::Caption);
     cfg.on_action = nullptr;
     if (a2ui_init(&cfg) != ESP_OK) {
         ESP_LOGE(TAG, "a2ui_init failed");

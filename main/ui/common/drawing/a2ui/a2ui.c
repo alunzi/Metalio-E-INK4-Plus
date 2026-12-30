@@ -16,7 +16,7 @@ esp_err_t a2ui_init(const a2ui_config_t* cfg) {
     s_action_cb = cfg->on_action;
     s_action_ctx = cfg->user_ctx;
     a2ui_image_set_http_origin(cfg->http_origin);
-    a2ui_render_init(cfg->disp, cfg->font_regular, cfg->font_bold);
+    a2ui_render_init(cfg->disp, cfg->font_regular, cfg->font_bold, cfg->font_caption);
     ESP_LOGI(TAG, "renderer ready");
     return ESP_OK;
 }

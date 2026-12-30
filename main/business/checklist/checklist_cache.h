@@ -46,6 +46,9 @@ bool checklist_cache_ready(void);
 /** @brief 将服务端已成功的删除或完成操作原子应用到缓存，不依赖页面存活。 */
 void checklist_cache_apply_action(const char* id, bool remove);
 
+/** @brief 将服务端已成功的取消完成操作应用到缓存。 */
+void checklist_cache_apply_reopen(const char* id);
+
 /**
  * @brief 拷贝未完成条目到 out（供待机页）
  * @param out 输出缓冲

@@ -17,6 +17,8 @@ inline const char* const kApiAsrTranscribe = cloudzao_path_asr_transcribe;
 inline const char* const kApiChecklistItemsAll = cloudzao_path_checklist_items_all;
 inline const char* const kApiChecklistItemPrefix = cloudzao_path_checklist_item_prefix;
 inline const char* const kApiChecklistItemCompleteSuffix = cloudzao_path_checklist_item_complete_suffix;
+inline const char* const kApiChecklistItemReopenSuffix = cloudzao_path_checklist_item_reopen_suffix;
+inline const char* const kApiChecklistVoice = cloudzao_path_checklist_voice;
 inline const char* const kApiWeatherLatest = cloudzao_path_weather_latest;
 inline const char* const kApiDeviceSettingsTts = cloudzao_path_device_settings_tts;
 inline const char* const kApiAudiobookPreviewUrl = cloudzao_audiobook_preview_url;
@@ -72,6 +74,59 @@ inline std::string ApiChecklistItemCompleteUrl(const char* item_id) {
         return std::string();
     }
     return base + kApiChecklistItemCompleteSuffix;
+}
+
+inline std::string ApiChecklistItemReopenUrl(const char* item_id) {
+    std::string base = ApiChecklistItemUrl(item_id);
+    if (base.empty() || kApiChecklistItemReopenSuffix[0] == '\0') {
+        return std::string();
+    }
+    return base + kApiChecklistItemReopenSuffix;
+}
+
+inline std::string ApiChecklistVoiceUrl() {
+    return ApiUrl(kApiChecklistVoice);
+}
+
+inline std::string ApiFilesUploadInitUrl() {
+    return ApiUrl(cloudzao_path_files_upload_init);
+}
+
+inline std::string ApiFilesUploadSessionUrl(const std::string& upload_id) {
+    if (!cloudzao_host[0] || !cloudzao_path_files_upload_prefix[0] || upload_id.empty()) {
+        return std::string();
+    }
+    return std::string(cloudzao_host) + cloudzao_path_files_upload_prefix + upload_id;
+}
+
+inline std::string ApiFilesUploadChunkUrl(const std::string& upload_id, uint64_t offset) {
+    std::string base = ApiFilesUploadSessionUrl(upload_id);
+    if (base.empty()) {
+        return base;
+    }
+    return base + "?offset=" + std::to_string(offset);
+}
+
+inline std::string ApiFilesUploadCompleteUrl(const std::string& upload_id) {
+    std::string base = ApiFilesUploadSessionUrl(upload_id);
+    if (base.empty() || !cloudzao_path_files_upload_complete_suffix[0]) {
+        return std::string();
+    }
+    return base + cloudzao_path_files_upload_complete_suffix;
+}
+
+inline std::string ApiTaskUrl(const std::string& task_id) {
+    if (!cloudzao_host[0] || !cloudzao_path_tasks_prefix[0] || task_id.empty()) {
+        return std::string();
+    }
+    return std::string(cloudzao_host) + cloudzao_path_tasks_prefix + task_id;
+}
+
+inline std::string ApiDocumentUrl(const std::string& doc_id) {
+    if (!cloudzao_host[0] || !cloudzao_path_documents_prefix[0] || doc_id.empty()) {
+        return std::string();
+    }
+    return std::string(cloudzao_host) + cloudzao_path_documents_prefix + doc_id;
 }
 
 inline std::string ApiWeatherLatestUrl() {

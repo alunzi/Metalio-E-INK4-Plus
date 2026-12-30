@@ -172,6 +172,29 @@ def transcode_to_pcm16(data: bytes, rate: int = SAMPLE_RATE) -> bytes:
     return bytes(out)
 
 
+def wav_header_bytes(data_bytes: int, rate: int = SAMPLE_RATE) -> bytes:
+    """Build a canonical 44-byte PCM WAV header for mono s16le data."""
+    import struct
+
+    byte_rate = rate * CHANNELS * 2
+    return struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + data_bytes,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        CHANNELS,
+        rate,
+        byte_rate,
+        CHANNELS * 2,
+        16,
+        b"data",
+        data_bytes,
+    )
+
+
 def write_wav(path, pcm: bytes, rate: int = SAMPLE_RATE) -> None:
     with wave.open(str(path), "wb") as wf:
         wf.setnchannels(1)

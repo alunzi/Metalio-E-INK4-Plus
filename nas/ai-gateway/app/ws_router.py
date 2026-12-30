@@ -15,7 +15,7 @@ import uuid
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from . import audio, devices
-from .a2ui import a2ui_text
+from .a2ui import a2ui_assistant_bubble, a2ui_user_bubble
 from .services import get_services
 
 logger = logging.getLogger("ai-gateway.ws")
@@ -25,17 +25,33 @@ MIN_AUDIO_MS = 300
 
 
 class WebSocketSink:
+    """Per-turn sink: streams speech audio per sentence but shows ONE bubble per turn.
+
+    Sentences are synthesized and sent as audio as they complete (low latency),
+    while their text is accumulated; the whole assistant reply is pushed as a
+    single A2UI Bubble right before ``tts stop`` (the firmware replaces the
+    previous one-sentence-per-paragraph layout). Tool result cards follow the
+    bubble as independent ResultCard messages.
+    """
+
     def __init__(self, session: "VoiceSession"):
         self.session = session
+        self._parts: list[str] = []
+        self._cards: list[str] = []
 
     async def user_text(self, text: str) -> None:
-        await self.session.send_json({"type": "stt", "text": a2ui_text(f"你：{text}")})
+        await self.session.send_json({"type": "stt", "text": a2ui_user_bubble(text)})
 
     async def start_speaking(self) -> None:
+        self._parts = []
+        self._cards = []
         await self.session.send_json({"type": "tts", "state": "start"})
 
     async def sentence(self, text: str, pcm: bytes) -> None:
-        await self.session.send_json({"type": "tts", "state": "sentence_start", "text": a2ui_text(text)})
+        if text:
+            self._parts.append(text)
+        # 逐句状态帧不带 text：固件仅用于语音节奏，不逐句上屏
+        await self.session.send_json({"type": "tts", "state": "sentence_start"})
         if not pcm:
             return
         try:
@@ -46,7 +62,20 @@ class WebSocketSink:
         for packet in packets:
             await self.session.send_bytes(packet)
 
+    async def tool_card(self, payload: str) -> None:
+        if payload:
+            self._cards.append(payload)
+
     async def stop_speaking(self) -> None:
+        full = "".join(self._parts).strip()
+        if full:
+            await self.session.send_json(
+                {"type": "tts", "state": "sentence_start", "text": a2ui_assistant_bubble(full)}
+            )
+        for card in self._cards:
+            await self.session.send_json({"type": "tts", "state": "sentence_start", "text": card})
+        self._parts = []
+        self._cards = []
         await self.session.send_json({"type": "tts", "state": "stop"})
 
 

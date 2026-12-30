@@ -8,9 +8,11 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from datetime import date as date_cls
 from typing import Protocol
 
 from . import db
+from .a2ui import a2ui_result_card
 from .config import Settings
 from .timeutil import now_local
 from .llm import LLMClient
@@ -87,6 +89,49 @@ def system_prompt(device_id: str) -> str:
 
 def _clean_text(value) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def _todo_when_text(item: dict) -> str:
+    """Format planDate/planTime for the result card: 今天/明天/MM-DD + HH:MM."""
+    raw_date = str(item.get("planDate") or "").strip()
+    time_text = str(item.get("planTime") or "").strip()
+    day_text = ""
+    if raw_date:
+        try:
+            parsed = date_cls.fromisoformat(raw_date)
+            today = now_local().date()
+            delta = (parsed - today).days
+            if delta == 0:
+                day_text = "今天"
+            elif delta == 1:
+                day_text = "明天"
+            elif delta == 2:
+                day_text = "后天"
+            elif parsed.year == today.year:
+                day_text = parsed.strftime("%m-%d")
+            else:
+                day_text = parsed.isoformat()
+        except ValueError:
+            day_text = raw_date
+    if day_text and time_text:
+        return f"{day_text} {time_text}"
+    return day_text or time_text or "未设时间"
+
+
+def tool_result_card(name: str, result: str) -> str | None:
+    """Build an A2UI ResultCard for structured tool results (checklist tools)."""
+    try:
+        data = json.loads(result)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.get("ok"):
+        return None
+    item = data.get("item") if isinstance(data.get("item"), dict) else None
+    if name == "add_todo" and item:
+        return a2ui_result_card(str(item.get("title") or ""), _todo_when_text(item), "待办", done=False)
+    if name == "complete_todo" and item:
+        return a2ui_result_card(str(item.get("title") or ""), "已完成", "完成", done=True)
+    return None
 
 
 class DialogEngine:
@@ -175,6 +220,10 @@ class DialogEngine:
                             call["name"], call["arguments"], ToolContext(device_id=device_id, source="voice")
                         )
                         messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+                        card = tool_result_card(call["name"], result)
+                        card_sink = getattr(sink, "tool_card", None)
+                        if card and card_sink is not None:
+                            await card_sink(card)
                     answer += round_text
                     continue
                 answer += round_text

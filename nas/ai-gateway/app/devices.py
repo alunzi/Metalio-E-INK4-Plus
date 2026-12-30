@@ -206,7 +206,8 @@ def file_storage_path(device_id: str, file_id: str, name: str = "") -> Path:
 
 
 def ensure_storage_dirs() -> None:
-    for folder in (get_settings().files_dir, get_settings().docs_dir, get_settings().uploads_dir):
+    settings = get_settings()
+    for folder in (settings.files_dir, settings.docs_dir, settings.uploads_dir, settings.archive_dir):
         folder.mkdir(parents=True, exist_ok=True)
 
 

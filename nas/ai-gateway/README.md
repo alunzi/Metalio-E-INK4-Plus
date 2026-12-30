@@ -6,9 +6,9 @@
 
 | 阶段 | 内容 |
 |---|---|
-| N0 语音问答 | `POST /config` 下发 WebSocket 配置；`WSS /ws` 兼容固件协议 v1（hello / listen / 裸 Opus 帧 / stt / tts / abort）；流式 ASR → LLM（可调工具）→ 逐句 TTS（edge-tts）→ A2UI 文本 |
+| N0 语音问答 | `POST /config` 下发 WebSocket 配置；`WSS /ws` 兼容固件协议 v1（hello / listen / 裸 Opus 帧 / stt / tts / abort）；流式 ASR → LLM（可调工具）→ 逐句 TTS（edge-tts）→ 一轮回答聚合为单条 `Bubble` 气泡（用户右黑底 / AI 左描边） + 工具结果 `ResultCard` |
 | N1 待办 | `/api/checklist/items` 完整 CRUD（符合固件字段约束）+ LLM 工具 add/list/complete/delete；固件端每轮回答结束与进入待办页自动刷新缓存 |
-| N2 录音纪要 | 分片断点上传 `POST /api/files/upload/init` → `PUT .../{id}?offset=` → `POST .../complete`；后台任务转写（faster-whisper）→ 生成 `transcript` 文档 + LLM 生成 `minutes` 纪要文档（可导出 md/txt/docx） |
+| N2 录音纪要 | 分片断点上传 `POST /api/files/upload/init` → `PUT .../{id}?offset=` → `POST .../complete`；**边录边传**：`stream="pcm16"` 时录音中连续上传 16k PCM，按静音边界分窗实时转写（`data.live` 返回进度与片段），`complete` 封装 WAV 后只补转尾部；后台任务转写（faster-whisper）→ `transcript` 文档 + LLM `minutes` 纪要文档（可导出 md/txt/docx） |
 | 终端文件框架 | 设备文件按开放的 `kind`（recording/note/screenshot/…）登记，AI 通过 `list_device_files` / `get_device_file` 读取；后续新终端功能只要上传文件即可被 AI 使用 |
 | 工具框架 | `ToolSpec` 统一描述：JSON schema、`risk`（read/write/dangerous）、`confirm`（auto/screen/voice），执行写审计表。打印、智能家居等新能力按同一方式注册 |
 
@@ -32,7 +32,9 @@ nas/ai-gateway/
 │   ├── checklist.py       待办存储与口语日期/时间归一化
 │   ├── devices.py         设备登记、设备设置、终端文件登记表
 │   ├── documents.py       统一 Document 模型 + md/txt/docx 渲染
-│   ├── recordings.py      录音任务：WAV → 转写文档 → 纪要文档
+│   ├── live.py            边录边传会话：PCM 分窗静音切分 + 增量转写
+│   ├── recordings.py      录音任务：WAV → 转写文档 → 纪要文档（优先复用实时转写，只补尾部）
+│   ├── archive.py         NAS 可读归档：录音/转写/纪要 → ARCHIVE_DIR 日期目录
 │   ├── jobs.py            SQLite 持久化后台任务队列（单 worker，重启续跑）
 │   ├── tool_registry.py   工具卡注册表 + 审计
 │   ├── builtin_tools.py   待办 / 设备文件 / 文档 工具
@@ -53,6 +55,7 @@ cp .env.example .env
 # 必填：WS_TOKEN=<随机长串>，例如 openssl rand -hex 24
 # 必填：LLM_API_KEY=<DeepSeek Key>
 # 可选：ALLOWED_DEVICE_IDS=<设备 MAC，逗号分隔>
+# 归档：ARCHIVE_HOST_DIR=/vol1/1000/AI录音  （飞牛上存放录音+纪要的目录，容器内为 /app/archive）
 ```
 
 2. 启动：
@@ -84,7 +87,7 @@ python tools\firmware\build_board.py 470 --build-dir build\470-opt
 python -m esptool --chip esp32s31 -p COM38 -b 921600 write_flash 0x80000 build\470-opt\Metalio-E-INK4-Plus.bin
 ```
 
-验收：设备联网后进入「助手」页，按住说话松手，应看到「你：…」与回答文字并听到语音；说「明天九点提醒我交电费」，退出助手页进入待办页（或停留助手页等待自动刷新提示）可见新增待办。
+验收：设备联网后进入「助手」页，按住说话松手，应看到靠右黑底用户气泡与靠左描边 AI 气泡（带头像）并听到语音；说「明天九点提醒我交电费」，回答下方出现待办结果卡，退出助手页进入待办页（或停留助手页等待自动刷新提示）可见新增待办。
 
 ## 协议与接口
 
@@ -106,8 +109,9 @@ python -m esptool --chip esp32s31 -p COM38 -b 921600 write_flash 0x80000 build\4
 握手头 `Authorization: Bearer <WS_TOKEN>`、`Device-Id`。10 秒内必须收到设备 `hello`，回 `hello`（`transport=websocket`，`audio_params` 16 kHz 单声道 Opus 60ms）。
 
 - 设备 → 网关：`listen start/stop`、`abort`、二进制裸 Opus 帧
-- 网关 → 设备：`stt`（A2UI）、`tts start / sentence_start(A2UI) / stop`、二进制 Opus 帧
-- 每句回答：`sentence_start` 下发一句 A2UI 文本，随后发送该句的 Opus 音频帧
+- 网关 → 设备：`stt`（A2UI Bubble role=user）、`tts start / sentence_start / stop`、二进制 Opus 帧
+- 用户语音：`stt` 携带 `Bubble(role=user)`，不再带「你：」前缀
+- 助手回答：逐句 `sentence_start`（不带 text，仅作语音节奏帧）后发该句 Opus 帧；整轮结束时、`tts stop` 之前下发一条 `sentence_start` 携带聚合后的 `Bubble(role=assistant)`（整轮文本一条气泡，不逐句刷屏），工具结果（如新增/完成待办）随后作为独立 `ResultCard` 消息下发
 - 打断（新 `listen start` 或 `abort`）：取消当前 LLM 流与 TTS 发送
 - 音频 < 0.3s：「没听清，请再说一次。」；ASR/LLM 异常：A2UI 错误提示，不静默
 
@@ -115,15 +119,19 @@ python -m esptool --chip esp32s31 -p COM38 -b 921600 write_flash 0x80000 build\4
 
 - `GET /api/checklist/items` → `{"code":0,"msg":"","data":[{id,title,planDate,planTime,status}]}`
 - `POST /api/checklist/items` `{title, planDate?, planTime?, status?}`（也接受口语 `明天`/`9点`）
-- `POST /api/checklist/items/{id}/complete`、`DELETE /api/checklist/items/{id}`
+- `POST /api/checklist/items/{id}/complete`、`POST /api/checklist/items/{id}/reopen`（取消完成）、`DELETE /api/checklist/items/{id}`
+- `POST /api/checklist/voice`：设备「按住说话」上传 16k 单声道 WAV（≤2MB/约 10s，支持 chunked），ASR → LLM 提取 `{title, planDate, planTime}` → 写入待办，返回 `{code, msg, data:{text, item}}`；识别为空/过短返回 `code=1` 与可直接展示的 `msg`，不写库
 
 ### 设备文件（可扩展终端能力）
 
 分片上传：
 
-1. `POST /api/files/upload/init`，头 `X-Device-Id` 或 body `device_id`，body `{kind,name,size,sha256?,duration_ms?,meta?}` → `{upload_id, offset, chunk_size}`
-2. `PUT /api/files/upload/{upload_id}?offset=<bytes>`，原始二进制分片（≤ 8MB，默认 1MB 一片，可断点续传）
-3. `POST /api/files/upload/{upload_id}/complete` → 文件登记并返回 `{id, kind, ..., task_id?}`；`kind=recording` 自动创建转写任务
+1. `POST /api/files/upload/init`，头 `X-Device-Id` 或 body `device_id`，body `{kind,name,size,sha256?,duration_ms?,meta?}` → `{upload_id, offset, chunk_size}`；边录边传加 `"stream":"pcm16"`（`size` 传 0，`PUT` 直接追加 s16le 16k 单声道 PCM）
+2. `PUT /api/files/upload/{upload_id}?offset=<bytes>`，原始二进制分片（≤ 8MB，默认 1MB 一片，可断点续传）；`stream=pcm16` 时响应附带 `data.live={chars, processed_ms, tail, busy, error}`
+3. `POST /api/files/upload/{upload_id}/complete` → 文件登记并返回 `{id, kind, ..., task_id?}`；`kind=recording` 自动创建转写任务（流式 PCM 会在此封装成标准 WAV，并把已转写内容交给任务复用）
+   - `GET /api/files/upload/{upload_id}/status`：查询接收字节与实时转写进度
+   - `DELETE /api/files/upload/{upload_id}`：放弃本次上传并清理会话（设备放弃录音时调用）
+   - 自测：`scripts/test_live.py`（流式 72s PCM → 实时窗口转写 → complete 补尾部 → 任务复用）
 
 其他：`GET /api/files?device_id=&kind=`、`GET /api/files/{id}`、`GET /api/files/{id}/download`、`DELETE /api/files/{id}`。
 
@@ -137,6 +145,30 @@ python -m esptool --chip esp32s31 -p COM38 -b 921600 write_flash 0x80000 build\4
 - `POST /api/documents` `{device_id?, source?, title, blocks:[{type: heading|paragraph|bullets|numbered,...}], meta?}`
 
 Document 是统一产物模型：新闻、待办导出、纪要、转写都是 `{title, blocks[]}`，后续打印（N3）只需 `Document → PDF → IPP` 一个渲染器。
+
+## 归档目录（飞牛上直接可看）
+
+网关内部仍用 `DATA_DIR` 做不可读的 id 存储（SQLite、上传临时文件、下载接口），同时把用户会打开的东西复制到 `ARCHIVE_DIR`（compose 挂载自 `ARCHIVE_HOST_DIR`）：
+
+```
+<ARCHIVE_HOST_DIR>/                          容器内 /app/archive
+├── recordings/
+│   └── 2026/2026-12/                        按录音创建的年/月
+│       └── 2026-12-30_1012_周会/               每条录音一个文件夹（日期_时间_原文件名，重名加 _2）
+│           ├── 2026-12-30_1012_周会.wav        原始录音（上传完成后立即归档，转写失败也能拿到）
+│           ├── 转写全文.txt                     ASR 全文
+│           ├── 会议纪要.md                      LLM 整理的结构化纪要
+│           ├── 会议纪要.docx                    可直接在手机/电脑打开或打印
+│           └── info.json                       设备、时长、sha256、文档 id 等元数据
+└── documents/
+    └── 2026/2026-12/                         通过 POST /api/documents 创建的普通文档
+        ├── 标题.md
+        └── 标题.docx
+```
+
+- 应用任务先归档 WAV，再写转写、纪要；任何一步归档失败只记日志，不影响任务本身（`/api/tasks/{id}` 的 `result.archive_dir` 返回实际目录）。
+- 归档目录只增不自动删：在网关删除文件/文档不会删归档，方便在飞牛上自行管理（移走、清理、备份）。
+- 修改 `ARCHIVE_HOST_DIR` 后需要 `docker compose up -d`（卷变了会重建容器）；只改 `app/` 代码则 `docker compose restart gateway` 即可（`app/` 是挂载进去的）。
 
 ## 本地开发
 
@@ -155,4 +187,4 @@ python scripts/smoke_test.py --base http://127.0.0.1:18000 --token testtoken
 
 ## 环境变量速查
 
-见 `.env.example`。关键项：`PUBLIC_BASE_URL`、`WS_TOKEN`、`ALLOWED_DEVICE_IDS`、`LLM_API_KEY`、`LLM_MODEL`、`ASR_MODEL`、`TTS_VOICE`、`MAX_UPLOAD_MB`、`HISTORY_TURNS`。`LLM_PROVIDER/ASR_PROVIDER/TTS_PROVIDER=mock` 可无密钥调试。
+见 `.env.example`。关键项：`PUBLIC_BASE_URL`、`WS_TOKEN`、`ALLOWED_DEVICE_IDS`、`LLM_API_KEY`、`LLM_MODEL`、`ASR_MODEL`、`TTS_VOICE`、`MAX_UPLOAD_MB`、`HISTORY_TURNS`、`ARCHIVE_HOST_DIR`/`ARCHIVE_DIR`。`LLM_PROVIDER/ASR_PROVIDER/TTS_PROVIDER=mock` 可无密钥调试。

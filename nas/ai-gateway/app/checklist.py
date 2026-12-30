@@ -163,6 +163,15 @@ def complete_item(item_id: str) -> bool:
         return cur.rowcount > 0
 
 
+def reopen_item(item_id: str) -> bool:
+    with connect() as con:
+        cur = con.execute(
+            "UPDATE checklist SET status='pending', completed_at='', updated_at=? WHERE id=?",
+            (now_iso(), item_id),
+        )
+        return cur.rowcount > 0
+
+
 def delete_item(item_id: str) -> bool:
     with connect() as con:
         cur = con.execute("DELETE FROM checklist WHERE id=?", (item_id,))

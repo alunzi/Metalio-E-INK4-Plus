@@ -377,6 +377,7 @@ file(GLOB FEATURE_SERVICE_SRCS ${APP_SOURCE_GLOB_FLAGS}
     "${CMAKE_CURRENT_SOURCE_DIR}/business/cloud/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/weather/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/checklist/*.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/business/recorder/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/news/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/haptics/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/network/*.cc"
@@ -485,6 +486,7 @@ idf_component_register(
         "ui/apps/checklist/checklist_screen.cc"
         "ui/apps/news/news_feed_screen.cc"
         "ui/apps/news/news_fonts.cc"
+        "ui/apps/recorder/recorder_screen.cc"
         "ui/apps/files/files_screen.cc"
         "boards/common/audio/audio_codec.cc"
         "infra/audio/audio_service.cc"
@@ -552,6 +554,7 @@ idf_component_register(
         "ui/apps/update"
         "ui/apps/checklist"
         "ui/apps/news"
+        "ui/apps/recorder"
         "ui/apps/files"
         ${BOARD_INCLUDE_DIRS}
     REQUIRES
@@ -563,7 +566,7 @@ idf_component_register(
     PRIV_REQUIRES
         esp_driver_usb_serial_jtag
         bt elf_loader minimp3 espressif__zlib espressif__freetype espressif__esp_new_jpeg
-        esp-wifi-connect esp-ml307 espressif__cjson 78__esp-opus-encoder 78__esp-opus
+        esp-wifi-connect esp-ml307 espressif__cjson 78__esp-opus-encoder 78__esp-opus expat
 )
 
 idf_component_get_property(_wifi_connect_lib esp-wifi-connect COMPONENT_LIB)
@@ -742,3 +745,6 @@ add_custom_target(check_main_dependencies
         --compile-commands "${CMAKE_BINARY_DIR}/compile_commands.json"
     VERBATIM)
 add_dependencies(${COMPONENT_LIB} check_main_dependencies)
+
+# 移植自 lenmory_y1 的归一化代码保留上游单行紧凑风格，关闭对应风格告警。
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-misleading-indentation -Wno-unused-function -Wno-unused-parameter)

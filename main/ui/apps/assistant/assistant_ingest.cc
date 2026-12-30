@@ -48,7 +48,8 @@ bool ParseAlignCenter(const cJSON* comp) {
     return cJSON_IsString(align) && align->valuestring && std::strcmp(align->valuestring, "center") == 0;
 }
 
-void WalkToFlow(cJSON* comps, cJSON* comp, FlowList& out, bool parent_center = false) {
+void WalkToFlow(cJSON* comps, cJSON* comp, FlowList& out, bool parent_center = false,
+                BubbleRole bubble_role = BubbleRole::kNone) {
     if (!cJSON_IsObject(comp)) {
         return;
     }
@@ -57,6 +58,7 @@ void WalkToFlow(cJSON* comps, cJSON* comp, FlowList& out, bool parent_center = f
         return;
     }
     const char* type = type_j->valuestring;
+    FlowItem item;
 
     if (std::strcmp(type, "Column") == 0 || std::strcmp(type, "Row") == 0) {
         const bool center = parent_center || ParseAlignCenter(comp);
@@ -65,14 +67,44 @@ void WalkToFlow(cJSON* comps, cJSON* comp, FlowList& out, bool parent_center = f
             const cJSON* cid = nullptr;
             cJSON_ArrayForEach(cid, children) {
                 if (cJSON_IsString(cid) && cid->valuestring) {
-                    WalkToFlow(comps, FindComponentById(comps, cid->valuestring), out, center);
+                    WalkToFlow(comps, FindComponentById(comps, cid->valuestring), out, center, bubble_role);
                 }
             }
         }
         const cJSON* child_one = cJSON_GetObjectItemCaseSensitive(comp, "child");
         if (cJSON_IsString(child_one) && child_one->valuestring) {
-            WalkToFlow(comps, FindComponentById(comps, child_one->valuestring), out, center);
+            WalkToFlow(comps, FindComponentById(comps, child_one->valuestring), out, center, bubble_role);
         }
+        return;
+    }
+
+    if (std::strcmp(type, "Bubble") == 0) {
+        const cJSON* role_j = cJSON_GetObjectItemCaseSensitive(comp, "role");
+        const BubbleRole role = (cJSON_IsString(role_j) && role_j->valuestring &&
+                                 std::strcmp(role_j->valuestring, "user") == 0)
+                                    ? BubbleRole::kUser
+                                    : BubbleRole::kAssistant;
+        FlowItem begin;
+        begin.kind = FlowKind::BubbleBegin;
+        begin.bubble_role = role;
+        out.push_back(std::move(begin));
+        const cJSON* children = cJSON_GetObjectItemCaseSensitive(comp, "children");
+        if (cJSON_IsArray(children)) {
+            const cJSON* cid = nullptr;
+            cJSON_ArrayForEach(cid, children) {
+                if (cJSON_IsString(cid) && cid->valuestring) {
+                    WalkToFlow(comps, FindComponentById(comps, cid->valuestring), out, parent_center, role);
+                }
+            }
+        }
+        const cJSON* child_one = cJSON_GetObjectItemCaseSensitive(comp, "child");
+        if (cJSON_IsString(child_one) && child_one->valuestring) {
+            WalkToFlow(comps, FindComponentById(comps, child_one->valuestring), out, parent_center, role);
+        }
+        FlowItem end;
+        end.kind = FlowKind::BubbleEnd;
+        end.bubble_role = role;
+        out.push_back(std::move(end));
         return;
     }
 
@@ -85,13 +117,14 @@ void WalkToFlow(cJSON* comps, cJSON* comp, FlowList& out, bool parent_center = f
             const cJSON* cid = nullptr;
             cJSON_ArrayForEach(cid, children) {
                 if (cJSON_IsString(cid) && cid->valuestring) {
-                    WalkToFlow(comps, FindComponentById(comps, cid->valuestring), out, parent_center);
+                    WalkToFlow(comps, FindComponentById(comps, cid->valuestring), out, parent_center,
+                               bubble_role);
                 }
             }
         }
         const cJSON* child_one = cJSON_GetObjectItemCaseSensitive(comp, "child");
         if (cJSON_IsString(child_one) && child_one->valuestring) {
-            WalkToFlow(comps, FindComponentById(comps, child_one->valuestring), out, parent_center);
+            WalkToFlow(comps, FindComponentById(comps, child_one->valuestring), out, parent_center, bubble_role);
         }
         FlowItem end;
         end.kind = FlowKind::CardEnd;
@@ -99,7 +132,21 @@ void WalkToFlow(cJSON* comps, cJSON* comp, FlowList& out, bool parent_center = f
         return;
     }
 
-    FlowItem item;
+    if (std::strcmp(type, "ResultCard") == 0) {
+        item.kind = FlowKind::ResultCard;
+        const cJSON* title = cJSON_GetObjectItemCaseSensitive(comp, "title");
+        const cJSON* subtitle = cJSON_GetObjectItemCaseSensitive(comp, "subtitle");
+        const cJSON* badge = cJSON_GetObjectItemCaseSensitive(comp, "badge");
+        const cJSON* icon = cJSON_GetObjectItemCaseSensitive(comp, "icon");
+        item.text = cJSON_IsString(title) ? title->valuestring : "";
+        item.text2 = cJSON_IsString(subtitle) ? subtitle->valuestring : "";
+        item.variant = cJSON_IsString(badge) ? badge->valuestring : "";
+        item.done = (cJSON_IsString(icon) && icon->valuestring && std::strcmp(icon->valuestring, "done") == 0) ||
+                    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(comp, "done"));
+        out.push_back(std::move(item));
+        return;
+    }
+
     if (std::strcmp(type, "Text") == 0) {
         item.kind = FlowKind::Text;
         const cJSON* text = cJSON_GetObjectItemCaseSensitive(comp, "text");
@@ -107,7 +154,7 @@ void WalkToFlow(cJSON* comps, cJSON* comp, FlowList& out, bool parent_center = f
         const cJSON* wrap = cJSON_GetObjectItemCaseSensitive(comp, "wrap");
         item.text = cJSON_IsString(text) ? text->valuestring : "";
         item.variant = cJSON_IsString(variant) ? variant->valuestring : "body";
-        item.bold = ParseBold(comp);
+        item.bold = ParseBold(comp) || bubble_role == BubbleRole::kUser;
         item.wrap = !cJSON_IsFalse(wrap);
         out.push_back(std::move(item));
     } else if (std::strcmp(type, "RichText") == 0) {
@@ -127,7 +174,7 @@ void WalkToFlow(cJSON* comps, cJSON* comp, FlowList& out, bool parent_center = f
                 }
                 SpanRun run;
                 run.text = text->valuestring;
-                run.bold = ParseBold(sp);
+                run.bold = ParseBold(sp) || bubble_role == BubbleRole::kUser;
                 item.spans.push_back(std::move(run));
             }
         }
@@ -402,6 +449,63 @@ void ConversationPresentation::AddMessage(const char* role, const char* content)
     Assistant_QueueOrShowChunk(std::move(chunk), jump_user);
 }
 
+// 旧会话/旧网关：把单条「你：…」「AI：…」文本转为气泡并隐藏前缀。
+static bool TryConvertLegacyRoleText(FlowList& out, size_t idx) {
+    FlowItem& only = out[idx];
+    if (only.kind != FlowKind::Text && only.kind != FlowKind::RichText) {
+        return false;
+    }
+    std::string full;
+    if (only.kind == FlowKind::RichText) {
+        for (const auto& sp : only.spans) {
+            full.append(sp.text.data(), sp.text.size());
+        }
+    } else {
+        full.assign(only.text.data(), only.text.size());
+    }
+    BubbleRole role = BubbleRole::kNone;
+    size_t prefix_len = 0;
+    static constexpr char kUserPrefix[] = "你：";
+    static constexpr char kAiPrefix[] = "AI：";
+    static constexpr char kAiPrefixAscii[] = "AI:";
+    if (full.rfind(kUserPrefix, 0) == 0) {
+        role = BubbleRole::kUser;
+        prefix_len = sizeof(kUserPrefix) - 1;
+    } else if (full.rfind(kAiPrefix, 0) == 0) {
+        role = BubbleRole::kAssistant;
+        prefix_len = sizeof(kAiPrefix) - 1;
+    } else if (full.rfind(kAiPrefixAscii, 0) == 0) {
+        role = BubbleRole::kAssistant;
+        prefix_len = sizeof(kAiPrefixAscii) - 1;
+    }
+    if (role == BubbleRole::kNone) {
+        return false;
+    }
+    std::string body = full.substr(prefix_len);
+    const size_t start = body.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) {
+        return false;
+    }
+    body = body.substr(start);
+
+    const SpirString variant = only.variant;
+    FlowItem begin;
+    begin.kind = FlowKind::BubbleBegin;
+    begin.bubble_role = role;
+    FlowItem text;
+    text.kind = FlowKind::Text;
+    text.variant = variant;
+    text.text.assign(body.data(), body.size());
+    text.bold = role == BubbleRole::kUser;
+    FlowItem end;
+    end.kind = FlowKind::BubbleEnd;
+    end.bubble_role = role;
+    only = std::move(begin);
+    out.insert(out.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(text));
+    out.insert(out.begin() + static_cast<std::ptrdiff_t>(idx + 2), std::move(end));
+    return true;
+}
+
 IngestResult Assistant_IngestA2uiMessage(cJSON* msg, FlowList& out) {
     if (!cJSON_IsObject(msg)) {
         return IngestResult::kNone;
@@ -431,6 +535,20 @@ IngestResult Assistant_IngestA2uiMessage(cJSON* msg, FlowList& out) {
         out.back().text = std::move(out[before].spans[0].text);
         out[before] = std::move(out.back());
         out.pop_back();
+    }
+    // 兼容旧会话：单条纯文本按 AI 气泡回放；「你：/AI：」前缀文本识别角色并隐藏前缀。
+    if (out.size() == before + 1 && !TryConvertLegacyRoleText(out, before) &&
+        Assistant_State().layout.replaying_history && out[before].kind == FlowKind::Text) {
+        FlowItem text_item = std::move(out[before]);
+        FlowItem begin;
+        begin.kind = FlowKind::BubbleBegin;
+        begin.bubble_role = BubbleRole::kAssistant;
+        FlowItem end;
+        end.kind = FlowKind::BubbleEnd;
+        end.bubble_role = BubbleRole::kAssistant;
+        out[before] = std::move(begin);
+        out.insert(out.begin() + static_cast<std::ptrdiff_t>(before + 1), std::move(text_item));
+        out.insert(out.begin() + static_cast<std::ptrdiff_t>(before + 2), std::move(end));
     }
     return out.size() > before ? IngestResult::kAppended : IngestResult::kNone;
 }

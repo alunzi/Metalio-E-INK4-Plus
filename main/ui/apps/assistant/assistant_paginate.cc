@@ -1,4 +1,5 @@
 // assistant_paginate.cc — split from assistant_screen.cc
+#include <algorithm>
 #include <string_view>
 #include <esp_log.h>
 #include "ui/apps/assistant/assistant_paginate.h"
@@ -10,6 +11,42 @@ static lv_coord_t ViewportWidth() {
     const auto width = Assistant_State().layout.viewport_w;
     return width > 0 ? width : LV_HOR_RES - 2 * ScreenPageInset(kContentPadX);
 }
+
+// 气泡最大外宽与内部文本宽（与渲染层 a2ui_render 的气泡内边距保持一致）
+static lv_coord_t BubbleOuterMaxWidth(BubbleRole role, lv_coord_t vw) {
+    if (role == BubbleRole::kUser) {
+        return std::min<lv_coord_t>(kBubbleUserMaxW, vw);
+    }
+    const lv_coord_t avail = vw - kBubbleAvatarSize - kBubbleAvatarGap;
+    const lv_coord_t limit = avail > 160 ? avail : 160;
+    return std::min<lv_coord_t>(kBubbleAiMaxW, limit);
+}
+
+static lv_coord_t BubbleInsetV(BubbleRole role) {
+    return role == BubbleRole::kUser ? kBubbleUserPadV : kBubbleAiPadV + kBubbleBorder;
+}
+
+static lv_coord_t BubbleInnerWidth(BubbleRole role, lv_coord_t vw) {
+    const lv_coord_t outer = BubbleOuterMaxWidth(role, vw);
+    const lv_coord_t inset = role == BubbleRole::kUser ? kBubbleUserPadH : (kBubbleAiPadH + kBubbleBorder);
+    const lv_coord_t inner = outer - 2 * inset;
+    return inner > 64 ? inner : 64;
+}
+
+static lv_coord_t ResultCardHeight(lv_coord_t line_h) {
+    const lv_coord_t caption_h = Assistant_FontLineHeight(UiFont(UiFontRole::Caption));
+    const lv_coord_t bold_h = Assistant_FontLineHeight(Assistant_UiFontBold());
+    const lv_coord_t title_h = line_h > bold_h ? line_h : bold_h;
+    const lv_coord_t text_h = title_h + 5 + caption_h;
+    const lv_coord_t content_h = text_h > kResultCardIcon ? text_h : kResultCardIcon;
+    return content_h + 2 * (kResultCardPadV + kBubbleBorder);
+}
+
+struct PaginateCtx {
+    int card_depth = 0;
+    BubbleRole bubble_role = BubbleRole::kNone;
+    bool in_bubble = false;
+};
 
 static bool HasVisibleText(std::string_view text) {
     for (size_t i = 0; i < text.size();) {
@@ -34,6 +71,8 @@ static bool HasPageContent(const FlowList& page) {
             case FlowKind::Divider:
             case FlowKind::CardBegin:
             case FlowKind::CardEnd:
+            case FlowKind::BubbleBegin:
+            case FlowKind::BubbleEnd:
                 break;
             case FlowKind::Text:
             case FlowKind::Math:
@@ -187,6 +226,11 @@ lv_coord_t EstimateItemHeight(const FlowItem& item, lv_coord_t viewport_w, lv_co
             return kCardPad;  // pad_top 近似；真正高度在子项累计
         case FlowKind::CardEnd:
             return kCardPad;
+        case FlowKind::BubbleBegin:
+        case FlowKind::BubbleEnd:
+            return BubbleInsetV(item.bubble_role);
+        case FlowKind::ResultCard:
+            return ResultCardHeight(line_h);
         case FlowKind::Image: {
             lv_coord_t h = item.img_h > 0 ? item.img_h : kDefaultImgH;
             if (h > viewport_h) {
@@ -250,8 +294,8 @@ bool IsTextLike(FlowKind k) {
     return k == FlowKind::Text || k == FlowKind::RichText;
 }
 
-void ReopenCards(FlowList& cur, int card_depth, lv_coord_t& y) {
-    for (int i = 0; i < card_depth; ++i) {
+void ReopenCards(FlowList& cur, const PaginateCtx& ctx, lv_coord_t& y) {
+    for (int i = 0; i < ctx.card_depth; ++i) {
         FlowItem begin;
         begin.kind = FlowKind::CardBegin;
         cur.push_back(std::move(begin));
@@ -280,13 +324,22 @@ void CommitPage(FlowList& cur) {
     cur.clear();
 }
 
-void PushPage(FlowList& cur, int card_depth, lv_coord_t& y) {
+void PushPage(FlowList& cur, const PaginateCtx& ctx, lv_coord_t& y) {
     if (cur.empty()) {
         return;
     }
     CommitPage(cur);
     y = 0;
-    ReopenCards(cur, card_depth, y);
+    if (ctx.in_bubble) {
+        // 气泡跨页：续页无头像、顶部平口，左右边框延续
+        FlowItem begin;
+        begin.kind = FlowKind::BubbleBegin;
+        begin.bubble_role = ctx.bubble_role;
+        begin.bubble_cont = true;
+        cur.push_back(std::move(begin));
+        y += BubbleInsetV(ctx.bubble_role);
+    }
+    ReopenCards(cur, ctx, y);
 }
 
 int CardDepthBefore(size_t fi) {
@@ -301,9 +354,42 @@ int CardDepthBefore(size_t fi) {
     return d;
 }
 
+BubbleRole BubbleRoleBefore(size_t fi) {
+    BubbleRole role = BubbleRole::kNone;
+    const auto& flow = Assistant_State().layout.flow;
+    for (size_t i = 0; i < fi && i < flow.size(); ++i) {
+        if (flow[i].kind == FlowKind::BubbleBegin) {
+            role = flow[i].bubble_role;
+        } else if (flow[i].kind == FlowKind::BubbleEnd) {
+            role = BubbleRole::kNone;
+        }
+    }
+    return role;
+}
+
+// 气泡消息之间的节奏：同角色 10px，不同角色 24px，其余沿用 kBlockGap
+lv_coord_t MsgGapHeight(size_t fi) {
+    const auto& flow = Assistant_State().layout.flow;
+    if (fi == 0 || fi >= flow.size()) {
+        return kBlockGap;
+    }
+    const FlowItem& prev = flow[fi - 1];
+    if (prev.kind == FlowKind::BubbleEnd) {
+        if (fi + 1 < flow.size() && flow[fi + 1].kind == FlowKind::BubbleBegin) {
+            return flow[fi + 1].bubble_role == prev.bubble_role ? kBubbleGapSame : kBubbleGapTurn;
+        }
+        return kBlockGap;
+    }
+    if (prev.kind == FlowKind::ResultCard && fi + 1 < flow.size() &&
+        flow[fi + 1].kind == FlowKind::BubbleBegin && flow[fi + 1].bubble_role == BubbleRole::kUser) {
+        return kBubbleGapTurn;
+    }
+    return kBlockGap;
+}
+
 // 把可折行文本块按行装进页面，保证不半行截断。first_page_out：本项首次入页的页码。
 void PaginateTextLike(const FlowItem& item, FlowList& cur, lv_coord_t& y, lv_coord_t viewport_w, lv_coord_t viewport_h,
-                      int card_depth, int* first_page_out) {
+                      const PaginateCtx& ctx, int* first_page_out) {
     const lv_coord_t line_h = Assistant_FontLineHeight(Assistant_UiFont());
     ChatVector<ChatString> lines;
     ChatString full;
@@ -319,7 +405,8 @@ void PaginateTextLike(const FlowItem& item, FlowList& cur, lv_coord_t& y, lv_coo
 
     const auto ranges = LineRanges(full, lines);
 
-    const bool cache_yunxin = card_depth == 0 && item.kind == FlowKind::RichText && item.spans.size() == 2 &&
+    const bool cache_yunxin = ctx.card_depth == 0 && !ctx.in_bubble && item.kind == FlowKind::RichText &&
+                              item.spans.size() == 2 &&
                               item.spans[0].text == "AI：" &&
                               item.spans[1].text == Assistant_State().stream.yunxin_formatter.Text().c_str() &&
                               !Assistant_State().stream.yunxin_text.empty() &&
@@ -335,10 +422,18 @@ void PaginateTextLike(const FlowItem& item, FlowList& cur, lv_coord_t& y, lv_coo
         yunxin_cache.text = full;
         yunxin_cache.ranges = ranges;
     }
+    // 气泡内文本：给末尾闭合内边距预留空间，避免页面底部裁掉气泡下边框
+    lv_coord_t page_limit = viewport_h;
+    if (ctx.in_bubble) {
+        page_limit -= BubbleInsetV(ctx.bubble_role);
+        if (page_limit < line_h) {
+            page_limit = line_h;
+        }
+    }
     size_t i = 0;
     while (i < lines.size()) {
-        if (y + line_h > viewport_h && !cur.empty()) {
-            PushPage(cur, card_depth, y);
+        if (y + line_h > page_limit && !cur.empty()) {
+            PushPage(cur, ctx, y);
         }
         if (cache_yunxin) {
             yunxin_cache.page = Assistant_State().layout.pages.size();
@@ -353,7 +448,7 @@ void PaginateTextLike(const FlowItem& item, FlowList& cur, lv_coord_t& y, lv_coo
         size_t take = 0;
         lv_coord_t used = 0;
         while (i + take < lines.size()) {
-            if (y + used + line_h > viewport_h) {
+            if (y + used + line_h > page_limit) {
                 break;
             }
             used += line_h;
@@ -382,15 +477,15 @@ void PaginateTextLike(const FlowItem& item, FlowList& cur, lv_coord_t& y, lv_coo
         y += used;
         i += take;
         if (i < lines.size()) {
-            PushPage(cur, card_depth, y);
+            PushPage(cur, ctx, y);
         }
     }
 }
 
 // 拆出循环体：避免 xtensa-gcc 在 Assistant_RebuildPages 的 lambda+CFG 上 ICE（fwprop1/try_forward_edges）
-void EnsureRoom(FlowList& cur, lv_coord_t& y, int card_depth, lv_coord_t vh, lv_coord_t need) {
+void EnsureRoom(FlowList& cur, lv_coord_t& y, const PaginateCtx& ctx, lv_coord_t vh, lv_coord_t need) {
     if (y + need > vh && !cur.empty()) {
-        PushPage(cur, card_depth, y);
+        PushPage(cur, ctx, y);
     }
 }
 
@@ -401,44 +496,67 @@ void MarkFlowFirstPage(size_t fi) {
     }
 }
 
-void AppendOneFlowItem(size_t fi, FlowList& cur, lv_coord_t& y, int& card_depth, lv_coord_t vw, lv_coord_t vh) {
+void AppendOneFlowItem(size_t fi, FlowList& cur, lv_coord_t& y, PaginateCtx& ctx, lv_coord_t vw, lv_coord_t vh) {
     Assistant_State().layout.building_flow_fi = fi;
-    const auto& item = Assistant_State().layout.flow[fi];
+    const auto& flow = Assistant_State().layout.flow;
+    const FlowItem& item = flow[fi];
     if (item.kind == FlowKind::MsgGap) {
         if (!cur.empty()) {
-            y += kBlockGap;
+            y += MsgGapHeight(fi);
         }
         return;
     }
-    if (item.kind == FlowKind::CardBegin) {
-        EnsureRoom(cur, y, card_depth, vh, kCardPad + Assistant_FontLineHeight(Assistant_UiFont()));
+    if (item.kind == FlowKind::BubbleBegin) {
+        const lv_coord_t inset = BubbleInsetV(item.bubble_role);
+        EnsureRoom(cur, y, ctx, vh, inset + Assistant_FontLineHeight(Assistant_UiFont()));
         MarkFlowFirstPage(fi);
         cur.push_back(item);
-        ++card_depth;
+        ctx.in_bubble = true;
+        ctx.bubble_role = item.bubble_role;
+        y += inset;
+        return;
+    }
+    if (item.kind == FlowKind::BubbleEnd) {
+        MarkFlowFirstPage(fi);
+        cur.push_back(item);
+        ctx.in_bubble = false;
+        ctx.bubble_role = BubbleRole::kNone;
+        y += BubbleInsetV(item.bubble_role);
+        return;
+    }
+    if (item.kind == FlowKind::CardBegin) {
+        EnsureRoom(cur, y, ctx, vh, kCardPad + Assistant_FontLineHeight(Assistant_UiFont()));
+        MarkFlowFirstPage(fi);
+        cur.push_back(item);
+        ++ctx.card_depth;
         y += kCardPad;
         return;
     }
     if (item.kind == FlowKind::CardEnd) {
         MarkFlowFirstPage(fi);
         cur.push_back(item);
-        if (card_depth > 0) {
-            --card_depth;
+        if (ctx.card_depth > 0) {
+            --ctx.card_depth;
         }
         y += kCardPad;
         return;
     }
     if (IsTextLike(item.kind)) {
-        PaginateTextLike(item, cur, y, vw, vh, card_depth, &Assistant_State().layout.flow_first_page[fi]);
-        if (!cur.empty()) {
+        const lv_coord_t eff_w = ctx.in_bubble ? BubbleInnerWidth(ctx.bubble_role, vw) : vw;
+        PaginateTextLike(item, cur, y, eff_w, vh, ctx, &Assistant_State().layout.flow_first_page[fi]);
+        const bool next_is_bubble_end = fi + 1 < flow.size() && flow[fi + 1].kind == FlowKind::BubbleEnd;
+        if (!cur.empty() && !next_is_bubble_end) {
             y += kBlockGap;
         }
         return;
     }
 
-    const lv_coord_t h = EstimateItemHeight(item, vw, vh);
-    EnsureRoom(cur, y, card_depth, vh, h);
-    if (h > vh && !cur.empty()) {
-        PushPage(cur, card_depth, y);
+    const lv_coord_t eff_w = ctx.in_bubble ? BubbleInnerWidth(ctx.bubble_role, vw) : vw;
+    const lv_coord_t h = EstimateItemHeight(item, eff_w, vh);
+    const lv_coord_t reserve = ctx.in_bubble ? BubbleInsetV(ctx.bubble_role) : 0;
+    EnsureRoom(cur, y, ctx, vh, h + reserve);
+    if (h + reserve > vh && !cur.empty()) {
+        PushPage(cur, ctx, y);
     }
     MarkFlowFirstPage(fi);
     cur.push_back(item);
@@ -490,12 +608,23 @@ int Assistant_RebuildPagesTail() try {
 
     FlowList cur;
     lv_coord_t y = 0;
-    int card_depth = CardDepthBefore(fi0);
-    if (card_depth > 0) {
-        ReopenCards(cur, card_depth, y);
+    PaginateCtx ctx;
+    ctx.card_depth = CardDepthBefore(fi0);
+    ctx.bubble_role = BubbleRoleBefore(fi0);
+    ctx.in_bubble = ctx.bubble_role != BubbleRole::kNone;
+    if (ctx.in_bubble) {
+        FlowItem begin;
+        begin.kind = FlowKind::BubbleBegin;
+        begin.bubble_role = ctx.bubble_role;
+        begin.bubble_cont = true;
+        cur.push_back(std::move(begin));
+        y += BubbleInsetV(ctx.bubble_role);
+    }
+    if (ctx.card_depth > 0) {
+        ReopenCards(cur, ctx, y);
     }
     for (size_t fi = fi0; fi < Assistant_State().layout.flow.size(); ++fi) {
-        AppendOneFlowItem(fi, cur, y, card_depth, vw, vh);
+        AppendOneFlowItem(fi, cur, y, ctx, vw, vh);
     }
     CommitPage(cur);
     if (Assistant_State().layout.pages.empty()) {
@@ -554,9 +683,10 @@ int Assistant_RebuildYunxinTextTail() try {
     FlowList cur = cache.page_prefix;
     lv_coord_t y = cache.page_text_y;
     size_t i = cache.page_first_line;
+    const PaginateCtx ctx;
     while (i < cache.ranges.size()) {
         if (y + cache.line_height > vh && !cur.empty()) {
-            PushPage(cur, 0, y);
+            PushPage(cur, ctx, y);
         }
         cache.page = st.layout.pages.size();
         cache.page_first_line = i;
@@ -584,7 +714,7 @@ int Assistant_RebuildYunxinTextTail() try {
         y += used;
         i += take;
         if (i < cache.ranges.size()) {
-            PushPage(cur, 0, y);
+            PushPage(cur, ctx, y);
         }
     }
     CommitPage(cur);
@@ -621,9 +751,9 @@ void Assistant_RebuildPages() try {
 
     FlowList cur;
     lv_coord_t y = 0;
-    int card_depth = 0;
+    PaginateCtx ctx;
     for (size_t fi = 0; fi < Assistant_State().layout.flow.size(); ++fi) {
-        AppendOneFlowItem(fi, cur, y, card_depth, vw, vh);
+        AppendOneFlowItem(fi, cur, y, ctx, vw, vh);
     }
     CommitPage(cur);
     if (Assistant_State().layout.pages.empty()) {

@@ -17,6 +17,7 @@ typedef struct {
     lv_display_t* disp;             // LVGL 显示对象，必填
     const lv_font_t* font_regular;  // 正文字体，必填
     const lv_font_t* font_bold;     // 强调字体，未指定时使用正文字体
+    const lv_font_t* font_caption;  // 辅助字体（结果卡副标题/胶囊/头像），未指定时使用正文字体
     const char* http_origin;        // 图像来源基址，可为空
     a2ui_action_cb_t on_action;     // 可选的动作回调
     void* user_ctx;                 // 动作回调的调用方上下文
@@ -27,6 +28,7 @@ typedef struct {
         .disp = NULL,         \
         .font_regular = NULL, \
         .font_bold = NULL,    \
+        .font_caption = NULL, \
         .http_origin = NULL,  \
         .on_action = NULL,    \
         .user_ctx = NULL,     \

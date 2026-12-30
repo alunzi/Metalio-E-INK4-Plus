@@ -73,6 +73,21 @@ void checklist_cache_apply_action(const char* id, bool remove) {
     }
 }
 
+void checklist_cache_apply_reopen(const char* id) {
+    if (!id || !id[0]) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(s_mu);
+    for (size_t i = 0; i < s_count; ++i) {
+        if (std::strcmp(s_items[i].id, id) != 0) {
+            continue;
+        }
+        strlcpy(s_items[i].status, "pending", sizeof(s_items[i].status));
+        s_revision.fetch_add(1, std::memory_order_release);
+        break;
+    }
+}
+
 size_t checklist_cache_copy_pending(checklist_cache_item_t* out, size_t max_out) {
     if (out == nullptr || max_out == 0) {
         return 0;

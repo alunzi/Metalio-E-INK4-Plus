@@ -96,7 +96,7 @@ async def ws_flow(base_ws: str, token: str, headers: dict):
             msgs.append(data)
             if data.get("type") == "tts" and data.get("state") == "stop":
                 break
-        sentence = next(m for m in msgs if m.get("state") == "sentence_start")
+        sentence = next(m for m in msgs if m.get("state") == "sentence_start" and m.get("text"))
         print("empty-audio reply:", a2ui_text_of(sentence))
 
         # turn with audio (mock ASR) -> A2UI text + tts lifecycle
@@ -106,14 +106,26 @@ async def ws_flow(base_ws: str, token: str, headers: dict):
             return
         msgs = await ws_turn(ws, packets)
         stt = [m for m in msgs if isinstance(m, dict) and m.get("type") == "stt"]
-        sentences = [m for m in msgs if isinstance(m, dict) and m.get("state") == "sentence_start"]
+        sentences = [
+            m for m in msgs
+            if isinstance(m, dict) and m.get("state") == "sentence_start" and m.get("text")
+        ]
         binary = [m for m in msgs if isinstance(m, tuple)]
         assert stt and sentences, msgs
-        print("user a2ui:", a2ui_text_of(stt[0])[:40], "| assistant sentences:", len(sentences), "| audio frames:", len(binary))
+        print("user a2ui:", a2ui_text_of(stt[0])[:40], "| assistant bubbles:", len(sentences), "| audio frames:", len(binary))
         assert any(m.get("type") == "tts" and m.get("state") == "start" for m in msgs)
         assert msgs[-1].get("type") == "tts" and msgs[-1].get("state") == "stop"
+        assert not a2ui_text_of(stt[0]).startswith("你："), a2ui_text_of(stt[0])
+        user_doc = json.loads(stt[0]["text"])["updateComponents"]["components"]
+        assert any(c.get("component") == "Bubble" and c.get("role") == "user" for c in user_doc), user_doc
+        assistant_components = []
         for message in sentences:
-            json.loads(message["text"])  # must be valid A2UI JSON
+            doc = json.loads(message["text"])  # must be valid A2UI JSON
+            assistant_components += doc["updateComponents"]["components"]
+        bubbles = [c for c in assistant_components if c.get("component") == "Bubble"]
+        assert len(bubbles) == 1 and bubbles[0].get("role") == "assistant", assistant_components
+        cards = [c for c in assistant_components if c.get("component") == "ResultCard"]
+        print("assistant bubble ok | result cards:", len(cards))
 
 
 def main() -> int:

@@ -600,7 +600,7 @@ static void AddChip(int category, const char* text) {
     lv_obj_set_height(box, UiSy(36));
     lv_obj_set_width(box, LV_SIZE_CONTENT);
     lv_obj_set_style_radius(box, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_hor(box, 18, 0);
+    lv_obj_set_style_pad_hor(box, 12, 0);
     lv_obj_set_style_bg_color(box, UiColorForeground(), 0);
     lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, 0);
     DisableScroll(box);
@@ -2194,7 +2194,7 @@ lv_obj_t* NewsFeedScreen::Create() {
     lv_obj_set_style_pad_right(cat_bar, side, 0);
     lv_obj_set_style_pad_top(cat_bar, 5, 0);
     lv_obj_set_style_pad_bottom(cat_bar, 5, 0);
-    lv_obj_set_style_pad_column(cat_bar, 10, 0);
+    lv_obj_set_style_pad_column(cat_bar, 6, 0);
     lv_obj_set_style_bg_opa(cat_bar, LV_OPA_TRANSP, 0);
     lv_obj_set_flex_flow(cat_bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(cat_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

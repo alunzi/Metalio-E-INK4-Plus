@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>录音笔 · 固件端界面设计（v1）</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.6;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1280px;margin:0 auto;padding:26px 26px 80px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:8px}
+  .page-head h1{margin:0;font-size:22px;letter-spacing:.01em}
+  .page-head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .badges{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .note-bar{margin:14px 0 26px;font-size:12.5px;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;line-height:1.75}
+  .note-bar b{color:var(--ink)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:30px 34px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{padding:12px;border-radius:30px;background:var(--dark);box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08)}
+  .viewport{width:calc(684px * var(--s));height:calc(1216px * var(--s));overflow:hidden;border-radius:18px;background:var(--paper);position:relative}
+  .scr{position:relative;width:684px;height:1216px;background:var(--paper);color:var(--ink);transform:scale(var(--s));transform-origin:top left;overflow:hidden}
+  .inner{position:absolute;left:2px;top:2px;width:680px;height:1212px;overflow:hidden}
+
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink);overflow:hidden}
+  .t{display:flex;align-items:center;white-space:nowrap}
+  .tc{justify-content:center;text-align:center}
+  .tr{justify-content:flex-end;text-align:right}
+  .b{font-weight:700}
+  .muted{color:var(--sub)}
+  .hair{background:#c9c7c0}
+  .card{position:absolute;background:#fff;border:2px solid var(--ink);border-radius:18px;overflow:hidden}
+  .row{display:flex;align-items:center;height:116px;padding:0 24px;gap:14px}
+  .row + .row{border-top:1px solid #c9c7c0}
+  .row .grow{flex:1;min-width:0}
+  .row .ttl{font-size:25px;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .sub{font-size:19px;color:var(--sub);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip{display:inline-flex;align-items:center;justify-content:center;border:2px solid var(--ink);border-radius:999px;font-size:20px;height:44px;padding:0 16px;white-space:nowrap;line-height:1}
+  .chip.inv{background:var(--ink);color:#fff}
+  .chip.soft{border-color:#9a988f;color:var(--sub)}
+
+  .circle-btn{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  .btn{position:absolute;display:flex;align-items:center;justify-content:center;gap:10px;border:2px solid var(--ink);border-radius:26px;font-size:28px;font-weight:700;line-height:1}
+  .btn.solid{background:var(--ink);color:#fff}
+  .btn.ghost{background:#fff;color:var(--ink)}
+  .btn.sm{height:84px;border-radius:22px;font-size:27px}
+
+  .sheet{position:absolute;left:4px;background:#fff;border:2px solid var(--ink);border-radius:24px;overflow:hidden}
+  .scrim{position:absolute;left:0;top:0;width:680px;height:1212px;background:rgba(20,20,18,.38)}
+  .sr{display:flex;align-items:center;height:76px;padding:0 24px;font-size:24px}
+  .sr + .sr{border-top:1px solid #c9c7c0}
+  .sr .grow{flex:1}
+  .sr .chev{font-size:30px;color:var(--sub)}
+
+  .meter{position:absolute;display:flex;align-items:center;justify-content:center;gap:7px;height:88px}
+  .meter i{display:block;width:7px;border-radius:4px;background:var(--ink)}
+
+  .progress{position:absolute;border:2px solid var(--ink);border-radius:999px;height:16px;background:#fff;overflow:hidden}
+  .progress i{position:absolute;left:2px;top:2px;bottom:2px;background:var(--ink);border-radius:999px}
+
+  .cap-below{margin:12px 8px 0}
+  .cap-below .idx{font-size:11px;letter-spacing:.12em;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:8px;vertical-align:2px}
+  .cap-below h2{display:inline;font-size:15px;margin:0}
+  .cap-below p{margin:6px 0 0;font-size:12.5px;color:var(--sub);line-height:1.65}
+  .cap-below p b{color:var(--ink)}
+
+  .spec{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card-spec{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card-spec h3{margin:0 0 10px;font-size:13.5px;letter-spacing:.02em}
+  .card-spec table{width:100%;border-collapse:collapse;font-size:12px;color:var(--sub)}
+  .card-spec td{padding:4px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .card-spec td:first-child{color:var(--ink);width:40%;padding-right:10px}
+  .card-spec tr:last-child td{border-bottom:0}
+  .card-spec ul{margin:0;padding-left:16px;font-size:12px;color:var(--sub);line-height:1.75}
+  .card-spec ul b{color:var(--ink)}
+  .card-spec code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ebeae4;padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .ask{margin-top:18px;border:1px dashed #b9b7af;border-radius:14px;padding:14px 18px;background:var(--panel)}
+  .ask h3{margin:0 0 8px;font-size:13.5px}
+  .ask ol{margin:0;padding-left:18px;font-size:12.5px;color:var(--sub);line-height:1.8}
+  .ask b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>录音笔 · 固件端界面设计（v1）</h1>
+      <p>Metalio E-Ink4-Plus · 684×1216（inset 2）· 1-bit 墨水屏 · 沿用电子书设置 / 今日头条的 iOS 分组卡片语言 · 60% 预览</p>
+    </div>
+    <div class="badges">
+      <span class="badge">入口：首页「录音」应用</span>
+      <span class="badge">卡片 r=18 · Sheet r=24</span>
+      <span class="badge">16k 单声道 WAV</span>
+      <span class="badge">停止后可上传转写</span>
+    </div>
+  </div>
+
+  <div class="note-bar">
+    <b>设计要点</b>：① 录音页只做三件事——<b>录、停、看列表</b>，不堆设置；大圆按钮是唯一主操作；② 录音中<b>禁止自动待机/关机</b>，返回键先弹确认，不丢录音；③ 录音停止后进入本地列表（<code>recordings/</code>），<b>状态用黑描边胶囊表示</b>（待上传 / 上传中 / 转写中 / 已转写），详情用底部 Sheet（白底 r=24 + 圆形返回钮 + 30px 粗体标题）；④ 纪要全文不在设备上铺长文，只在详情里给「摘要 + 待办条数 + 打开完整纪要」，长文在 NAS / 手机看。
+  </div>
+
+  <div class="grid">
+
+    <!-- ================= 01 录音首页 ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+        <!-- 状态栏 -->
+        <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+        <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">10:42</div>
+        <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+        <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+        <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+        <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+        <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+        <!-- 页头 -->
+        <div class="el t tc" style="left:16px;top:60px;width:68px;height:58px;font-size:40px;">‹</div>
+        <div class="el t b" style="left:92px;top:60px;width:300px;height:58px;font-size:30px;">录音</div>
+        <div class="el t tr muted" style="left:440px;top:60px;width:220px;height:58px;font-size:22px;">可用 12.4 GB</div>
+
+        <!-- 大录音按钮 -->
+        <div class="circle-btn" style="left:262px;top:152px;width:156px;height:156px;border:2px solid var(--ink);">
+          <div class="circle-btn" style="position:relative;left:0;top:0;width:124px;height:124px;background:var(--ink);">
+            <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
+              <path d="M5.5 11a6.5 6.5 0 0 0 13 0"></path>
+              <path d="M12 17.5V21"></path>
+              <path d="M8.5 21h7"></path>
+            </svg>
+          </div>
+        </div>
+        <div class="el t tc b" style="left:140px;top:328px;width:400px;height:46px;font-size:29px;">点击开始录音</div>
+        <div class="el t tc muted" style="left:140px;top:374px;width:400px;height:36px;font-size:20px;">最长 4 小时 · 16 kHz 单声道 WAV</div>
+
+        <!-- 本地录音 -->
+        <div class="el t b" style="left:40px;top:456px;width:240px;height:40px;font-size:26px;">本地录音</div>
+        <div class="el t tr muted" style="left:480px;top:456px;width:160px;height:40px;font-size:22px;">3 条</div>
+
+        <div class="card" style="left:36px;top:504px;width:608px;">
+          <div class="row">
+            <div class="grow">
+              <div class="ttl">产品周会</div>
+              <div class="sub">12-30 10:12 · 00:42:18 · 28.1 MB</div>
+            </div>
+            <span class="chip">已转写</span>
+          </div>
+          <div class="row">
+            <div class="grow">
+              <div class="ttl">客户电话沟通</div>
+              <div class="sub">12-29 16:40 · 00:12:05 · 8.0 MB</div>
+            </div>
+            <span class="chip">上传中 45%</span>
+          </div>
+          <div class="row">
+            <div class="grow">
+              <div class="ttl">灵感速记</div>
+              <div class="sub">12-29 09:02 · 00:01:36 · 1.1 MB</div>
+            </div>
+            <span class="chip soft">待上传</span>
+          </div>
+        </div>
+
+        <!-- 底部说明 -->
+        <div class="el t tc muted" style="left:40px;top:896px;width:600px;height:34px;font-size:20px;">录音保存在 SD 卡 recordings/ 目录</div>
+        <div class="el t tc muted" style="left:40px;top:930px;width:600px;height:34px;font-size:20px;">停止后自动上传，转写为文字并生成会议纪要</div>
+        <div class="el hair" style="left:40px;top:1000px;width:600px;height:1px;"></div>
+        <div class="el t tc muted" style="left:40px;top:1016px;width:600px;height:30px;font-size:18px;">录音文件默认保留在本地，删除前不会自动清理</div>
+
+      </div></div></div></div></div>
+      <div class="cap-below">
+        <span class="idx">01</span><h2>录音首页</h2>
+        <p>页面只有<b>一个主操作</b>（大圆按钮）和本地录音列表。列表状态胶囊：<b>黑描边=已转写</b>、<b>进度文案=上传中 45%</b>、<b>浅灰=待上传</b>。上方「可用 12.4 GB」来自 SD 卡剩余空间。</p>
+      </div>
+    </article>
+
+    <!-- ================= 02 录音中 ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+        <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+        <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">10:54</div>
+        <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">91%</div>
+        <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+        <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+        <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+        <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+        <div class="el t tc muted" style="left:16px;top:60px;width:68px;height:58px;font-size:40px;">‹</div>
+        <div class="el t b" style="left:92px;top:60px;width:300px;height:58px;font-size:30px;">正在录音</div>
+
+        <!-- 计时 -->
+        <div class="el t tc b" style="left:40px;top:176px;width:600px;height:124px;font-size:96px;letter-spacing:2px;">00:12:36</div>
+        <div class="el t tc muted" style="left:40px;top:312px;width:600px;height:36px;font-size:22px;">录音中 · 16 kHz 单声道 · 已写入 SD 卡</div>
+
+        <!-- 电平条 -->
+        <div class="meter" style="left:200px;top:392px;width:280px;">
+          <i style="height:12px"></i><i style="height:22px"></i><i style="height:36px"></i><i style="height:54px"></i>
+          <i style="height:70px"></i><i style="height:44px"></i><i style="height:26px"></i><i style="height:58px"></i>
+          <i style="height:82px"></i><i style="height:48px"></i><i style="height:30px"></i><i style="height:64px"></i>
+          <i style="height:40px"></i><i style="height:74px"></i><i style="height:52px"></i><i style="height:24px"></i>
+          <i style="height:38px"></i><i style="height:60px"></i><i style="height:34px"></i><i style="height:16px"></i>
+        </div>
+        <div class="el t tc muted" style="left:200px;top:500px;width:280px;height:30px;font-size:19px;">麦克风电平</div>
+
+        <!-- 操作按钮 -->
+        <div class="btn ghost" style="left:112px;top:588px;width:200px;height:92px;">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="var(--ink)"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg>
+          暂停
+        </div>
+        <div class="btn solid" style="left:336px;top:588px;width:236px;height:92px;">停止并保存</div>
+
+        <!-- 提示卡 -->
+        <div class="card" style="left:36px;top:748px;width:608px;border-radius:18px;">
+          <div style="padding:22px 26px;">
+            <div style="font-size:24px;font-weight:700;line-height:1.3;">录音期间不会自动待机或关机</div>
+            <div style="font-size:20px;color:var(--sub);line-height:1.65;margin-top:10px;">停止后立即保存到本地；如果已联网，会自动上传并转写。<br>按返回键会先确认，不会直接丢弃当前录音。</div>
+          </div>
+        </div>
+
+        <div class="el t tc muted" style="left:40px;top:980px;width:600px;height:30px;font-size:19px;">电量低于 10% 时会提示并自动停止保存</div>
+
+      </div></div></div></div></div>
+      <div class="cap-below">
+        <span class="idx">02</span><h2>录音进行中</h2>
+        <p>计时器是视觉主体；电平条只做<b>双色抖动反馈</b>（不逐帧刷新，1 秒最多刷 2 次，低刷屏也能接受）。<b>暂停/停止并保存</b>两个大按钮，返回键先弹确认。录音期间申请保活，不进入待机。</p>
+      </div>
+    </article>
+
+    <!-- ================= 03 录音详情（待上传） ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+        <!-- 背景：列表页 -->
+        <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+        <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">10:42</div>
+        <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+        <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+        <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+        <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+        <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+        <div class="el t tc" style="left:16px;top:60px;width:68px;height:58px;font-size:40px;">‹</div>
+        <div class="el t b" style="left:92px;top:60px;width:300px;height:58px;font-size:30px;">录音</div>
+        <div class="card" style="left:36px;top:200px;width:608px;">
+          <div class="row">
+            <div class="grow"><div class="ttl">产品周会</div><div class="sub">12-30 10:12 · 00:42:18 · 28.1 MB</div></div>
+            <span class="chip">已转写</span>
+          </div>
+          <div class="row">
+            <div class="grow"><div class="ttl">客户电话沟通</div><div class="sub">12-29 16:40 · 00:12:05 · 8.0 MB</div></div>
+            <span class="chip">上传中 45%</span>
+          </div>
+          <div class="row">
+            <div class="grow"><div class="ttl">灵感速记</div><div class="sub">12-29 09:02 · 00:01:36 · 1.1 MB</div></div>
+            <span class="chip soft">待上传</span>
+          </div>
+        </div>
+
+        <div class="scrim"></div>
+
+        <!-- 底部 Sheet -->
+        <div class="sheet" style="top:500px;width:672px;height:712px;">
+
+          <div class="circle-btn" style="left:24px;top:24px;width:56px;height:56px;border:2px solid var(--ink);">
+            <span style="font-size:34px;line-height:1;margin-top:-4px;">‹</span>
+          </div>
+          <div class="el t tc b" style="left:96px;top:24px;width:480px;height:56px;font-size:30px;">灵感速记</div>
+
+          <div class="card" style="left:24px;top:104px;width:624px;">
+            <div class="row" style="height:75px;padding:0 24px;">
+              <div class="grow" style="font-size:22px;color:var(--sub);">录制时间</div>
+              <div style="font-size:22px;">2026-12-29 09:02</div>
+            </div>
+            <div class="row" style="height:75px;padding:0 24px;">
+              <div class="grow" style="font-size:22px;color:var(--sub);">时长 / 大小</div>
+              <div style="font-size:22px;">00:01:36 · 1.1 MB</div>
+            </div>
+          </div>
+
+          <!-- 主操作 -->
+          <div class="btn solid sm" style="left:24px;top:270px;width:624px;">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M12 16V4"></path><path d="M7 9l5-5 5 5"></path><path d="M5 20h14"></path></svg>
+            上传并转写
+          </div>
+          <div class="el t tc muted" style="left:24px;top:366px;width:624px;height:32px;font-size:19px;">上传后在 NAS 转写为文字并生成会议纪要</div>
+
+          <div class="card" style="left:24px;top:428px;width:624px;">
+            <div class="sr">
+              <div class="grow">删除录音</div>
+              <div class="chev">›</div>
+            </div>
+          </div>
+
+          <div class="el t tc muted" style="left:24px;top:548px;width:624px;height:30px;font-size:19px;">本地文件：recordings/20261229_0902_灵感速记.wav</div>
+          <div class="el t tc muted" style="left:24px;top:584px;width:624px;height:30px;font-size:19px;">删除后不可恢复，已生成的纪要不受影响</div>
+
+        </div>
+
+      </div></div></div></div></div>
+      <div class="cap-below">
+        <span class="idx">03</span><h2>录音详情 · 待上传</h2>
+        <p>列表项点击弹出底部 Sheet。信息只有<b>时间 / 时长·大小</b>两行；主操作「上传并转写」黑底胶囊，下方说明需要联网；「删除录音」单独分组，带一句不可恢复提示。失败态在按钮下方显示原因与「重试」。</p>
+      </div>
+    </article>
+
+    <!-- ================= 04 录音详情（已转写 + 纪要） ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+        <!-- 背景：列表页 -->
+        <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+        <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">10:42</div>
+        <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+        <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+        <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+        <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+        <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+        <div class="el t tc" style="left:16px;top:60px;width:68px;height:58px;font-size:40px;">‹</div>
+        <div class="el t b" style="left:92px;top:60px;width:300px;height:58px;font-size:30px;">录音</div>
+        <div class="card" style="left:36px;top:200px;width:608px;">
+          <div class="row">
+            <div class="grow"><div class="ttl">产品周会</div><div class="sub">12-30 10:12 · 00:42:18 · 28.1 MB</div></div>
+            <span class="chip">已转写</span>
+          </div>
+          <div class="row">
+            <div class="grow"><div class="ttl">客户电话沟通</div><div class="sub">12-29 16:40 · 00:12:05 · 8.0 MB</div></div>
+            <span class="chip">上传中 45%</span>
+          </div>
+          <div class="row">
+            <div class="grow"><div class="ttl">灵感速记</div><div class="sub">12-29 09:02 · 00:01:36 · 1.1 MB</div></div>
+            <span class="chip soft">待上传</span>
+          </div>
+        </div>
+
+        <div class="scrim"></div>
+
+        <!-- 底部 Sheet -->
+        <div class="sheet" style="top:380px;width:672px;height:832px;">
+
+          <div class="circle-btn" style="left:24px;top:24px;width:56px;height:56px;border:2px solid var(--ink);">
+            <span style="font-size:34px;line-height:1;margin-top:-4px;">‹</span>
+          </div>
+          <div class="el t tc b" style="left:96px;top:24px;width:400px;height:56px;font-size:30px;">产品周会</div>
+          <div class="el t tr" style="left:516px;top:30px;width:132px;height:44px;">
+            <span class="chip inv">已转写</span>
+          </div>
+
+          <div class="card" style="left:24px;top:104px;width:624px;">
+            <div class="row" style="height:75px;padding:0 24px;">
+              <div class="grow" style="font-size:22px;color:var(--sub);">录制时间</div>
+              <div style="font-size:22px;">2026-12-30 10:12</div>
+            </div>
+            <div class="row" style="height:75px;padding:0 24px;">
+              <div class="grow" style="font-size:22px;color:var(--sub);">时长 / 大小</div>
+              <div style="font-size:22px;">00:42:18 · 28.1 MB</div>
+            </div>
+          </div>
+
+          <!-- 纪要 -->
+          <div class="el t b" style="left:28px;top:278px;width:220px;height:44px;font-size:26px;">会议纪要</div>
+          <div class="el t tr muted" style="left:440px;top:278px;width:208px;height:44px;font-size:22px;">AI 整理 · 2 分钟前</div>
+
+          <div class="card" style="left:24px;top:330px;width:624px;">
+            <div style="padding:20px 24px 18px;">
+              <div style="font-size:23px;font-weight:700;line-height:1.3;">产品周会</div>
+              <div style="font-size:21px;line-height:1.55;margin-top:8px;color:var(--ink);">本周完成录音笔上传链路联调，下周重点推进会议纪要模板与打印测试。</div>
+              <div style="height:1px;background:#c9c7c0;margin:14px 0 12px;"></div>
+              <div style="display:flex;gap:22px;font-size:20px;font-weight:700;">
+                <span>待办 2 项</span><span>决议 3 条</span>
+              </div>
+              <div style="font-size:18px;color:var(--sub);margin-top:10px;">由 AI 自动整理，仅供参考</div>
+            </div>
+          </div>
+
+          <!-- 操作 -->
+          <div class="card" style="left:24px;top:590px;width:624px;">
+            <div class="sr" style="height:78px;">
+              <div class="grow b">打开完整纪要</div>
+              <div class="chev">›</div>
+            </div>
+            <div class="sr" style="height:78px;">
+              <div class="grow">删除录音</div>
+              <div class="chev">›</div>
+            </div>
+          </div>
+
+          <div class="el t tc muted" style="left:24px;top:774px;width:624px;height:30px;font-size:19px;">纪要已保存在 NAS，可在手机或电脑查看并导出 docx</div>
+
+        </div>
+
+      </div></div></div></div></div>
+      <div class="cap-below">
+        <span class="idx">04</span><h2>录音详情 · 已转写（含纪要）</h2>
+        <p>完成后详情直接给<b>纪要摘要卡</b>（标题 + 两行摘要 + 待办/决议条数），完整纪要走「打开完整纪要」复用文档阅读页；设备上不铺长文，避免墨屏翻页负担。状态胶囊变<b>黑底白字「已转写」</b>。</p>
+      </div>
+    </article>
+
+  </div>
+
+  <!-- ================= 规格 ================= -->
+  <div class="spec">
+    <div class="card-spec">
+      <h3>入口与状态</h3>
+      <table>
+        <tr><td>入口</td><td>首页应用网格新增「录音」（与待办 / 助手同级），图标为麦克风</td></tr>
+        <tr><td>状态机</td><td>空闲 → 录音中 ⇄ 暂停 → 保存中 → 待上传 → 上传中 → 转写中 → 已转写 / 失败（可重试）</td></tr>
+        <tr><td>列表胶囊</td><td>待上传（浅灰描边）/ 上传中 45% / 转写中 / 已转写（黑实心）/ 失败</td></tr>
+        <tr><td>返回键</td><td>录音中按返回 → 弹确认（继续录音 / 停止并保存 / 放弃）；其他状态直接返回保留列表</td></tr>
+      </table>
+    </div>
+    <div class="card-spec">
+      <h3>录音与电源</h3>
+      <table>
+        <tr><td>格式</td><td>16 kHz 单声道 16-bit WAV，约 115 MB/小时</td></tr>
+        <tr><td>路径</td><td><code>recordings/YYYYMMDD_HHMM_标题.wav</code>（SD 用户可见目录）</td></tr>
+        <tr><td>待机</td><td>录音中申请保活，<b>禁止自动待机 / 自动关机</b>；停止、退出、掉电前释放</td></tr>
+        <tr><td>掉电</td><td>先写 <code>.part</code> 临时文件，停止/定时落盘后再原子提交；重启后恢复可读录音</td></tr>
+        <tr><td>空间</td><td>开始前检查剩余空间（&lt; 200 MB 禁止开始）；首页显示可用空间</td></tr>
+      </table>
+    </div>
+    <div class="card-spec">
+      <h3>上传与转写（复用现有网关）</h3>
+      <table>
+        <tr><td>接口</td><td><code>POST /api/files/upload/init</code> → <code>PUT ?offset=</code> 分片 → <code>complete</code>，<code>kind=recording</code></td></tr>
+        <tr><td>断点续传</td><td>按 1 MB 分片顺序上传，记录 offset；失败可重试续传</td></tr>
+        <tr><td>任务</td><td>complete 返回 <code>task_id</code>；列表页进入时查 <code>/api/tasks/{id}</code> 更新进度</td></tr>
+        <tr><td>触发</td><td>默认：停止保存后若联网即上传；离线则标「待上传」，详情里手动上传</td></tr>
+        <tr><td>文件上限</td><td>单条 4 小时（约 460 MB，小于网关 512 MB 限制）</td></tr>
+      </table>
+    </div>
+    <div class="card-spec">
+      <h3>视觉规范（沿用项目）</h3>
+      <ul>
+        <li>页头：状态栏下 58px 高，标题 30px 粗体，左侧 68px 圆形返回区</li>
+        <li>卡片：白底 2px 黑描边 r=18，列表行高 116px，发丝线 1px <code>#c9c7c0</code></li>
+        <li>底部 Sheet：宽 672、白底 2px 描边 r=24；左上 56px 圆形返回钮；标题 30px 粗体居中</li>
+        <li>按钮：主操作黑底白字 r=26，次操作白底黑描边；胶囊状态 44px 高 r=999</li>
+        <li>墨水屏只用纯黑 / 白 / 描边，不用灰底与彩色；进度条用描边轨道 + 实心填充（避免 I1 下灰变黑）</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="ask">
+    <h3>待确认</h3>
+    <ol>
+      <li><b>自动上传时机</b>：默认「停止后联网即传」，还是「仅 Wi-Fi + 充电时自动传，其余手动」？（首版建议前者 + 可在详情手动上传）</li>
+      <li><b>纪要全文在设备上的呈现</b>：首版只在详情显示摘要 + 待办条数，完整纪要在 NAS / 手机看；是否需要设备内「文档阅读页」？（可后续复用新闻阅读器）</li>
+      <li><b>录音条数上限</b>：本地保留全部直到手动删除，还是超过 N 条 / 空间不足时提示清理？</li>
+      <li><b>命名</b>：默认用日期时间命名（<code>20261230_1012.wav</code>），是否需要录音前可改标题？（首版建议不改，减少输入负担）</li>
+    </ol>
+  </div>
+
+</div>
+</body>
+</html>

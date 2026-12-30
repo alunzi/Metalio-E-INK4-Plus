@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今日头条 · 刷新区样式改版设计 v2（Metalio E-Ink4-Plus）</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.6;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1320px;margin:0 auto;padding:26px 26px 80px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:8px}
+  .page-head h1{margin:0;font-size:22px;letter-spacing:.01em}
+  .page-head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .badges{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .note-bar{margin:14px 0 26px;font-size:12.5px;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 15px;line-height:1.8}
+  .note-bar b{color:var(--ink)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:30px 34px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{
+    padding:12px;border-radius:30px;background:var(--dark);
+    box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .viewport{
+    width:calc(684px * var(--s)); height:calc(1216px * var(--s));
+    overflow:hidden; border-radius:18px; background:var(--paper); position:relative;
+  }
+  .scr{
+    position:relative; width:684px; height:1216px; background:var(--paper); color:var(--ink);
+    transform:scale(var(--s)); transform-origin:top left; overflow:hidden;
+  }
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink);overflow:hidden}
+  .t{display:flex;align-items:center;white-space:nowrap}
+  .b{font-weight:700}
+  .muted{color:var(--sub)}
+  .hair{background:#c9c7c0}
+
+  /* 网点占位图（与现有 ui-preview 一致） */
+  .ph{
+    background-color:#eceae4;
+    background-image:
+      radial-gradient(rgba(20,20,18,.22) .9px, transparent 1.1px),
+      linear-gradient(135deg, rgba(20,20,18,.07) 25%, transparent 25%, transparent 50%, rgba(20,20,18,.07) 50%, rgba(20,20,18,.07) 75%, transparent 75%);
+    background-size:5px 5px, 14px 14px;
+    overflow:hidden;
+  }
+
+  /* ===== 通用屏幕元素 ===== */
+  .status{position:absolute;left:0;top:0;width:684px;height:59px;display:flex;align-items:center;justify-content:space-between;padding:0 28px;font-size:21px;color:var(--ink)}
+  .status .right{display:flex;align-items:center;gap:10px;font-size:19px}
+  .wifi{display:inline-block;width:22px;height:22px;position:relative}
+  .wifi:before{content:"";position:absolute;left:2px;bottom:3px;width:18px;height:11px;border:3px solid var(--ink);border-bottom:none;border-left-color:transparent;border-right-color:transparent;border-radius:18px 18px 0 0}
+  .wifi:after{content:"";position:absolute;left:8px;bottom:2px;width:6px;height:6px;border-radius:50%;background:var(--ink)}
+  .battery{width:32px;height:17px;border:2px solid var(--ink);border-radius:4px;position:relative}
+  .battery:after{content:"";position:absolute;right:-5px;top:4px;width:3px;height:7px;background:var(--ink);border-radius:0 1px 1px 0}
+  .battery i{position:absolute;left:2px;top:2px;bottom:2px;right:2px;background:var(--ink);border-radius:1px;display:block}
+
+  .back{position:absolute;left:22px;top:78px;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+  .back svg{width:26px;height:26px}
+  .title{position:absolute;left:78px;top:76px;height:48px;font-size:32px;font-weight:700;letter-spacing:.02em;display:flex;align-items:center}
+
+  /* 分段胶囊（方案 A） */
+  .seg{
+    position:absolute;right:28px;top:78px;height:44px;
+    border:2px solid var(--ink);border-radius:12px;display:flex;align-items:stretch;overflow:hidden;background:var(--paper);
+  }
+  .seg .seg-item{
+    display:flex;align-items:center;gap:5px;padding:0 13px;font-size:19px;line-height:1;white-space:nowrap;
+  }
+  .seg .seg-item + .seg-item{border-left:2px solid var(--ink)}
+  .seg .seg-item.primary{font-weight:700;letter-spacing:.01em}
+  .seg .seg-item.inv{background:var(--ink);color:var(--paper)}
+  .seg svg{width:17px;height:17px;flex:none}
+  .seg .time{font-variant-numeric:tabular-nums;letter-spacing:.01em}
+
+  /* 独立双胶囊（方案 B） */
+  .pills{position:absolute;right:28px;top:78px;display:flex;gap:10px;align-items:center}
+  .pill{
+    height:44px;border:2px solid var(--ink);border-radius:12px;display:flex;align-items:center;gap:5px;
+    padding:0 13px;font-size:19px;line-height:1;white-space:nowrap;background:var(--paper);
+  }
+  .pill.primary{font-weight:700}
+  .pill.inv{background:var(--ink);color:var(--paper)}
+  .pill svg{width:17px;height:17px;flex:none}
+
+  /* 状态文字 + 单胶囊（方案 C） */
+  .cmix{position:absolute;right:28px;top:78px;display:flex;align-items:center;gap:14px}
+  .cmix .stat{font-size:19px;display:flex;align-items:center;gap:5px;color:var(--sub);white-space:nowrap}
+  .cmix .stat b{color:var(--ink);font-weight:600}
+  .cmix .stat svg{width:17px;height:17px}
+
+  /* 分类 tabs */
+  .tabs{position:absolute;left:28px;top:140px;height:44px;display:flex;align-items:center;gap:12px}
+  .chip{height:38px;border:2px solid var(--ink);border-radius:999px;padding:0 16px;display:flex;align-items:center;font-size:21px;line-height:1;white-space:nowrap;background:var(--paper)}
+  .chip.inv{background:var(--ink);color:var(--paper);font-weight:600}
+  .chip.ghost{border-color:transparent;padding:0 10px;color:var(--sub)}
+
+  /* 新闻列表 */
+  .row{position:absolute;left:28px;width:628px;display:flex;gap:18px}
+  .thumb{width:158px;height:112px;border-radius:10px;flex:none}
+  .thumb.lg{width:628px;height:300px;border-radius:14px}
+  .col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:9px}
+  .rtitle{font-size:28px;font-weight:700;line-height:1.36;letter-spacing:.01em}
+  .rmeta{font-size:20px;color:var(--sub);line-height:1.2}
+  .rsep{position:absolute;left:28px;width:628px;height:1px;background:#cfcdc6}
+
+  /* 页脚/底部提示 */
+  .foot{position:absolute;left:28px;right:28px;bottom:46px;display:flex;justify-content:center;font-size:21px;color:var(--sub)}
+
+  .cap-below{margin:14px 8px 0}
+  .cap-below .idx{font-size:11px;letter-spacing:.12em;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:8px;vertical-align:2px}
+  .cap-below h2{display:inline;font-size:15px;margin:0}
+  .cap-below p{margin:6px 0 0;font-size:12.5px;color:var(--sub);line-height:1.7}
+  .cap-below p b{color:var(--ink)}
+  .rec{display:inline-block;font-size:11px;border:1px solid var(--ink);border-radius:999px;padding:0 7px;margin-left:6px;color:var(--ink);vertical-align:1px}
+
+  /* 状态条演示 */
+  .section-title{margin:44px 0 14px;font-size:16px;letter-spacing:.01em;display:flex;align-items:center;gap:10px}
+  .section-title small{font-size:12px;font-weight:400;color:var(--sub)}
+  .strips{display:flex;flex-direction:column;gap:12px}
+  .strip{
+    display:flex;align-items:center;gap:18px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:12px 18px;
+  }
+  .strip .lab{width:130px;flex:none;font-size:12px;color:var(--sub)}
+  .strip .lab b{display:block;color:var(--ink);font-size:12.5px;margin-bottom:1px}
+  .bar{display:flex;align-items:center;height:76px;position:relative;flex:1;overflow:hidden}
+  .bar .bback{width:38px;height:38px;display:flex;align-items:center;justify-content:center;flex:none}
+  .bar .bback svg{width:22px;height:22px}
+  .bar .btitle{font-size:29px;font-weight:700;margin-left:8px;white-space:nowrap}
+  .bar .sp{flex:1}
+  /* 1:1 头部控件用于状态条 */
+  .seg1{height:44px;border:2px solid var(--ink);border-radius:12px;display:flex;align-items:stretch;overflow:hidden;background:var(--paper)}
+  .seg1 span{display:flex;align-items:center;gap:5px;padding:0 13px;font-size:19px;line-height:1;white-space:nowrap}
+  .seg1 span + span{border-left:2px solid var(--ink)}
+  .seg1 span.primary{font-weight:700}
+  .seg1 span.inv{background:var(--ink);color:var(--paper)}
+  .seg1 svg{width:17px;height:17px}
+  .pill1{height:44px;border:2px solid var(--ink);border-radius:12px;display:flex;align-items:center;gap:5px;padding:0 13px;font-size:19px;line-height:1;white-space:nowrap;background:var(--paper)}
+  .pill1.primary{font-weight:700}
+  .pill1.inv{background:var(--ink);color:var(--paper)}
+  .pill1 svg{width:17px;height:17px}
+  .stat1{font-size:18px;display:flex;align-items:center;gap:5px;color:var(--sub);white-space:nowrap}
+  .stat1 b{color:var(--ink);font-weight:600}
+  .stat1 svg{width:18px;height:18px}
+  .dots{letter-spacing:.12em}
+
+  /* 确认弹层（方案 A 交互） */
+  .confirm-mock{position:relative;width:calc(684px * var(--s));height:calc(560px * var(--s));overflow:hidden;border-radius:18px;background:var(--paper)}
+  .confirm-scr{width:684px;height:560px;transform:scale(var(--s));transform-origin:top left;position:relative;background:var(--paper);overflow:hidden}
+  .scrim{position:absolute;inset:0;background:rgba(20,20,18,.28)}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--paper);border-top:2px solid var(--ink);border-radius:26px 26px 0 0;padding:26px 28px 30px}
+  .sheet h3{margin:0 0 8px;font-size:30px;letter-spacing:.01em}
+  .sheet p{margin:0 0 20px;font-size:22px;line-height:1.55;color:var(--sub)}
+  .sheet .actions{display:flex;gap:14px}
+  .sheet .act{flex:1;height:66px;border:2px solid var(--ink);border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600}
+  .sheet .act.dark{background:var(--ink);color:var(--paper)}
+  .sheet .act.plain{border-color:transparent;color:var(--sub);font-weight:400}
+
+  /* 设计说明 */
+  .spec{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h3{margin:0 0 10px;font-size:13.5px;letter-spacing:.02em}
+  .card table{width:100%;border-collapse:collapse;font-size:12px;color:var(--sub)}
+  .card td{padding:4px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .card td:first-child{color:var(--ink);width:42%;padding-right:10px}
+  .card tr:last-child td{border-bottom:0}
+  .card ul{margin:0;padding-left:16px;font-size:12px;color:var(--sub);line-height:1.75}
+  .card ul b{color:var(--ink)}
+  .card code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ebeae4;padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .ask{margin-top:18px;border:1px dashed #b9b7af;border-radius:14px;padding:14px 18px;background:var(--panel)}
+  .ask h3{margin:0 0 8px;font-size:13.5px}
+  .ask ol{margin:0;padding-left:18px;font-size:12.5px;color:var(--sub);line-height:1.8}
+  .ask b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>今日头条 · 页头刷新区改版设计</h1>
+      <p>Metalio E-Ink4-Plus · 屏幕 684×1216 · 单色墨水屏 · 预览按 60% 缩放</p>
+    </div>
+    <div class="badges">
+      <span class="badge">页头 60–126</span>
+      <span class="badge">左右边距 28</span>
+      <span class="badge">线宽 2px · 圆角 12</span>
+      <span class="badge">控件高 44 · 字号 19</span>
+    </div>
+  </div>
+
+  <div class="note-bar">
+    <b>要解决的问题</b>：现在页头右侧「重新抓取」是 22px 细体文字、旁边「更新 06:30」是 24px 正文文字，两者都无边框、无热区反馈，看起来像一段散字，分不出哪个能点、功能层级也乱。<br>
+    <b>统一语言</b>：把「更新 06:30（拉取 NAS 最新索引）」和「重新抓取（让 NAS 重抓源站并 AI 重排）」收进<b>同一种胶囊控件</b>，统一 54px 高度、2px 描边、22px 字号、热区与按压反白；抓取中整颗胶囊反白显示「抓取中…」，状态一眼可辨。
+  </div>
+
+  <div class="grid">
+
+    <!-- ===== 方案 A 推荐 ===== -->
+    <div class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr">
+
+          <div class="status">
+            <span>17:41</span>
+            <span class="right"><i class="wifi"></i><span>100%</span><span class="battery"><i></i></span></span>
+          </div>
+
+          <div class="back">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+          </div>
+          <div class="title">今日头条</div>
+
+          <!-- 分段胶囊 -->
+          <div class="seg">
+            <div class="seg-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 4v7h-7"/></svg>
+              <span class="time">06:30</span><span>更新</span>
+            </div>
+            <div class="seg-item primary">重新抓取</div>
+          </div>
+
+          <div class="tabs">
+            <span class="chip inv">全部</span>
+            <span class="chip">要闻</span>
+            <span class="chip">国内</span>
+            <span class="chip">国际</span>
+            <span class="chip">财经</span>
+            <span class="chip ghost">科技 ›</span>
+          </div>
+
+          <div class="row" style="top:206px;">
+            <div class="thumb lg ph"></div>
+          </div>
+          <div class="el" style="left:28px;top:524px;width:628px;height:74px;font-size:31px;font-weight:700;line-height:1.36;">国常会部署扩大有效投资，一批重大项目加快落地</div>
+          <div class="el t muted" style="left:28px;top:606px;width:628px;height:28px;font-size:20px;">中国新闻网 · 要闻 · 2 小时前</div>
+          <div class="rsep" style="top:650px;"></div>
+
+          <div class="row" style="top:672px;">
+            <div class="thumb"></div>
+            <div class="col">
+              <div class="rtitle">央行开展 4500 亿元逆回购操作，维护年末流动性平稳</div>
+              <div class="rmeta">上海证券报 · 财经</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:810px;"></div>
+
+          <div class="row" style="top:832px;">
+            <div class="thumb ph"></div>
+            <div class="col">
+              <div class="rtitle">新一批国产大模型通过备案，端侧推理成为竞争焦点</div>
+              <div class="rmeta">科技日报 · 科技</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:970px;"></div>
+
+          <div class="row" style="top:992px;">
+            <div class="thumb ph"></div>
+            <div class="col">
+              <div class="rtitle">寒潮蓝色预警发布，中东部大部将迎降温天气</div>
+              <div class="rmeta">中国气象局 · 国内</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:1130px;"></div>
+
+          <div class="foot">共 120 条 · 下拉或点「06:30 更新」获取最新</div>
+
+        </div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">方案 A · v2</span><h2>紧凑分段控件（推荐）<span class="rec">已选</span></h2>
+        <p>外框改为 <b>12px 圆角矩形</b>、<b>44px 高</b>、<b>19px 字号</b>，整体约 <b>248×44</b>（原 312×54）。左段 <b>↻ 06:30 更新</b>（拉最新索引），右段加粗 <b>重新抓取</b>（NAS 重跑），中间 2px 分隔线；高度与 44px 返回热区、32px 标题同一视觉中线。热区左约 145×44、右约 103×44。</p>
+      </div>
+    </div>
+
+    <!-- ===== 方案 B ===== -->
+    <div class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr">
+
+          <div class="status">
+            <span>17:41</span>
+            <span class="right"><i class="wifi"></i><span>100%</span><span class="battery"><i></i></span></span>
+          </div>
+
+          <div class="back">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+          </div>
+          <div class="title">今日头条</div>
+
+          <!-- 两个独立胶囊 -->
+          <div class="pills">
+            <div class="pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 4v7h-7"/></svg>
+              <span>06:30 更新</span>
+            </div>
+            <div class="pill primary">重新抓取</div>
+          </div>
+
+          <div class="tabs">
+            <span class="chip inv">全部</span>
+            <span class="chip">要闻</span>
+            <span class="chip">国内</span>
+            <span class="chip">国际</span>
+            <span class="chip">财经</span>
+            <span class="chip ghost">科技 ›</span>
+          </div>
+
+          <div class="row" style="top:206px;">
+            <div class="thumb lg ph"></div>
+          </div>
+          <div class="el" style="left:28px;top:524px;width:628px;height:74px;font-size:31px;font-weight:700;line-height:1.36;">国常会部署扩大有效投资，一批重大项目加快落地</div>
+          <div class="el t muted" style="left:28px;top:606px;width:628px;height:28px;font-size:20px;">中国新闻网 · 要闻 · 2 小时前</div>
+          <div class="rsep" style="top:650px;"></div>
+
+          <div class="row" style="top:672px;">
+            <div class="thumb ph"></div>
+            <div class="col">
+              <div class="rtitle">央行开展 4500 亿元逆回购操作，维护年末流动性平稳</div>
+              <div class="rmeta">上海证券报 · 财经</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:810px;"></div>
+
+          <div class="row" style="top:832px;">
+            <div class="thumb ph"></div>
+            <div class="col">
+              <div class="rtitle">新一批国产大模型通过备案，端侧推理成为竞争焦点</div>
+              <div class="rmeta">科技日报 · 科技</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:970px;"></div>
+
+          <div class="row" style="top:992px;">
+            <div class="thumb ph"></div>
+            <div class="col">
+              <div class="rtitle">寒潮蓝色预警发布，中东部大部将迎降温天气</div>
+              <div class="rmeta">中国气象局 · 国内</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:1130px;"></div>
+
+          <div class="foot">共 120 条 · 点胶囊更新或重新抓取</div>
+
+        </div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">方案 B</span><h2>独立双胶囊</h2>
+        <p>两个同款 12px 圆角描边控件并排，中间留 10px 间隙；同样收小到 44px 高、19px 字号。功能边界直观，但右侧整体更宽一些，仍略抢标题注意力。</p>
+      </div>
+    </div>
+
+    <!-- ===== 方案 C ===== -->
+    <div class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr">
+
+          <div class="status">
+            <span>17:41</span>
+            <span class="right"><i class="wifi"></i><span>100%</span><span class="battery"><i></i></span></span>
+          </div>
+
+          <div class="back">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+          </div>
+          <div class="title">今日头条</div>
+
+          <!-- 状态文字 + 单胶囊 -->
+          <div class="cmix">
+            <span class="stat">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 4v7h-7"/></svg>
+              <span>更新</span><b>06:30</b>
+            </span>
+            <div class="pill primary">重新抓取</div>
+          </div>
+
+          <div class="tabs">
+            <span class="chip inv">全部</span>
+            <span class="chip">要闻</span>
+            <span class="chip">国内</span>
+            <span class="chip">国际</span>
+            <span class="chip">财经</span>
+            <span class="chip ghost">科技 ›</span>
+          </div>
+
+          <div class="row" style="top:206px;">
+            <div class="thumb lg ph"></div>
+          </div>
+          <div class="el" style="left:28px;top:524px;width:628px;height:74px;font-size:31px;font-weight:700;line-height:1.36;">国常会部署扩大有效投资，一批重大项目加快落地</div>
+          <div class="el t muted" style="left:28px;top:606px;width:628px;height:28px;font-size:20px;">中国新闻网 · 要闻 · 2 小时前</div>
+          <div class="rsep" style="top:650px;"></div>
+
+          <div class="row" style="top:672px;">
+            <div class="thumb ph"></div>
+            <div class="col">
+              <div class="rtitle">央行开展 4500 亿元逆回购操作，维护年末流动性平稳</div>
+              <div class="rmeta">上海证券报 · 财经</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:810px;"></div>
+
+          <div class="row" style="top:832px;">
+            <div class="thumb ph"></div>
+            <div class="col">
+              <div class="rtitle">新一批国产大模型通过备案，端侧推理成为竞争焦点</div>
+              <div class="rmeta">科技日报 · 科技</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:970px;"></div>
+
+          <div class="row" style="top:992px;">
+            <div class="thumb ph"></div>
+            <div class="col">
+              <div class="rtitle">寒潮蓝色预警发布，中东部大部将迎降温天气</div>
+              <div class="rmeta">中国气象局 · 国内</div>
+            </div>
+          </div>
+          <div class="rsep" style="top:1130px;"></div>
+
+          <div class="foot">共 120 条 · 点左侧时间刷新列表</div>
+
+        </div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">方案 C</span><h2>状态 + 单胶囊</h2>
+        <p>把「更新 06:30」缩成不带边框的状态文字（仍可点，点它拉最新索引），只给「重新抓取」做 12px 圆角控件。层级最清楚、页头也最轻；缺点同样是「更新时间可点」不够显眼。</p>
+      </div>
+    </div>
+
+  </div><!-- /grid -->
+
+  <!-- ===== 交互状态演示（按方案 A 的控件） ===== -->
+  <div class="section-title">交互状态 <small>以方案 A 修订后的分段胶囊为例（高 44 · 圆角 12 · 字号 19）</small></div>
+  <div class="strips">
+
+    <div class="strip">
+      <div class="lab"><b>常态</b>显示上次索引更新时间</div>
+      <div class="bar">
+        <div class="bback"><svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+        <div class="btitle">今日头条</div>
+        <div class="sp"></div>
+        <div class="seg1">
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 4v7h-7"/></svg><span>06:30</span><span>更新</span></span>
+          <span class="primary">重新抓取</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="strip">
+      <div class="lab"><b>拉取索引中</b>点左段，只请求 NAS 现有索引</div>
+      <div class="bar">
+        <div class="bback"><svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+        <div class="btitle">今日头条</div>
+        <div class="sp"></div>
+        <div class="seg1">
+          <span class="inv"><span>正在更新</span><span class="dots">…</span></span>
+          <span class="primary">重新抓取</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="strip">
+      <div class="lab"><b>重新抓取中</b>点右段，NAS 重抓 + AI 重排约 1–2 分钟</div>
+      <div class="bar">
+        <div class="bback"><svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+        <div class="btitle">今日头条</div>
+        <div class="sp"></div>
+        <div class="seg1">
+          <span><span>06:30</span><span>更新</span></span>
+          <span class="primary inv">抓取中<span class="dots">…</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="strip">
+      <div class="lab"><b>抓取完成</b>自动替换列表并弹 toast</div>
+      <div class="bar">
+        <div class="bback"><svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+        <div class="btitle">今日头条</div>
+        <div class="sp"></div>
+        <div class="seg1">
+          <span><span>17:58</span><span>更新</span></span>
+          <span class="primary">重新抓取</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="strip">
+      <div class="lab"><b>失败</b>保留旧列表，时间位置显示原因</div>
+      <div class="bar">
+        <div class="bback"><svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+        <div class="btitle">今日头条</div>
+        <div class="sp"></div>
+        <div class="seg1">
+          <span class="inv">更新失败</span>
+          <span class="primary">重新抓取</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="strip">
+      <div class="lab"><b>空态</b>还没拉过索引</div>
+      <div class="bar">
+        <div class="bback"><svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+        <div class="btitle">今日头条</div>
+        <div class="sp"></div>
+        <div class="seg1">
+          <span>刷新</span>
+          <span class="primary">重新抓取</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ===== 确认弹层 + 说明 ===== -->
+  <div class="grid" style="margin-top:38px;">
+
+    <div class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="confirm-mock"><div class="confirm-scr">
+          <div class="status">
+            <span>17:41</span>
+            <span class="right"><i class="wifi"></i><span>100%</span><span class="battery"><i></i></span></span>
+          </div>
+          <div class="back">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+          </div>
+          <div class="title">今日头条</div>
+          <div class="scrim"></div>
+          <div class="sheet">
+            <h3>让 NAS 重新抓取新闻？</h3>
+            <p>会重新抓取源站并由 AI 重排，约需 1～2 分钟；期间可继续阅读当前列表。</p>
+            <div class="actions">
+              <div class="act dark">开始重新抓取</div>
+              <div class="act plain">取消</div>
+            </div>
+          </div>
+        </div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">弹层</span><h2>点「重新抓取」的二次确认</h2>
+        <p>与现有确认弹窗保持一致：底部抽屉 + 粗体标题 + 主按钮反白（黑底白字）+ 取消纯文字。确认后立即把右段置为反白「抓取中…」，回到列表页可见；后台轮询到新索引后自动替换列表并提示「今日头条已更新」。</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="spec" style="margin-top:0;grid-template-columns:1fr;">
+        <div class="card">
+          <h3>尺寸与实现要点（方案 A）</h3>
+          <table>
+            <tr><td>整体高度</td><td>44px（与返回热区同高，垂直中线对齐标题）</td></tr>
+            <tr><td>描边 / 圆角</td><td>2px 实线 / 12px 圆角矩形</td></tr>
+            <tr><td>字号 / 字体</td><td>19px（Caption 字阶），仅右段加粗</td></tr>
+            <tr><td>左段内容</td><td>↻ 图标 + 时间（等宽数字）+「更新」</td></tr>
+            <tr><td>右段内容</td><td>「重新抓取」/ 进行中「抓取中…」</td></tr>
+            <tr><td>分隔线</td><td>2px 竖线，与外框同色</td></tr>
+            <tr><td>热区</td><td>左右段各整块可点，高 44px</td></tr>
+            <tr><td>反白</td><td>进行中的那一段黑底白字；另一段置灰不可点</td></tr>
+            <tr><td>宽度估算</td><td>左段约 145px + 右段约 103px ≈ 248px（原 312px）</td></tr>
+          </table>
+        </div>
+        <div class="card">
+          <h3>行为约定</h3>
+          <ul>
+            <li><b>左段（更新 HH:MM）</b>：只重拉 NAS 今日索引，不触发源站抓取，3 秒节流。</li>
+            <li><b>右段（重新抓取）</b>：确认后 <code>POST /api/news/refresh</code>，携带 <code>X-Admin-Token</code>；固件每 4 秒轮询今日索引，<code>date/updated_at</code> 变化即自动发布并刷新列表，最长等 4 分钟。</li>
+            <li><b>抓取中</b>：两段都不可重复触发；离开再回到页面仍保持「抓取中…」，任务不会丢。</li>
+            <li><b>失败</b>：保留旧列表，左段临时反白显示「更新失败」，2 秒后恢复为原时间，并弹 toast 说明原因（如令牌不匹配）。</li>
+            <li><b>成功</b>：左段时间变为新时间，右段恢复「重新抓取」，列表自动刷新并弹「今日头条已更新」。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="ask">
+        <h3>请确认</h3>
+        <ol>
+          <li>方案 A 修订后的尺寸（<b>高 44 / 圆角 12 / 字号 19 / 宽约 248</b>）是否合适？还想更小可以再降到 40 / 10 / 18。</li>
+          <li>左段「↻ 06:30 更新」保留为可点的拉取索引入口，可以吗？</li>
+          <li>「抓取中…」的进行中状态用<b>整段反白</b>可以吗？</li>
+        </ol>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+</body>
+</html>

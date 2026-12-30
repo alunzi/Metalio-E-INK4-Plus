@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>待办 · 界面改版与语音添加设计（v1）</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.6;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1280px;margin:0 auto;padding:26px 26px 80px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:8px}
+  .page-head h1{margin:0;font-size:22px;letter-spacing:.01em}
+  .page-head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .badges{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .note-bar{margin:14px 0 26px;font-size:12.5px;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;line-height:1.75}
+  .note-bar b{color:var(--ink)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:30px 34px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{padding:12px;border-radius:30px;background:var(--dark);box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08)}
+  .viewport{width:calc(684px * var(--s));height:calc(1216px * var(--s));overflow:hidden;border-radius:18px;background:var(--paper);position:relative}
+  .scr{position:relative;width:684px;height:1216px;background:var(--paper);color:var(--ink);transform:scale(var(--s));transform-origin:top left;overflow:hidden}
+  .inner{position:absolute;left:2px;top:2px;width:680px;height:1212px;overflow:hidden}
+
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink);overflow:hidden}
+  .t{display:flex;align-items:center;white-space:nowrap}
+  .tc{justify-content:center;text-align:center}
+  .tr{justify-content:flex-end;text-align:right}
+  .b{font-weight:700}
+  .muted{color:var(--sub)}
+  .hair{background:#c9c7c0}
+
+  .card{position:absolute;background:#fff;border:2px solid var(--ink);border-radius:18px;overflow:hidden}
+  .trow{display:flex;align-items:center;height:100px;padding:0 24px;gap:20px}
+  .trow + .trow{border-top:1px solid #c9c7c0}
+  .trow .grow{flex:1;min-width:0}
+  .trow .ttl{font-size:25px;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .trow .meta{font-size:19px;color:var(--sub);margin-top:4px;line-height:1.2}
+  .trow.done .ttl{color:var(--sub);text-decoration:line-through;font-weight:400}
+  .check{flex:none;width:44px;height:44px;border:2px solid var(--ink);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;line-height:1;color:#fff}
+  .check.on{background:var(--ink);}
+  .chip{display:inline-flex;align-items:center;justify-content:center;border:2px solid var(--ink);border-radius:999px;font-size:18px;height:36px;padding:0 12px;white-space:nowrap;line-height:1}
+  .chip.inv{background:var(--ink);color:#fff}
+
+  .seg{position:absolute;left:36px;top:132px;width:608px;height:58px;border:2px solid var(--ink);border-radius:14px;background:#fff;display:flex;padding:3px;gap:3px;}
+  .seg > div{flex:1;display:flex;align-items:center;justify-content:center;font-size:24px;border-radius:10px;line-height:1}
+  .seg > div.on{background:var(--ink);color:#fff;font-weight:700}
+
+  .ptt{position:absolute;left:36px;top:1052px;width:608px;height:92px;border:2px solid var(--ink);border-radius:28px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;gap:14px;font-size:28px;font-weight:700;line-height:1}
+  .ptt.ghost{background:#fff;color:var(--ink)}
+
+  .banner{position:absolute;left:36px;width:608px;border:2px solid var(--ink);border-radius:18px;background:#fff;display:flex;align-items:center;gap:14px;padding:0 22px;height:76px;}
+  .banner .dot{width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+  .banner .txt{flex:1;font-size:22px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .banner .act{font-size:22px;color:var(--ink);border-bottom:1px solid var(--ink);line-height:1.2}
+
+  .meter{display:flex;align-items:center;gap:7px;height:56px}
+  .meter i{display:block;width:6px;border-radius:4px;background:var(--ink)}
+
+  .cap-below{margin:12px 8px 0}
+  .cap-below .idx{font-size:11px;letter-spacing:.12em;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:8px;vertical-align:2px}
+  .cap-below h2{display:inline;font-size:15px;margin:0}
+  .cap-below p{margin:6px 0 0;font-size:12.5px;color:var(--sub);line-height:1.65}
+  .cap-below p b{color:var(--ink)}
+
+  .spec{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card-spec{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card-spec h3{margin:0 0 10px;font-size:13.5px;letter-spacing:.02em}
+  .card-spec table{width:100%;border-collapse:collapse;font-size:12px;color:var(--sub)}
+  .card-spec td{padding:4px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .card-spec td:first-child{color:var(--ink);width:38%;padding-right:10px}
+  .card-spec tr:last-child td{border-bottom:0}
+  .card-spec ul{margin:0;padding-left:16px;font-size:12px;color:var(--sub);line-height:1.75}
+  .card-spec ul b{color:var(--ink)}
+  .card-spec code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ebeae4;padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .ask{margin-top:18px;border:1px dashed #b9b7af;border-radius:14px;padding:14px 18px;background:var(--panel)}
+  .ask h3{margin:0 0 8px;font-size:13.5px}
+  .ask ol{margin:0;padding-left:18px;font-size:12.5px;color:var(--sub);line-height:1.8}
+  .ask b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>待办 · 界面改版与语音添加（v1）</h1>
+      <p>Metalio E-Ink4-Plus · 684×1216（inset 2）· 1-bit 墨水屏 · 沿用阅读设置 / 今日头条的 iOS 分组卡片语言 · 60% 预览</p>
+    </div>
+    <div class="badges">
+      <span class="badge">分段控件：待办 / 已完成</span>
+      <span class="badge">日期分组卡片 r=18</span>
+      <span class="badge">底部按住说话</span>
+      <span class="badge">添加成功可撤销</span>
+    </div>
+  </div>
+
+  <div class="note-bar">
+    <b>改版要点</b>：① 页头只留标题 + 两个小文字入口（多选 / 刷新），不再用大按钮；② 「待办 / 已完成」改为<b>胶囊分段控件</b>（选中黑底白字，与阅读设置一致）；③ 列表按<b>日期分组</b>（今天 / 明天 / 更早），行内是<b>圆形勾选框 + 标题 + 时间</b>，点击圆圈直接完成/取消完成，点行打开操作 Sheet；④ 底部常驻<b>「按住说话，添加待办」</b>黑底胶囊按钮：说话松手后直接识别并新增，页面顶部出现可撤销的结果提示条；⑤ 语音走网关新接口，不跳百问页，也不建立长连接。
+  </div>
+
+  <div class="grid">
+
+    <!-- ================= 01 待办首页 ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+        <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+        <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">10:42</div>
+        <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+        <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+        <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+        <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+        <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+        <!-- 页头：标题 + 两个小文字入口 -->
+        <div class="el t b" style="left:40px;top:60px;width:200px;height:58px;font-size:30px;">待办</div>
+        <div class="el t tr" style="left:420px;top:60px;width:220px;height:58px;font-size:23px;gap:18px;">
+          <span>多选</span><span class="muted">刷新</span>
+        </div>
+
+        <!-- 分段控件 -->
+        <div class="seg">
+          <div class="on">待办 3</div>
+          <div>已完成 2</div>
+        </div>
+
+        <!-- 今天 -->
+        <div class="el t b" style="left:48px;top:214px;width:300px;height:36px;font-size:24px;">今天 · 12-30</div>
+        <div class="card" style="left:36px;top:258px;width:608px;">
+          <div class="trow">
+            <div class="check"></div>
+            <div class="grow"><div class="ttl">交电费</div><div class="meta">09:00</div></div>
+          </div>
+          <div class="trow">
+            <div class="check"></div>
+            <div class="grow"><div class="ttl">给妈妈打电话</div><div class="meta">20:00</div></div>
+          </div>
+        </div>
+
+        <!-- 明天 -->
+        <div class="el t b" style="left:48px;top:486px;width:300px;height:36px;font-size:24px;">明天 · 12-31</div>
+        <div class="card" style="left:36px;top:530px;width:608px;">
+          <div class="trow">
+            <div class="check"></div>
+            <div class="grow"><div class="ttl">买牛奶</div><div class="meta">10:00</div></div>
+          </div>
+        </div>
+
+        <!-- 底部语音入口 -->
+        <div class="el t tc muted" style="left:36px;top:1000px;width:608px;height:32px;font-size:20px;">按住下方按钮说话，例如「明天九点提醒我交电费」</div>
+        <div class="ptt">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
+            <path d="M5.5 11a6.5 6.5 0 0 0 13 0"></path>
+            <path d="M12 17.5V21"></path>
+            <path d="M8.5 21h7"></path>
+          </svg>
+          按住说话，添加待办
+        </div>
+
+      </div></div></div></div></div>
+      <div class="cap-below">
+        <span class="idx">01</span><h2>待办首页（待办 Tab）</h2>
+        <p>按日期分组的白底 2px 描边卡片（r=18），行高 100。<b>点圆圈直接完成</b>（圆圈变黑底白勾，稍后自动移入已完成）；点整行打开操作 Sheet（标记完成 / 删除）。底部黑底胶囊始终可见，<b>按住说话</b>松手即开始识别。</p>
+      </div>
+    </article>
+
+    <!-- ================= 02 已完成 Tab ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+        <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+        <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">10:42</div>
+        <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+        <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+        <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+        <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+        <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+        <div class="el t b" style="left:40px;top:60px;width:200px;height:58px;font-size:30px;">待办</div>
+        <div class="el t tr" style="left:420px;top:60px;width:220px;height:58px;font-size:23px;gap:18px;">
+          <span>多选</span><span class="muted">刷新</span>
+        </div>
+
+        <div class="seg">
+          <div>待办 3</div>
+          <div class="on">已完成 2</div>
+        </div>
+
+        <div class="el t b" style="left:48px;top:214px;width:300px;height:36px;font-size:24px;">12-29 已完成</div>
+        <div class="card" style="left:36px;top:258px;width:608px;">
+          <div class="trow done">
+            <div class="check on">✓</div>
+            <div class="grow"><div class="ttl">取快递</div><div class="meta">12-29 18:20 完成</div></div>
+          </div>
+          <div class="trow done">
+            <div class="check on">✓</div>
+            <div class="grow"><div class="ttl">整理周报</div><div class="meta">12-29 16:05 完成</div></div>
+          </div>
+        </div>
+
+        <div class="el t tc muted" style="left:36px;top:1000px;width:608px;height:32px;font-size:20px;">在已完成页添加待办后，自动切回「待办」查看</div>
+        <div class="ptt">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
+            <path d="M5.5 11a6.5 6.5 0 0 0 13 0"></path>
+            <path d="M12 17.5V21"></path>
+            <path d="M8.5 21h7"></path>
+          </svg>
+          按住说话，添加待办
+        </div>
+
+      </div></div></div></div></div>
+      <div class="cap-below">
+        <span class="idx">02</span><h2>已完成 Tab</h2>
+        <p>已完成项：<b>实心黑圆白勾 + 标题灰化加删除线</b>，按完成日期分组。点击圆圈可取消完成并回到待办。语音按钮保留：在已完成页说话新增后自动切回待办 Tab 并提示。</p>
+      </div>
+    </article>
+
+    <!-- ================= 03 按住说话中 ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+        <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+        <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">10:43</div>
+        <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+        <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+        <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+        <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+        <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+        <div class="el t b" style="left:40px;top:60px;width:200px;height:58px;font-size:30px;">待办</div>
+        <div class="el t tr" style="left:420px;top:60px;width:220px;height:58px;font-size:23px;gap:18px;">
+          <span>多选</span><span class="muted">刷新</span>
+        </div>
+
+        <div class="seg">
+          <div class="on">待办 3</div>
+          <div>已完成 2</div>
+        </div>
+
+        <!-- 背景列表（压暗示意，实际固件不变暗，仅示意焦点在底部） -->
+        <div class="el t b muted" style="left:48px;top:214px;width:300px;height:36px;font-size:24px;">今天 · 12-30</div>
+        <div class="card" style="left:36px;top:258px;width:608px;">
+          <div class="trow">
+            <div class="check"></div>
+            <div class="grow"><div class="ttl">交电费</div><div class="meta">09:00</div></div>
+          </div>
+          <div class="trow">
+            <div class="check"></div>
+            <div class="grow"><div class="ttl">给妈妈打电话</div><div class="meta">20:00</div></div>
+          </div>
+        </div>
+
+        <!-- 聆听面板 -->
+        <div class="card" style="left:36px;top:786px;width:608px;border-radius:20px;">
+          <div style="padding:20px 24px;display:flex;align-items:center;gap:18px;">
+            <div class="meter">
+              <i style="height:10px"></i><i style="height:20px"></i><i style="height:34px"></i><i style="height:48px"></i>
+              <i style="height:30px"></i><i style="height:52px"></i><i style="height:38px"></i><i style="height:22px"></i>
+              <i style="height:12px"></i>
+            </div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:24px;font-weight:700;line-height:1.2;">正在聆听…</div>
+              <div style="font-size:19px;color:var(--sub);margin-top:6px;">松手结束并识别</div>
+            </div>
+            <div style="font-size:30px;font-weight:700;letter-spacing:1px;">00:03</div>
+          </div>
+        </div>
+
+        <div class="el t tc muted" style="left:36px;top:1000px;width:608px;height:32px;font-size:20px;">请说出待办内容，例如「明天九点提醒我交电费」</div>
+        <div class="ptt">
+          松手结束
+        </div>
+
+      </div></div></div></div></div>
+      <div class="cap-below">
+        <span class="idx">03</span><h2>按住说话中</h2>
+        <p>按住底部按钮（或 BOOT 键）即开始采音：按钮文案变<b>「松手结束」</b>，列表下方浮出聆听面板（电平条 + 计时 + 提示）。松手后面板切为「正在识别…」，识别完成自动新增。</p>
+      </div>
+    </article>
+
+    <!-- ================= 04 添加成功（可撤销） ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+        <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+        <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">10:43</div>
+        <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+        <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+        <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+        <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+        <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+        <div class="el t b" style="left:40px;top:60px;width:200px;height:58px;font-size:30px;">待办</div>
+        <div class="el t tr" style="left:420px;top:60px;width:220px;height:58px;font-size:23px;gap:18px;">
+          <span>多选</span><span class="muted">刷新</span>
+        </div>
+
+        <div class="seg">
+          <div class="on">待办 4</div>
+          <div>已完成 2</div>
+        </div>
+
+        <!-- 结果提示条 -->
+        <div class="banner" style="top:204px;">
+          <div class="dot">✓</div>
+          <div class="txt">已添加：交电费 · 明天 09:00</div>
+          <div class="act">撤销</div>
+        </div>
+
+        <!-- 明天（新条目所在分组） -->
+        <div class="el t b" style="left:48px;top:308px;width:300px;height:36px;font-size:24px;">明天 · 12-31</div>
+        <div class="card" style="left:36px;top:352px;width:608px;">
+          <div class="trow">
+            <div class="check"></div>
+            <div class="grow"><div class="ttl">交电费</div><div class="meta">明天 09:00</div></div>
+            <span class="chip inv">新</span>
+          </div>
+          <div class="trow">
+            <div class="check"></div>
+            <div class="grow"><div class="ttl">买牛奶</div><div class="meta">10:00</div></div>
+          </div>
+        </div>
+
+        <div class="el t b" style="left:48px;top:580px;width:300px;height:36px;font-size:24px;">今天 · 12-30</div>
+        <div class="card" style="left:36px;top:624px;width:608px;">
+          <div class="trow">
+            <div class="check"></div>
+            <div class="grow"><div class="ttl">给妈妈打电话</div><div class="meta">20:00</div></div>
+          </div>
+        </div>
+
+        <div class="el t tc muted" style="left:36px;top:1000px;width:608px;height:32px;font-size:20px;">识别有误？点「撤销」删除这条，或再说一次</div>
+        <div class="ptt">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
+            <path d="M5.5 11a6.5 6.5 0 0 0 13 0"></path>
+            <path d="M12 17.5V21"></path>
+            <path d="M8.5 21h7"></path>
+          </svg>
+          按住说话，添加待办
+        </div>
+
+      </div></div></div></div></div>
+      <div class="cap-below">
+        <span class="idx">04</span><h2>添加成功（可撤销）</h2>
+        <p>识别后<b>直接新增</b>并在顶部显示提示条：识别出的标题与时间 + <b>撤销</b>（点击即删除该条）。新条目带黑底「新」标记并定位到对应日期分组。识别失败时提示条改为「没听清，请再说一次」（无撤销）。</p>
+      </div>
+    </article>
+
+  </div>
+
+  <!-- ================= 规格 ================= -->
+  <div class="spec">
+    <div class="card-spec">
+      <h3>交互与状态</h3>
+      <table>
+        <tr><td>分段控件</td><td>待办 N / 已完成 N；切换只换数据不跳页；选中黑底白字</td></tr>
+        <tr><td>点击圆圈</td><td>待办 → 完成（移入已完成，短暂保留原位后可撤销）；已完成 → 取消完成</td></tr>
+        <tr><td>点击行</td><td>打开操作 Sheet：标记完成 / 删除（按住或进入多选后行为沿用现有）</td></tr>
+        <tr><td>多选</td><td>右上「多选」进入，保留现有底栏批量完成 / 删除 / 全选</td></tr>
+        <tr><td>刷新</td><td>右上「刷新」+ 进入页面自动刷新一次（沿用已实现的自动刷新）</td></tr>
+        <tr><td>语音按住</td><td>按住底部按钮或 BOOT 键开始；松手识别；&lt;0.5s 提示「按住时间太短」；最长 15s 自动结束</td></tr>
+        <tr><td>结果提示条</td><td>成功：标题 + 时间 + 撤销（5 分钟或下一次操作前有效）；失败：可读原因（没听清 / 网络失败）</td></tr>
+      </table>
+    </div>
+    <div class="card-spec">
+      <h3>语音添加链路（网关新增接口）</h3>
+      <table>
+        <tr><td>设备采集</td><td>复用共享音频服务采音，16k 单声道 PCM 编码为 WAV（约 32 KB/s）</td></tr>
+        <tr><td>上传识别</td><td><code>POST /api/checklist/voice</code>（WAV 二进制或分片）→ 网关本地 ASR</td></tr>
+        <tr><td>结构化</td><td>识别文本交给 LLM 走 <code>add_todo</code> 工具（日期/时间解析直接在网关做兜底）</td></tr>
+        <tr><td>响应</td><td><code>{"code":0,"data":{"text":"明天九点提醒我交电费","item":{id,title,planDate,planTime,status}}}</code></td></tr>
+        <tr><td>失败</td><td>ASR 空 → code=1「没听清」；无网/超时 → code=1「网络异常，请重试」；不写库</td></tr>
+        <tr><td>撤销</td><td>复用 <code>DELETE /api/checklist/items/{id}</code>，刷新本地缓存</td></tr>
+      </table>
+    </div>
+    <div class="card-spec">
+      <h3>视觉规范（沿用项目）</h3>
+      <ul>
+        <li>页头 58px 高；标题 30px 粗体；右侧次要文字按钮 23px（多选 / 刷新）</li>
+        <li>分段控件：高 58、r=14、2px 描边、内边距 3；选中黑底白字 24px 粗体</li>
+        <li>日期分组标题 24px 粗体，卡片行高 100、r=18、2px 描边、发丝线 <code>#c9c7c0</code></li>
+        <li>勾选圆圈 44px，2px 描边；完成态实心黑圆 + 白勾；已完成标题灰化加删除线</li>
+        <li>底部按钮 608×92、r=28、黑底白字 28px 粗体 + 30px 麦克风图标</li>
+        <li>提示条 608×76、r=18、2px 描边；成功黑圆白勾，失败不显示撤销</li>
+      </ul>
+    </div>
+    <div class="card-spec">
+      <h3>与现有功能的兼容</h3>
+      <ul>
+        <li>数据与接口不变（<code>/api/checklist/items</code>），仅新增语音识别入口</li>
+        <li>保留：进入页面自动刷新、回答结束刷新、待机屏待办计数、多选批量操作</li>
+        <li>待办语音只在待办页生效，<b>不建立 WebSocket 长连接</b>，不干扰百问会话</li>
+        <li>异步采音与上传在后台任务执行；离页/待机会取消并丢弃未完成语音</li>
+        <li>首次进入的语音权限/硬件不可用显示可读提示，不影响手动完成/删除</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="ask">
+    <h3>待确认</h3>
+    <ol>
+      <li><b>语音入口</b>：底部常驻黑底大按钮（本稿），还是页头右上角麦克风圆钮？底部更好按、更容易发现，但会占约 110px 高度</li>
+      <li><b>识别后行为</b>：直接新增 + 顶部提示条 + 「撤销」（本稿），还是先弹确认（识别文本 + 日期时间可改）？直接新增更快，撤销兜底</li>
+      <li><b>点击行</b>：点圆圈完成、点行打开操作 Sheet（本稿）；还是点整行直接完成、长按多选？</li>
+      <li><b>语音能做的事</b>：首版只做「添加待办」；后续可扩展「完成电费」「删掉买牛奶」等语音指令，是否现在一起规划？</li>
+    </ol>
+  </div>
+
+</div>
+</body>
+</html>

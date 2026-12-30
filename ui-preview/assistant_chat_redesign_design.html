@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>百问 AI · 对话气泡样式改版设计（v1）</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.6;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1280px;margin:0 auto;padding:26px 26px 80px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:8px}
+  .page-head h1{margin:0;font-size:22px;letter-spacing:.01em}
+  .page-head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .badges{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .note-bar{margin:14px 0 26px;font-size:12.5px;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;line-height:1.75}
+  .note-bar b{color:var(--ink)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:30px 34px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{
+    padding:12px;border-radius:30px;background:var(--dark);
+    box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .viewport{
+    width:calc(684px * var(--s)); height:calc(1216px * var(--s));
+    overflow:hidden; border-radius:18px; background:var(--paper); position:relative;
+  }
+  .scr{
+    position:relative; width:684px; height:1216px; background:var(--paper); color:var(--ink);
+    transform:scale(var(--s)); transform-origin:top left; overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .inner{position:absolute;left:2px;top:2px;width:680px;height:1212px;overflow:hidden}
+
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink);overflow:hidden}
+  .t{display:flex;align-items:center;white-space:nowrap}
+  .tc{justify-content:center;text-align:center}
+  .tr{justify-content:flex-end;text-align:right}
+  .b{font-weight:700}
+  .muted{color:var(--sub)}
+
+  /* 图片占位：网点 + 斜纹，示意墨水屏抖动灰 */
+  .ph{
+    background-color:#eceae4;
+    background-image:
+      radial-gradient(rgba(20,20,18,.22) .9px, transparent 1.1px),
+      linear-gradient(135deg, rgba(20,20,18,.07) 25%, transparent 25%, transparent 50%, rgba(20,20,18,.07) 50%, rgba(20,20,18,.07) 75%, transparent 75%);
+    background-size:5px 5px, 14px 14px;
+    overflow:hidden;
+  }
+  .ph .cap{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-size:20px;letter-spacing:.04em;color:#4c4b46;background:rgba(255,255,255,.78);
+    border:1px solid rgba(20,20,18,.18);border-radius:6px;padding:3px 10px;white-space:nowrap;
+  }
+
+  /* ============ 对话区 ============ */
+  .chat{
+    position:absolute; left:0; top:72px; width:680px; height:1034px;
+    padding:0 22px; display:flex; flex-direction:column; overflow:hidden;
+  }
+  .chat > *{flex:none}
+  .chat .spacer{flex:1 1 auto}
+  .ts{text-align:center;font-size:22px;color:var(--sub);margin:0 0 16px;line-height:1.4}
+  .msg{display:flex;width:100%;margin-bottom:12px}
+  .msg.user{justify-content:flex-end}
+  .msg.ai{justify-content:flex-start;align-items:flex-start;gap:12px}
+  .msg.turn{margin-top:14px}
+  .av{
+    flex:none;width:44px;height:44px;border-radius:50%;background:var(--ink);color:#fff;
+    font-weight:700;font-size:21px;letter-spacing:.02em;
+    display:flex;align-items:center;justify-content:center;margin-top:2px;
+  }
+  .bub{font-size:30px;line-height:43px;word-break:break-word}
+  .bub.user{
+    max-width:524px;background:var(--ink);color:#fff;
+    border-radius:22px 22px 6px 22px;padding:16px 22px;font-weight:600;
+  }
+  .bub.ai{
+    max-width:518px;background:#fff;color:var(--ink);
+    border:2px solid var(--ink);border-radius:22px 22px 22px 6px;padding:18px 24px;
+  }
+  .bub p{margin:0 0 12px}
+  .bub p:last-child{margin-bottom:0}
+  .bub .li{display:flex;gap:10px;margin:0 0 8px}
+  .bub .li:last-child{margin-bottom:0}
+  .bub .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ink);margin-top:18px}
+  .bub .lead{font-weight:700}
+  .bub .quote{border-left:3px solid var(--ink);padding-left:14px;margin:0 0 12px;font-size:27px;line-height:38px}
+
+  .rcol{display:flex;flex-direction:column;align-items:flex-end;gap:10px;max-width:540px}
+  .photo{
+    width:260px;height:195px;border:2px solid var(--ink);border-radius:18px;position:relative;
+  }
+
+  /* 结构化结果卡（与 AI 气泡左沿对齐） */
+  .result{
+    width:474px;margin:-2px 0 14px 56px;border:2px solid var(--ink);border-radius:18px;
+    padding:16px 20px;display:flex;align-items:center;gap:16px;background:#fff;
+  }
+  .chk{width:38px;height:38px;border-radius:50%;border:3px solid var(--ink);flex:none}
+  .chk.done{background:var(--ink);display:flex;align-items:center;justify-content:center}
+  .chk.done svg{display:block}
+  .result .tt{font-size:29px;font-weight:700;line-height:1.2}
+  .result .sub{font-size:22px;color:var(--sub);margin-top:5px;line-height:1.25}
+  .result .chip{
+    margin-left:auto;font-size:21px;border:2px solid var(--ink);border-radius:999px;
+    padding:2px 12px;line-height:1.4;white-space:nowrap;
+  }
+
+  /* 公式 */
+  .formula{
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    padding:10px 0 16px;font-size:37px;line-height:1;
+    font-family:"Cambria Math","Times New Roman",Georgia,serif;
+  }
+  .formula i{font-style:italic}
+  .frac{display:inline-flex;flex-direction:column;align-items:center;line-height:1.12;font-size:28px}
+  .frac .num{padding:0 7px 4px;border-bottom:2px solid var(--ink)}
+  .frac .den{padding-top:4px}
+
+  /* 聆听气泡 + 电平条 */
+  .listen{
+    display:flex;align-items:center;gap:14px;background:#fff;border:2px solid var(--ink);
+    border-radius:22px 22px 6px 22px;padding:13px 22px;font-size:26px;line-height:1.3;
+  }
+  .lv{display:flex;align-items:center;gap:4px;height:34px}
+  .lv i{display:block;width:5px;border-radius:2.5px;background:var(--ink)}
+
+  /* 底栏 / 页码 */
+  .pageind{position:absolute;left:0;bottom:66px;width:680px;height:28px;text-align:center;font-size:22px;line-height:28px;color:var(--ink)}
+  .bar{
+    position:absolute;left:12px;right:12px;bottom:4px;height:56px;border:2px solid var(--ink);
+    border-radius:999px;background:#fff;display:flex;align-items:center;padding:0 4px;
+  }
+  .bar .slot{width:64px;height:52px;display:flex;align-items:center;justify-content:center;flex:none}
+  .bar .center{flex:1;display:flex;align-items:center;justify-content:center}
+  .bar .talk{font-size:28px;font-weight:600;line-height:1;white-space:nowrap}
+  .bar .talk.on{background:var(--ink);color:#fff;border-radius:999px;height:44px;padding:0 30px;display:flex;align-items:center}
+
+  .cap-below{margin:12px 8px 0}
+  .cap-below .idx{font-size:11px;letter-spacing:.12em;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:8px;vertical-align:2px}
+  .cap-below h2{display:inline;font-size:15px;margin:0}
+  .cap-below p{margin:6px 0 0;font-size:12.5px;color:var(--sub);line-height:1.65}
+  .cap-below p b{color:var(--ink)}
+
+  .spec{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h3{margin:0 0 10px;font-size:13.5px;letter-spacing:.02em}
+  .card table{width:100%;border-collapse:collapse;font-size:12px;color:var(--sub)}
+  .card td{padding:4px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .card td:first-child{color:var(--ink);width:42%;padding-right:10px}
+  .card tr:last-child td{border-bottom:0}
+  .card ul{margin:0;padding-left:16px;font-size:12px;color:var(--sub);line-height:1.75}
+  .card ul b{color:var(--ink)}
+  .card code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ebeae4;padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .swatch{display:inline-block;width:26px;height:18px;border-radius:6px;vertical-align:-3px;margin-right:5px;border:2px solid var(--ink)}
+  .swatch.k{background:var(--ink)}
+  .swatch.w{background:#fff}
+  .ask{margin-top:18px;border:1px dashed #b9b7af;border-radius:14px;padding:14px 18px;background:var(--panel)}
+  .ask h3{margin:0 0 8px;font-size:13.5px}
+  .ask ol{margin:0;padding-left:18px;font-size:12.5px;color:var(--sub);line-height:1.8}
+  .ask b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>百问 AI · 对话气泡样式改版（v1）</h1>
+      <p>Metalio E-Ink4-Plus · 684×1216（inset 2）· 1-bit 墨水屏 · 沿用项目 iOS 圆角 + 2px 描边语言 · 60% 预览</p>
+    </div>
+    <div class="badges">
+      <span class="badge">用户：右对齐 · 黑底白字</span>
+      <span class="badge">AI：左对齐 · 白底描边</span>
+      <span class="badge">r=22 · 尾角 6</span>
+      <span class="badge">长回答跨页续气泡</span>
+    </div>
+  </div>
+
+  <div class="note-bar">
+    <b>改版要点</b>：① 真正区分「谁说的话」：<b>用户消息靠右、黑底白字</b>（右下尾角收成 6px）；<b>AI 回复靠左、白底 2px 描边气泡</b>（左下尾角 6px），左侧带 44px 圆形头像；② 去掉正文里的「你：」「AI：」文字前缀，由位置 + 底色 + 头像表达角色；③ 气泡宽度随内容收缩、有最大宽度上限，连续气泡 10px、轮次间隔 24px；④ 工具结果（待办/确认等）作为<b>独立结果卡</b>贴在 AI 气泡下方，不与气泡叠双层边框；⑤ 长回答跨页时自动切成「续页气泡」：首段带头像和上圆角，续页无头像、顶部平口、底段闭合；⑥ 全部只用纯黑 / 纯白与 2px 描边，避免 I1 模式下灰色透明变纯黑的问题。
+  </div>
+
+  <div class="grid">
+
+    <!-- ============ 01 标准多轮问答 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <!-- 状态栏 -->
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">14:32</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">92%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <div class="chat">
+            <div class="ts">今天 14:32</div>
+
+            <div class="msg user">
+              <div class="bub user">明天上午九点提醒我交电费</div>
+            </div>
+
+            <div class="msg ai">
+              <div class="av">AI</div>
+              <div class="bub ai">好的，已经记下了。明天上午 9:00 交电费，到时我会提前提醒你。</div>
+            </div>
+
+            <div class="msg user turn">
+              <div class="bub user">今天还有别的安排吗？</div>
+            </div>
+
+            <div class="msg ai">
+              <div class="av">AI</div>
+              <div class="bub ai">
+                <p>今天还有两件事：</p>
+                <div class="li"><span class="dot"></span><span>10:00 项目周会（会议室 A）</span></div>
+                <div class="li"><span class="dot"></span><span>15:00 版本评审（线上）</span></div>
+                <p style="margin-top:12px;">需要我把这两件也整理成待办吗？</p>
+              </div>
+            </div>
+
+            <div class="msg user turn">
+              <div class="bub user">好的，帮我加上吧</div>
+            </div>
+
+            <div class="msg ai">
+              <div class="av">AI</div>
+              <div class="bub ai">已经加好了，两条待办都同步到待办页了。</div>
+            </div>
+          </div>
+
+          <div class="pageind">1 / 3</div>
+
+          <!-- 底栏 -->
+          <div class="bar">
+            <div class="slot">
+              <svg width="34" height="28" viewBox="0 0 34 28" fill="none" stroke="#141412" stroke-width="2.4" stroke-linejoin="round">
+                <rect x="3" y="7" width="28" height="18" rx="4"/><path d="M11 7l2.6-3h6.8L23 7"/><circle cx="17" cy="16" r="5"/>
+              </svg>
+            </div>
+            <div class="center"><div class="talk">按住说话</div></div>
+            <div class="slot">
+              <svg width="32" height="32" viewBox="0 0 32 32" fill="#141412">
+                <ellipse cx="9" cy="10" rx="3.4" ry="4.2"/><ellipse cx="16" cy="7.2" rx="3.2" ry="4"/><ellipse cx="23" cy="10" rx="3.4" ry="4.2"/>
+                <path d="M6.4 21.2c0-5.4 4.3-9.2 9.6-9.2s9.6 3.8 9.6 9.2c0 3.4-2.6 5.6-5.6 5.6-1.9 0-3.1-1-4-1s-2.1 1-4 1c-3 0-5.6-2.2-5.6-5.6z"/>
+              </svg>
+            </div>
+          </div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">01</span><h2>标准多轮问答 · 双语气泡</h2>
+        <p>用户消息<b>右对齐黑底白字</b>，AI 回复<b>左对齐白底 2px 描边</b>并带 44px 圆头像；气泡按内容收缩（最大 524 / 518）。去掉「你：」「AI：」前缀，连续同一方气泡间距 10px，不同轮次 24px。</p>
+      </div>
+    </article>
+
+    <!-- ============ 02 长回答 + 结构化待办卡 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">14:35</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">91%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <div class="chat">
+            <div class="ts">今天 14:35</div>
+
+            <div class="msg user">
+              <div class="bub user">帮我记一下，明天上午九点提醒我交电费</div>
+            </div>
+
+            <div class="msg ai">
+              <div class="av">AI</div>
+              <div class="bub ai">已经记好了，明天上午 9:00 提醒你交电费。</div>
+            </div>
+
+            <div class="result">
+              <div class="chk"></div>
+              <div>
+                <div class="tt">交电费</div>
+                <div class="sub">明天 09:00</div>
+              </div>
+              <div class="chip">待办</div>
+            </div>
+
+            <div class="msg user turn">
+              <div class="bub user">顺便总结一下今天周会的要点</div>
+            </div>
+
+            <div class="msg ai">
+              <div class="av">AI</div>
+              <div class="bub ai">
+                <p><span class="lead">今天的周会主要有三点：</span></p>
+                <div class="li"><span class="dot"></span><span>录音笔和实时转写本周进入联调测试；</span></div>
+                <div class="li"><span class="dot"></span><span>会议纪要统一归档到 NAS，保留转写全文和 Word；</span></div>
+                <div class="li"><span class="dot"></span><span>下周三前由王工给出测试用例，李工确认打印机联网。</span></div>
+                <p style="margin-top:12px;">结论：月底前完成内部验证，周五 15:00 版本评审。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="pageind">1 / 4</div>
+
+          <div class="bar">
+            <div class="slot">
+              <svg width="34" height="28" viewBox="0 0 34 28" fill="none" stroke="#141412" stroke-width="2.4" stroke-linejoin="round">
+                <rect x="3" y="7" width="28" height="18" rx="4"/><path d="M11 7l2.6-3h6.8L23 7"/><circle cx="17" cy="16" r="5"/>
+              </svg>
+            </div>
+            <div class="center"><div class="talk">按住说话</div></div>
+            <div class="slot">
+              <svg width="32" height="32" viewBox="0 0 32 32" fill="#141412">
+                <ellipse cx="9" cy="10" rx="3.4" ry="4.2"/><ellipse cx="16" cy="7.2" rx="3.2" ry="4"/><ellipse cx="23" cy="10" rx="3.4" ry="4.2"/>
+                <path d="M6.4 21.2c0-5.4 4.3-9.2 9.6-9.2s9.6 3.8 9.6 9.2c0 3.4-2.6 5.6-5.6 5.6-1.9 0-3.1-1-4-1s-2.1 1-4 1c-3 0-5.6-2.2-5.6-5.6z"/>
+              </svg>
+            </div>
+          </div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">02</span><h2>长回答气泡 + 待办结果卡</h2>
+        <p>同一条 AI 回答（含小标题、项目列表、结论）放在<b>同一个气泡</b>里，不再按句拆成多条左对齐段落；待办/确认等工具结果作为<b>独立结果卡</b>贴在气泡下方（左沿与气泡对齐 x=78，r=18，2px 描边），不叠双层边框。</p>
+      </div>
+    </article>
+
+    <!-- ============ 03 图片提问 + 公式回答 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <div class="el t tc" style="left:250px;top:8px;width:180px;height:44px;font-size:30px;">14:40</div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">90%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <div class="chat">
+            <div class="ts">今天 14:40</div>
+
+            <div class="msg user">
+              <div class="rcol">
+                <div class="photo ph"><span class="cap">相机照片 · 260×195</span></div>
+                <div class="bub user">这张图里的公式是什么意思？</div>
+              </div>
+            </div>
+
+            <div class="msg ai">
+              <div class="av">AI</div>
+              <div class="bub ai">
+                <p>这是正态分布的概率密度函数：</p>
+                <div class="formula">
+                  <i>f</i>(<i>x</i>)&nbsp;=&nbsp;
+                  <span class="frac"><span class="num">1</span><span class="den">σ√(2π)</span></span>
+                  &nbsp;·&nbsp;<i>e</i><sup>−(<i>x</i>−μ)² / 2σ²</sup>
+                </div>
+                <p>其中 μ 是均值，σ 是标准差；曲线以 μ 为中心左右对称。</p>
+                <p style="margin-top:12px;">需要我代入一组数值，算一个具体例子吗？</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="pageind">1 / 2</div>
+
+          <div class="bar">
+            <div class="slot">
+              <svg width="34" height="28" viewBox="0 0 34 28" fill="none" stroke="#141412" stroke-width="2.4" stroke-linejoin="round">
+                <rect x="3" y="7" width="28" height="18" rx="4"/><path d="M11 7l2.6-3h6.8L23 7"/><circle cx="17" cy="16" r="5"/>
+              </svg>
+            </div>
+            <div class="center"><div class="talk">按住说话</div></div>
+            <div class="slot">
+              <svg width="32" height="32" viewBox="0 0 32 32" fill="#141412">
+                <ellipse cx="9" cy="10" rx="3.4" ry="4.2"/><ellipse cx="16" cy="7.2" rx="3.2" ry="4"/><ellipse cx="23" cy="10" rx="3.4" ry="4.2"/>
+                <path d="M6.4 21.2c0-5.4 4.3-9.2 9.6-9.2s9.6 3.8 9.6 9.2c0 3.4-2.6 5.6-5.6 5.6-1.9 0-3.1-1-4-1s-2.1 1-4 1c-3 0-5.6-2.2-5.6-5.6z"/>
+              </svg>
+            </div>
+          </div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">03</span><h2>图片提问 + 公式回答</h2>
+        <p>用户图片靠右展示（260×195、2px 描边、r=18），与自己的文字气泡 10px 间距；AI 气泡内继续承载 <b>RichText / Math / Image / 卡片</b> 等 A2UI 组件，公式在气泡内居中，不再单独成段落在左侧。</p>
+      </div>
+    </article>
+
+    <!-- ============ 04 语音聆听中 ============ -->
+    <article class="mock">
+      <div class="frame-wrap">
+        <div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+
+          <div class="el t" style="left:16px;top:8px;width:40px;height:44px;font-size:24px;">◒</div>
+          <!-- 聆听时状态栏居中波形替换时钟 -->
+          <div class="el t tc" style="left:210px;top:8px;width:260px;height:44px;gap:5px;">
+            <span style="display:block;width:5px;height:12px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:22px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:32px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:18px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:28px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:38px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:24px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:30px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:16px;border-radius:3px;background:var(--ink)"></span>
+            <span style="display:block;width:5px;height:10px;border-radius:3px;background:var(--ink)"></span>
+          </div>
+          <div class="el t tr" style="left:510px;top:8px;width:84px;height:44px;font-size:25px;">90%</div>
+          <div class="el" style="left:604px;top:20px;width:56px;height:28px;border-radius:3px;border:3px solid var(--ink);"></div>
+          <div class="el" style="left:608px;top:24px;width:44px;height:20px;background:var(--ink);"></div>
+          <div class="el" style="left:660px;top:28px;width:5px;height:12px;background:var(--ink);"></div>
+          <div class="el" style="left:0;top:59px;width:680px;height:2px;background:var(--ink);"></div>
+
+          <div class="chat">
+            <div class="ts">今天 14:46</div>
+
+            <div class="msg user">
+              <div class="bub user">今天几号？</div>
+            </div>
+
+            <div class="msg ai">
+              <div class="av">AI</div>
+              <div class="bub ai">今天是 12 月 30 日，星期三。</div>
+            </div>
+
+            <div class="msg user turn">
+              <div class="bub user">帮我查一下明天天气</div>
+            </div>
+
+            <div class="msg ai">
+              <div class="av">AI</div>
+              <div class="bub ai" style="padding-top:15px;padding-bottom:15px;">没听清，请再说一次。</div>
+            </div>
+
+            <div class="spacer"></div>
+
+            <!-- 聆听中气泡：松手后被识别文本的黑底气泡替换 -->
+            <div class="msg user">
+              <div class="listen">
+                <div class="lv">
+                  <i style="height:12px"></i><i style="height:24px"></i><i style="height:34px"></i><i style="height:20px"></i><i style="height:14px"></i>
+                </div>
+                <span>正在聆听…</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="pageind" style="color:var(--sub)">2 / 4</div>
+
+          <div class="bar">
+            <div class="slot">
+              <svg width="34" height="28" viewBox="0 0 34 28" fill="none" stroke="#141412" stroke-width="2.4" stroke-linejoin="round">
+                <rect x="3" y="7" width="28" height="18" rx="4"/><path d="M11 7l2.6-3h6.8L23 7"/><circle cx="17" cy="16" r="5"/>
+              </svg>
+            </div>
+            <div class="center"><div class="talk on">松开发送</div></div>
+            <div class="slot">
+              <svg width="32" height="32" viewBox="0 0 32 32" fill="#141412">
+                <ellipse cx="9" cy="10" rx="3.4" ry="4.2"/><ellipse cx="16" cy="7.2" rx="3.2" ry="4"/><ellipse cx="23" cy="10" rx="3.4" ry="4.2"/>
+                <path d="M6.4 21.2c0-5.4 4.3-9.2 9.6-9.2s9.6 3.8 9.6 9.2c0 3.4-2.6 5.6-5.6 5.6-1.9 0-3.1-1-4-1s-2.1 1-4 1c-3 0-5.6-2.2-5.6-5.6z"/>
+              </svg>
+            </div>
+          </div>
+
+        </div></div></div></div>
+      </div>
+      <div class="cap-below">
+        <span class="idx">04</span><h2>语音聆听中</h2>
+        <p>按住说话时，状态栏波形替换时钟（沿用现有）；正文右下出现<b>描边聆听气泡</b>（电平条 + 正在聆听…），<b>松手后原地替换为黑底用户气泡</b>；ASR 空/失败仍以 AI 小气泡提示（如「没听清，请再说一次。」）。底栏中间切换为黑底「松开发送」胶囊。</p>
+      </div>
+    </article>
+
+  </div>
+
+  <!-- ============ 规格说明 ============ -->
+  <div class="spec">
+
+    <div class="card">
+      <h3>气泡规范（684×1216 · 1-bit）</h3>
+      <table>
+        <tr><td>用户气泡</td><td><span class="swatch k"></span>黑底白字 · 右对齐<br>r=22（右下 6）· padding 16×22 · max-w 524<br>30px / 行高 43 · 略加粗</td></tr>
+        <tr><td>AI 气泡</td><td><span class="swatch w"></span>白底 · 2px 纯黑描边 · 左对齐<br>头像 44 圆（黑底白字 AI）+ 12 间距<br>r=22（左下 6）· padding 18×24 · max-w 518</td></tr>
+        <tr><td>间距 / 节奏</td><td>连续同角色气泡 10px；不同轮次 24px；<br>时间分隔 22px caption 居中；正文不再显示「你：/AI：」</td></tr>
+        <tr><td>结构化结果卡</td><td>左沿与 AI 气泡对齐（x=78），宽 ≤ 480，r=18，2px 描边；<br>行高 ≈ 86：圆圈勾选 38 + 标题 29 粗 + 时间 22 + 右侧胶囊</td></tr>
+        <tr><td>图片消息</td><td>靠右 260×195 · 2px 描边 · r=18；与自己的文字气泡间距 10</td></tr>
+        <tr><td>聆听气泡</td><td>右对齐白底 2px 描边；电平条 5 根 + 26px「正在聆听…」；<br>松手后替换为黑底气泡（识别文本）</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>为什么这样改（墨屏约束）</h3>
+      <ul>
+        <li><b>只用纯黑填充或 2px 描边</b>：I1 模式下灰色 / 半透明会被画成纯黑，不能用浅灰底或阴影；反白气泡用纯黑底白字最稳。</li>
+        <li><b>靠位置 + 底色区分双方</b>：用户永远靠右黑底，AI 永远靠左描边 + 头像；一眼分清，不用读「用户：」「助手：」前缀。</li>
+        <li><b>气泡不铺满</b>：按内容收缩、最大宽度约 76%，长句折行更短，墨屏阅读不累；头像用绘制圆 + 文字，无需位图资源。</li>
+        <li><b>结构化结果独立成卡</b>：待办、确认、纪要摘要等工具结果放在气泡下方独立卡片里（复用待办/设置页卡片语言），不与气泡叠两层描边。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>A2UI 协议与实现方案</h3>
+      <ul>
+        <li><b>新增 <code>Bubble</code> 组件</b>：<code>{component:"Bubble", role:"user"|"assistant", children:[...]}</code>，网关 <code>a2ui.py</code> 新增 <code>a2ui_user_bubble()</code> / <code>a2ui_assistant_bubble()</code>；LLM 回复仍用 Text / RichText / Math / Image / Card 作为气泡子节点，由网关包一层 Bubble，模型不直接写气泡样式。</li>
+        <li><b>网关消息策略</b>：<code>stt</code> 到达时下发用户气泡（<code>你：</code>前缀移除）；一轮回答期间把 <code>tts sentence_start</code> 的句子<b>累计成整条助手气泡</b>，在 <code>tts stop</code> 前一次性下发（避免每句一个气泡）；工具结果（待办卡片等）作为同一轮紧随其后的 Card 组件下发。</li>
+        <li><b>固件渲染</b>：<code>assistant_ingest</code> 解析 <code>Bubble</code> 为 <code>FlowKind::BubbleBegin/End(role)</code>；分页按角色可用宽度测算（用户 524 / AI 518），复用现有 Card 跨页重开逻辑；<code>a2ui_render</code> 生成 LVGL 容器：用户右对齐黑底白字、AI 左侧预留 44px 头像位 + 白底 2px 描边气泡。</li>
+        <li><b>兼容性</b>：网易纯文本 / 旧会话里以「你：」「AI：」开头的 RichText 显示时自动识别角色并按气泡风格渲染，正文前缀可隐藏；新会话由服务端直接下发 Bubble，历史 JSON 结构不变。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>分页、长回答与状态</h3>
+      <ul>
+        <li><b>长回答跨页</b>：同一 AI 气泡按字形整行分页；首段带头像 + 上圆角，<b>续页无头像、顶部平口、左右边框延续</b>，末段才闭合下圆角；仅在整行边界切页，不截半行。</li>
+        <li><b>用户气泡</b>：正常一句话一张气泡、不跨页；极长语音转写超过 6 行时同样按续页气泡规则拆分。</li>
+        <li><b>语音聆听</b>：沿用状态栏居中波形（隐藏时钟）+ 正文右下聆听气泡；松手后立即用黑底用户气泡替换；ASR 空 / 失败显示 AI 错误小气泡（「没听清，请再说一次」）。</li>
+        <li><b>不改的部分</b>：空会话欢迎页、顶栏状态栏、底部拍照 / 按住说话 / 猫爪工具栏、页码位置与翻页手势保持现状；本次只重做消息呈现与气泡排版。</li>
+      </ul>
+    </div>
+
+  </div>
+
+  <div class="ask">
+    <h3>请确认 4 个问题（确认后我开始实现：先改网关 A2UI 封装，再改固件气泡渲染/分页）</h3>
+    <ol>
+      <li><b>用户气泡样式</b>：按稿用「黑底白字 + 右下尾角」？还是改成白底 2px 描边靠右（更轻但区分度弱）？——推荐稿中黑底。</li>
+      <li><b>AI 头像</b>：用「AI」圆标（稿）、换成「墨」字 / 猫爪圆标，还是不要头像、只保留左侧描边气泡？</li>
+      <li><b>结构化结果</b>：待办 / 确认 / 纪要摘要放气泡下方独立结果卡（稿），还是直接嵌进 AI 气泡内部？</li>
+      <li><b>助手回复下发时机</b>：整轮回答完成后一次性生成 AI 气泡（推荐，稳定、不反复重排）；还是跟语音逐句追加到同一个气泡（需要设备端支持气泡内容替换 / 局部刷新，实现量更大）？</li>
+    </ol>
+  </div>
+
+</div>
+</body>
+</html>

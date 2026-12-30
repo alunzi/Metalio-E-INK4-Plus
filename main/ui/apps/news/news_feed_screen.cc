@@ -1238,6 +1238,8 @@ static void ApplyDisplayPrefs() {
     }
     if (s_view == 1) {
         RenderArticle();
+        // 字号/行距变化后内容已重建：回到第一页顶部，避免沿用旧滚动位置落在半页/半行处。
+        JumpToY(s_ui.article, 0);
     } else {
         // 隐藏的文章页仍引用旧字体，替换字号时一并清理，避免旧 TTF 释放后悬空引用。
         if (s_ui.article != nullptr) {
@@ -1923,18 +1925,18 @@ static bool OnVkKey(const char* key) {
     }
     if (s_view == 1) {
         if (s_ui.article == nullptr) {
-            return false;
-        }
-        // 横滑返回方向直接回列表，不再要求先滚到顶部；盖板/音量键仍保持“滚到顶再返回”。
-        if (direction < 0 && VkKey_DispatchIsSwipe()) {
-            ShowFeedView();
             return true;
         }
-        if (direction < 0 && lv_obj_get_scroll_y(s_ui.article) <= 0) {
-            ShowFeedView();
+        if (direction < 0) {
+            // 文章页回退一律由页面消费：横滑返回、或已在第一页（含重排版后滚动残留）都回列表页。
+            // 不能把 vk_prev 漏给 DispatchDefault，否则会直接退出新闻回到系统主页。
+            if (VkKey_DispatchIsSwipe() || lv_obj_get_scroll_y(s_ui.article) <= 0 || !ArticlePage(-1)) {
+                ShowFeedView();
+            }
             return true;
         }
-        return ArticlePage(direction);
+        ArticlePage(1);
+        return true;
     }
     if (s_ui.scroller == nullptr) {
         return false;

@@ -15,7 +15,19 @@ enum class BookFormat : uint8_t {
     kTxt,
     kEpub,
     kEbook,
+    kMobi,  // PalmDB/MOBI，含 AZW3（KF8）等 Kindle 容器，打开前归一化为缓存 EPUB
+    kFb2,   // FictionBook 2 XML，打开前归一化为缓存 EPUB
 };
+
+/** @brief 是否为由固件端归一化后以 EPUB 阅读的格式（MOBI/AZW3/FB2） */
+inline bool BookFormatNeedsNormalize(BookFormat f) {
+    return f == BookFormat::kMobi || f == BookFormat::kFb2;
+}
+
+/** @brief 阅读时是否走 EPUB 内容管线（原生 EPUB 或归一化产物） */
+inline bool BookFormatIsEpubLike(BookFormat f) {
+    return f == BookFormat::kEpub || BookFormatNeedsNormalize(f);
+}
 
 enum class ContentKind : uint8_t {
     kText = 0,
@@ -158,6 +170,10 @@ inline const char* FormatLabel(BookFormat f) {
             return "EPUB";
         case BookFormat::kEbook:
             return "EBOOK";
+        case BookFormat::kMobi:
+            return "MOBI";
+        case BookFormat::kFb2:
+            return "FB2";
         default:
             return "?";
     }

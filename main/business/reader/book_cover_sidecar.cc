@@ -15,6 +15,7 @@
 #include "infra/storage/sd_data_layout.h"
 #include "infra/storage/sd_paths.h"
 #include "book_cover_sidecar.h"
+#include "book_normalize.h"
 #include "book_library.h"
 #include "ebook_document.h"
 #include "epub_document.h"
@@ -54,6 +55,23 @@ static bool BuildSidecarPath(const char* book_path, char* out, size_t out_sz, bo
     }
     std::memcpy(out, path.c_str(), path.size() + 1);
     return true;
+}
+
+// 返回可交给 EpubDocument 的内容路径：原生 EPUB 直接用源文件，MOBI/AZW3/FB2
+// 使用（或按需生成）阅读缓存中的归一化 EPUB。失败返回空串。
+static std::string EpubContentPathForCover(const char* book_path, BookFormat fmt) {
+    if (book_path == nullptr || book_path[0] == '\0') {
+        return {};
+    }
+    if (fmt == BookFormat::kEpub) {
+        return book_path;
+    }
+    if (BookFormatNeedsNormalize(fmt)) {
+        // 仅命中已有归一化缓存：书架缩略图/封面扫描不应触发整本转换；
+        // 首次打开后 BookOpenWorker 会补齐旁路封面。
+        return BookNormalizeCachedEpubPath(book_path, fmt);
+    }
+    return {};
 }
 
 static bool WriteSidecarBytes(const char* sidecar_path, const std::vector<uint8_t>& bytes) {
@@ -111,7 +129,7 @@ bool SaveBookCoverSidecar(const char* book_path) {
     }
 
     const BookFormat fmt = DetectFormatByPath(book_path);
-    if (fmt != BookFormat::kEbook && fmt != BookFormat::kEpub) {
+    if (fmt != BookFormat::kEbook && !BookFormatIsEpubLike(fmt)) {
         return false;
     }
 
@@ -157,8 +175,13 @@ bool SaveBookCoverSidecar(const char* book_path) {
             return false;
         }
     } else {
+        const std::string content_path = EpubContentPathForCover(book_path, fmt);
+        if (content_path.empty()) {
+            ESP_LOGW(TAG, "sidecar skipped reason=normalize_failed fmt=%d", static_cast<int>(fmt));
+            return false;
+        }
         EpubDocument doc;
-        if (!doc.Open(book_path, false)) {
+        if (!doc.Open(content_path.c_str(), false)) {
             ESP_LOGW(TAG, "sidecar skipped reason=epub_open_failed");
             return false;
         }
@@ -237,9 +260,13 @@ static bool LoadCoverFromDocument(BookInfo& info, RasterImage& auth_out, bool& u
                                    const std::atomic<bool>* abort) {
     unavailable = info.format == BookFormat::kTxt;
     auth_out.Reset();
-    if (info.format == BookFormat::kEpub) {
+    if (BookFormatIsEpubLike(info.format)) {
+        const std::string content_path = EpubContentPathForCover(info.path.c_str(), info.format);
+        if (content_path.empty()) {
+            return false;
+        }
         EpubDocument doc;
-        if (!doc.Open(info.path.c_str(), false) || (abort && abort->load())) {
+        if (!doc.Open(content_path.c_str(), false) || (abort && abort->load())) {
             return false;
         }
         if (!doc.Title().empty()) {

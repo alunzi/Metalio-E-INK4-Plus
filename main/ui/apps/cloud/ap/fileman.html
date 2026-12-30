@@ -380,8 +380,8 @@ const ICON_SUN = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="t
 const ICON_MOON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M15.5 3.2a8.2 8.2 0 1 0 5.3 12.6A7 7 0 0 1 15.5 3.2z"/></svg>';
 const CATS = {
   books: {
-    dir: "/metalio/e-ink/books", exts: ["epub", "txt", "ebook", "epu"],
-    formats: "EPUB / TXT / EBOOK", ico: ICON_BOOK,
+    dir: "/metalio/e-ink/books", exts: ["epub", "txt", "ebook", "epu", "mobi", "azw", "azw3", "prc", "fb2"],
+    formats: "EPUB / TXT / EBOOK / MOBI / AZW3 / FB2", ico: ICON_BOOK,
     title: "@@WEB_FILEMAN_BOOKS_TITLE@@",
     emptyTitle: "@@WEB_FILEMAN_NO_BOOKS_TITLE@@",
     emptySub: "@@WEB_FILEMAN_NO_BOOKS_SUB@@",
@@ -1351,7 +1351,7 @@ function websocketUpload(job){
   return new Promise(function(resolve, reject){
     const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
     let compressor = null;
-    if (!/\.epub$/i.test(job.file.name)){
+    if (!/\.(epub|mobi|azw3?|prc)$/i.test(job.file.name)){
       try { compressor = new CompressionStream("deflate"); } catch (error) {}
     }
     const encoding = compressor ? "zlib-stream-v1" : "identity";

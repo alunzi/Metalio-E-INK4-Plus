@@ -45,6 +45,14 @@ BookFormat DetectFormatByPath(const char* path) {
     if (ext == ".ebook" || ext == ".ebo") {
         return BookFormat::kEbook;
     }
+    // Kindle 家族：.mobi/.prc 传统 MOBI，.azw/.azw3 KF8，均按 PalmDB 内容解析
+    if (ext == ".mobi" || ext == ".prc" || ext == ".azw" || ext == ".azw3") {
+        return BookFormat::kMobi;
+    }
+    // .fb2；8.3 可能截成 .fb（不识别 .fb，避免误判）
+    if (ext == ".fb2") {
+        return BookFormat::kFb2;
+    }
     return BookFormat::kUnknown;
 }
 

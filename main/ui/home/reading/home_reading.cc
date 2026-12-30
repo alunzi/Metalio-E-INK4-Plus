@@ -20,6 +20,7 @@
 #include "boards/common/storage/sd_access.h"
 #include "boards/common/storage/sd_directory_page.h"
 #include "business/reader/book_cover_sidecar.h"
+#include "business/reader/book_normalize.h"
 #include "business/reader/book_home_snapshot.h"
 #include "business/reader/book_library.h"
 #include "business/reader/book_progress_cache.h"
@@ -326,12 +327,16 @@ static void UpdateStats(time_t now) {
 
 // 旁路封面不包含作者。仅首页当前书需补取元数据，不解析 EPUB 目录或正文。
 static void LoadCurrentAuthor(BookInfo& info) {
-    if (info.format == BookFormat::kEpub) {
-        EpubDocument doc;
-        if (doc.Open(info.path.c_str(), false)) {
-            info.author = doc.Author();
-        } else {
-            ESP_LOGW(TAG, "operation=author format=epub result=unavailable");
+    if (BookFormatIsEpubLike(info.format)) {
+        const std::string content_path =
+            info.format == BookFormat::kEpub ? info.path : BookNormalizeCachedEpubPath(info.path.c_str(), info.format);
+        if (!content_path.empty()) {
+            EpubDocument doc;
+            if (doc.Open(content_path.c_str(), false)) {
+                info.author = doc.Author();
+            } else {
+                ESP_LOGW(TAG, "operation=author format=%d result=unavailable", static_cast<int>(info.format));
+            }
         }
     } else if (info.format == BookFormat::kEbook) {
         EbookDocument doc;

@@ -231,7 +231,7 @@ static void PageImageWorker(void* arg) {
                 FirmwarePrefetchScope setup(kFirmwarePsramReserveBytes, optional);
                 FirmwareMemoryDemand demand(kFirmwarePsramReserveBytes, !optional);
                 if (!optional || setup.Valid()) {
-                    if (ctx->format == BookFormat::kEpub && !ctx->book_path.empty()) {
+                    if (BookFormatIsEpubLike(ctx->format) && !ctx->book_path.empty()) {
                         SdAccessPermit permit;
                         epub_doc = ctx->session->AcquirePageImageEpub();
                     }

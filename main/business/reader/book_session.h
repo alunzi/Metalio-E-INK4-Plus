@@ -424,7 +424,7 @@ public:
     /** @brief 查询结构扫描是否可用独立 EPUB 句柄，与源预览翻页并行。 */
     bool CanPreviewDuringStructure() const {
         // EPUB 的后台结构排版总是使用第二个独立句柄，因此开书起即具备并发预览能力。
-        return info_.format == BookFormat::kEpub ||
+        return BookFormatIsEpubLike(info_.format) ||
                structure_preview_concurrent_.load(std::memory_order_acquire);
     }
 
@@ -550,7 +550,15 @@ private:
     OpenProgressFn progress_fn_ = nullptr;
     void* progress_user_ = nullptr;
     int last_progress_pct_ = -1;
+    // 归一化阶段占用的进度区间（0 表示非归一化格式）；后续阶段按此偏移上报。
+    int open_progress_base_ = 0;
     BookInfo info_{};
+    // Actual content path opened by the reader: the source book itself, or the
+    // cached normalized EPUB for MOBI/AZW3/FB2. info_.path stays the user path
+    // for progress/bookmarks/UI identity.
+    std::string content_path_;
+    const std::string& ReaderPath() const { return content_path_.empty() ? info_.path : content_path_; }
+    bool EpubContent() const { return BookFormatIsEpubLike(info_.format) || epub_ != nullptr; }
     std::string display_title_;
     std::string display_author_;
     const lv_font_t* font_ = nullptr;

@@ -306,7 +306,8 @@ static bool SdDataBook(const std::string& path) {
     auto ext = path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.'));
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c) { return c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c; });
-    return ext == ".txt" || ext == ".epub" || ext == ".ebook" || ext == ".epu" || ext == ".ebo";
+    return ext == ".txt" || ext == ".epub" || ext == ".ebook" || ext == ".epu" || ext == ".ebo" ||
+           ext == ".mobi" || ext == ".azw" || ext == ".azw3" || ext == ".prc" || ext == ".fb2";
 }
 
 struct SdDataCounts {
@@ -953,7 +954,7 @@ bool SdDataDeleteBookData(const char* book) {
     if (ok && have_cover) {
         const auto stem = cover.substr(0, cover.size() - 5);
         bool shared = false;
-        for (const auto* suffix : {".txt", ".epub", ".ebook", ".epu", ".ebo"}) {
+        for (const auto* suffix : {".txt", ".epub", ".ebook", ".epu", ".ebo", ".mobi", ".azw", ".azw3", ".prc", ".fb2"}) {
             shared |= SdDataExists(stem + suffix, &ok);
         }
         if (!ok) {

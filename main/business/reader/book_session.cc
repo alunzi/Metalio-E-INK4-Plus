@@ -20,6 +20,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include "book_session.h"
+#include "book_normalize.h"
 #include "book_library.h"
 #include "assets/lang_config.h"
 #include "assets/lang_reader.h"
@@ -1398,7 +1399,7 @@ uint32_t BookSession::FontFingerprint() const {
     if (vertical_writing_) {
         h = h * 131u + 0x56525434u;
     }
-    if (info_.format == BookFormat::kEpub) {
+    if (BookFormatIsEpubLike(info_.format)) {
         h = h * 131u + 0x45505433u;
     }
     return h;
@@ -1413,6 +1414,9 @@ uint32_t BookSession::PageCacheFingerprint() const {
     h = h * 131u + (txt_as_gb18030_ ? 1u : 0u);
     h = h * 131u + static_cast<uint32_t>(source_chapter_count_);
     h = h * 131u + static_cast<uint32_t>(info_.format);
+    for (unsigned char c : ReaderPath()) {
+        h = (h ^ c) * 16777619u;
+    }
     h = h * 131u + 0x50434731u; // "PCG1" 分页缓存序列化版本
     return h;
 }
@@ -1537,8 +1541,8 @@ void BookSession::ReportOpenProgress(int percent) {
     if (percent > 100) {
         percent = 100;
     }
-    // 节流：至少 +10% 或到 100，避免墨水屏刷新过密
-    if (last_progress_pct_ >= 0 && percent < 100 && percent < last_progress_pct_ + 10) {
+    // 节流：至少 +5% 或到 100，避免墨水屏刷新过密（大文件归一化阶段按 5% 步进）
+    if (last_progress_pct_ >= 0 && percent < 100 && percent < last_progress_pct_ + 5) {
         return;
     }
     last_progress_pct_ = percent;
@@ -1637,6 +1641,7 @@ void BookSession::Close() {
         epub_->Close();
         epub_.reset();
     }
+    content_path_.clear();
     if (ebook_) {
         ebook_->Close();
         ebook_.reset();
@@ -1836,8 +1841,27 @@ bool BookSession::OpenImpl(const BookInfo& info) {
     Close();
     close_progress_queued_ = true;
     last_progress_pct_ = -1;
+    open_progress_base_ = 0;
     ReportOpenProgress(0);
     info_ = info;
+    content_path_.clear();
+    if (BookFormatNeedsNormalize(info.format)) {
+        // MOBI/AZW3/FB2: normalize once into a private stored EPUB in the
+        // reading cache, then read through the regular EPUB pipeline.
+        // 归一化是耗时主阶段（大文件读原书+解码+写缓存）：分配 5%~45% 进度区间，
+        // 每 5% 刷新一次；之后 EPUB 打开阶段接着从 55% 起报。
+        const auto progress = [this](int percent) { ReportOpenProgress(5 + (percent * 40) / 100); };
+        BookNormalizeResult normalize_result;
+        content_path_ = BookNormalizeResolvePath(info.path.c_str(), info.format, progress, &normalize_result);
+        if (content_path_.empty()) {
+            error_ = normalize_result.unsupported ? BookReadError::kUnsupported : BookReadError::kInvalidData;
+            ESP_LOGE(TAG, "book normalize failed fmt=%d msg=%s", static_cast<int>(info.format),
+                     normalize_result.message.c_str());
+            return false;
+        }
+        ESP_LOGI(TAG, "book normalize ok fmt=%d src=%s", static_cast<int>(info.format), content_path_.c_str());
+        open_progress_base_ = 45;
+    }
     struct stat source_stat{};
     bool have_source_stat = false;
     bool matched_fingerprint = false;
@@ -1892,8 +1916,8 @@ bool BookSession::OpenImpl(const BookInfo& info) {
     bool ok = false;
     if (info.format == BookFormat::kTxt) {
         ok = OpenTxt(info.path.c_str(), info_.file_size, position);
-    } else if (info.format == BookFormat::kEpub) {
-        ok = OpenEpub(info.path.c_str());
+    } else if (BookFormatIsEpubLike(info.format)) {
+        ok = OpenEpub(ReaderPath().c_str());
     } else if (info.format == BookFormat::kEbook) {
         ok = OpenEbook(info.path.c_str());
     } else {
@@ -2107,14 +2131,15 @@ bool BookSession::OpenTxt(const char* path, size_t known_size, const PosFileData
 }
 
 bool BookSession::OpenEpub(const char* path) {
-    ReportOpenProgress(10);
+    const int base = open_progress_base_;
+    ReportOpenProgress(base + 10);
     epub_ = std::make_unique<EpubDocument>();
     if (!epub_->Open(path)) {
         error_ = epub_->Error();
         epub_.reset();
         return false;
     }
-    ReportOpenProgress(40);
+    ReportOpenProgress(base + 40);
     if (!epub_->Title().empty()) {
         display_title_ = epub_->Title();
     }
@@ -2200,6 +2225,9 @@ bool BookSession::OpenEbook(const char* path) {
 
 uint32_t BookSession::StructureFingerprint() const {
     uint32_t hash = kSourcePositionVersion;
+    for (unsigned char c : ReaderPath()) {
+        hash = (hash ^ c) * 16777619u;
+    }
     if (info_.format != BookFormat::kTxt) {
         // 旧逻辑兼容：生成标题参与源块映射，缓存须匹配当前标题格式，但不依赖字体或视口。
         for (const char* text = LangString_BOOK_CHAPTER_FMT; *text; ++text) {
@@ -2228,7 +2256,7 @@ bool BookSession::PrepareSourcePreview(const LayoutAnchor& requested) {
     for (; source < source_chapter_count_; ++source) {
         BookPageStore preview;
         bool more = false;
-        if (!preview.Open(info_.path) ||
+        if (!preview.Open(ReaderPath()) ||
             !PaginateSourceChapter(source, preview, owner->chapter_layout_generation_.load(), &anchor,
                                    navigation_cancelled_, nullptr, &more) || !preview.Finish()) {
             if (!preview.Good()) {
@@ -2524,7 +2552,7 @@ int BookSession::ReadingChapterForPosition(const BookSourcePosition& position) c
     // 旧逻辑兼容：TXT 的 BOM 前字节和 EPUB 生成标题所在的零号块归入首个正文章节。
     if (position.chapter == first.chapter && position.block == 0 && SourceBefore(position, first) &&
         ((info_.format == BookFormat::kTxt && position.offset <= 3) ||
-         (info_.format == BookFormat::kEpub && first.block == 1 && position.offset < 64))) {
+         (BookFormatIsEpubLike(info_.format) && first.block == 1 && position.offset < 64))) {
         return 0;
     }
     for (size_t i = 0; i < reading_chapters_->size(); ++i) {
@@ -2866,7 +2894,7 @@ bool BookSession::LoadChapter(int chapter) {
     BookPageStore built;
     const bool cached = LoadChapterPageCache(chapter, built);
     if (!cached) {
-        if (!built.OpenWork(info_.path)) {
+        if (!built.OpenWork(ReaderPath())) {
             error_ = built.Error();
             return false;
         }
@@ -3221,7 +3249,7 @@ bool BookSession::PaginateSourceChapter(int chapter, BookPageStore& built, uint3
             int width = block.image_width, height = block.image_height;
             if (epub) {
                 // HTML 流仍占用文档 ZIP，尺寸探测使用独立句柄，避免嵌套锁。
-                if (!image_source.IsOpen() && !image_source.Open(info_.path.c_str())) {
+                if (!image_source.IsOpen() && !image_source.Open(ReaderPath().c_str())) {
                     error_ = image_source.Error();
                     return false;
                 }
@@ -3409,7 +3437,7 @@ size_t BookSession::PageImageCacheBudgetLocked(size_t used) const {
 }
 
 EpubDocument* BookSession::AcquirePageImageEpub() {
-    if (!open_ || sd_handles_detached_ || info_.format != BookFormat::kEpub) {
+    if (!open_ || sd_handles_detached_ || !BookFormatIsEpubLike(info_.format)) {
         return nullptr;
     }
     if (page_image_epub_) {
@@ -3422,7 +3450,7 @@ EpubDocument* BookSession::AcquirePageImageEpub() {
         return page_image_epub_.get();
     }
     auto document = std::make_unique<EpubDocument>();
-    if (!document->Open(info_.path.c_str(), false)) {
+    if (!document->Open(ReaderPath().c_str(), false)) {
         ESP_LOGW(TAG, "operation=page_image stage=open result=failed error=%d",
                  static_cast<int>(document->Error()));
         return nullptr;
@@ -4171,6 +4199,7 @@ bool BookSession::FinishStructureLayout(const LayoutAnchor& anchor, uint32_t gen
         staged.navigation_source_ = this;
         staged.structure_staging_ = true;
         staged.info_ = info_;
+        staged.content_path_ = content_path_;
         staged.toc_ = toc_;
         staged.epub_toc_positions_ = epub_toc_positions_;
         staged.ebook_spine_ = ebook_spine_;
@@ -4178,10 +4207,10 @@ bool BookSession::FinishStructureLayout(const LayoutAnchor& anchor, uint32_t gen
         staged.page_images_mode_ = page_images_mode_;
         staged.txt_mode_ = info_.format == BookFormat::kTxt;
         staged.txt_as_gb18030_ = txt_as_gb18030_;
-        if (info_.format == BookFormat::kEpub && epub_) {
+        if (BookFormatIsEpubLike(info_.format) && epub_) {
             // 后台排版独占第二个 EPUB 句柄，源预览翻页可并行继续读当前正文。
             auto private_doc = std::make_unique<EpubDocument>();
-            if (private_doc->Open(info_.path.c_str())) {
+            if (private_doc->Open(ReaderPath().c_str())) {
                 staged.epub_ = std::move(private_doc);
                 structure_preview_concurrent_.store(true, std::memory_order_release);
             }
@@ -4249,7 +4278,7 @@ bool BookSession::FinishStructureLayout(const LayoutAnchor& anchor, uint32_t gen
     pending_pages_.clear();
     const bool paged_cached = chapter >= 0 && LoadChapterPageCache(chapter, pending_pages_);
     if (!paged_cached) {
-        if (chapter < 0 || !pending_pages_.OpenWork(info_.path) ||
+        if (chapter < 0 || !pending_pages_.OpenWork(ReaderPath()) ||
             !staged.PaginateChapter(chapter, pending_pages_, generation) || !pending_pages_.Finish()) {
             error_ = pending_pages_.Good() ? staged.Error() : pending_pages_.Error();
             if (error_ == BookReadError::kNone) {
@@ -4310,7 +4339,7 @@ bool BookSession::FinishLiveRelayout(const LayoutAnchor& anchor, uint32_t genera
         const int chapter = anchor.valid ? anchor.chapter : chapter_index_;
         bool ok = LoadChapterPageCache(chapter, pending_pages_);
         if (!ok) {
-            if (!pending_pages_.OpenWork(info_.path)) {
+            if (!pending_pages_.OpenWork(ReaderPath())) {
                 error_ = pending_pages_.Error();
                 return false;
             }
@@ -4725,7 +4754,7 @@ bool BookSession::GoToBookmarkPosition(const BookSourcePosition& position) {
             return GoToPage(p);
         }
     }
-    if (info_.format == BookFormat::kEpub && position.block == 0 && position.offset < 64 && !pages_.empty()) {
+    if (BookFormatIsEpubLike(info_.format) && position.block == 0 && position.offset < 64 && !pages_.empty()) {
         page_index_ = previous_page;
         return GoToPage(0);
     }
@@ -4745,7 +4774,7 @@ bool BookSession::GoToToc(int index) {
         return false;
     }
     const auto& positions = navigation_source_ ? navigation_source_->epub_toc_positions_ : epub_toc_positions_;
-    if (info_.format == BookFormat::kEpub && static_cast<size_t>(index) < positions.size()) {
+    if (BookFormatIsEpubLike(info_.format) && static_cast<size_t>(index) < positions.size()) {
         const int chapter = ReadingChapterForPosition(positions[index]);
         return chapter >= 0 && LoadChapter(chapter);
     }
@@ -4783,7 +4812,7 @@ std::string BookSession::ChapterTitleForPosition(const BookSourcePosition& posit
         return TocEntries()[toc_index].title;
     }
     // EPUB 目录项按稳定正文位置映射到章节，兜底解析章节名
-    if (info_.format == BookFormat::kEpub) {
+    if (BookFormatIsEpubLike(info_.format)) {
         const auto& positions = navigation_source_ ? navigation_source_->epub_toc_positions_ : epub_toc_positions_;
         for (size_t i = 0; i < positions.size() && i < TocEntries().size(); ++i) {
             if (ReadingChapterForPosition(positions[i]) == chapter) {

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cerrno>
+#include <cctype>
 #include <cstring>
 #include <new>
 #include <string>
@@ -414,6 +415,21 @@ bool BookCoverLoader_LoadBookDetailCover(BookInfo& info, int max_w, int max_h, R
         image.Reset();
         return false;
     };
+    // 外部缓存封面（微信读书等由 NAS 下载的 JPG/PNG）：直接解码缩略，不当作电子书解析。
+    const char* dot = std::strrchr(info.path.c_str(), '.');
+    if (dot != nullptr) {
+        std::string ext(dot + 1);
+        for (char& ch : ext) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (ext == "jpg" || ext == "jpeg" || ext == "png") {
+            RasterImage direct;
+            if (!decode(info.path.c_str(), max_w, max_h, direct) || direct.empty()) {
+                return false;
+            }
+            return FitBookCover(direct, max_w, max_h, out, fit, abort);
+        }
+    }
     char sidecar[SD_FILE_PATH_CAPACITY];
     const bool in_library = IsUnderBooksDir(info.path.c_str());
     RasterImage source;

@@ -57,6 +57,17 @@ class Settings:
     max_upload_mb: int = 512
     max_recording_minutes: int = 240
     history_turns: int = 6
+    # 今日头条 NAS 服务地址：语音助手 search_news / get_news_article 工具调用。
+    news_api_base: str = "https://news.kiazoldyck.site:56667"
+
+    # 微信读书（并入网关的 app/weread 模块；不单独起容器）
+    weread_admin_token: str = ""
+    weread_cache_max_mb: int = 512
+    weread_cover_cache_max_mb: int = 50
+    weread_embed_images: bool = True
+    weread_max_images: int = 400
+    weread_chapter_delay_ms: int = 200
+    weread_shelf_ttl_s: int = 600
 
     llm_provider: str = "auto"
     llm_base_url: str = "https://api.deepseek.com/v1"
@@ -71,6 +82,8 @@ class Settings:
     asr_device: str = "cpu"
     asr_compute_type: str = "int8"
     asr_language: str = "zh"
+    asr_beam_size: int = 3
+    asr_initial_prompt: str = "以下是普通话语音转写，请输出简体中文。常见词：阅读器、墨水屏、待办、录音笔、电子书、会议纪要。"
     asr_base_url: str = ""
     asr_api_key: str = ""
     asr_api_model: str = "whisper-1"
@@ -149,6 +162,14 @@ def get_settings() -> Settings:
         max_upload_mb=_env_int("MAX_UPLOAD_MB", 512),
         max_recording_minutes=_env_int("MAX_RECORDING_MINUTES", 240),
         history_turns=_env_int("HISTORY_TURNS", 6),
+        news_api_base=_env("NEWS_API_BASE", "https://news.kiazoldyck.site:56667").rstrip("/"),
+        weread_admin_token=_env("WEREAD_ADMIN_TOKEN", _env("ADMIN_TOKEN")),
+        weread_cache_max_mb=_env_int("WEREAD_CACHE_MAX_MB", 512),
+        weread_cover_cache_max_mb=_env_int("WEREAD_COVER_CACHE_MAX_MB", 50),
+        weread_embed_images=_env_bool("WEREAD_EMBED_IMAGES", True),
+        weread_max_images=_env_int("WEREAD_MAX_IMAGES", 400),
+        weread_chapter_delay_ms=_env_int("WEREAD_CHAPTER_DELAY_MS", 200),
+        weread_shelf_ttl_s=_env_int("WEREAD_SHELF_TTL_S", 600),
         llm_provider=_env("LLM_PROVIDER", "auto"),
         llm_base_url=_env("LLM_BASE_URL", "https://api.deepseek.com/v1").rstrip("/"),
         llm_api_key=_env("LLM_API_KEY"),
@@ -161,6 +182,10 @@ def get_settings() -> Settings:
         asr_device=_env("ASR_DEVICE", "cpu"),
         asr_compute_type=_env("ASR_COMPUTE_TYPE", "int8"),
         asr_language=_env("ASR_LANGUAGE", "zh"),
+        asr_beam_size=max(1, _env_int("ASR_BEAM_SIZE", 3)),
+        asr_initial_prompt=_env(
+            "ASR_INITIAL_PROMPT", "以下是普通话语音转写，请输出简体中文。常见词：阅读器、墨水屏、待办、录音笔、电子书、会议纪要。"
+        ),
         asr_base_url=_env("ASR_BASE_URL").rstrip("/"),
         asr_api_key=_env("ASR_API_KEY"),
         asr_api_model=_env("ASR_API_MODEL", "whisper-1"),

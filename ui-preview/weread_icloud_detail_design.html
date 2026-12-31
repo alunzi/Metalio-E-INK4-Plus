@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>微信读书 · iCloud 状态与详情页改版设计</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.56;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1380px;margin:0 auto;padding:26px 26px 70px}
+  .page-head h1{margin:0;font-size:22px}
+  .page-head p{margin:6px 0 0;font-size:12.5px;color:var(--sub)}
+  .note-bar{margin:14px 0 22px;font-size:12.5px;color:var(--sub);background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;padding:11px 15px;line-height:1.85}
+  .note-bar b{color:var(--ink)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:28px 24px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{padding:12px;border-radius:30px;background:var(--dark);
+    box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08)}
+  .viewport{width:calc(684px * var(--s));height:calc(1216px * var(--s));overflow:hidden;border-radius:18px;background:var(--paper);position:relative}
+  .scr{position:relative;width:684px;height:1216px;background:var(--paper);color:var(--ink);transform:scale(var(--s));transform-origin:top left;overflow:hidden}
+  .inner{position:absolute;left:2px;top:2px;width:680px;height:1212px;overflow:hidden}
+  .cap{margin:12px 4px 0;font-size:12.5px;color:var(--sub);line-height:1.75}
+  .cap b{color:var(--ink)}
+  .cap h3{margin:0 0 4px;font-size:14px;color:var(--ink)}
+
+  /* ---------- 通用 ---------- */
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink)}
+  .status{position:absolute;left:0;top:0;width:680px;height:59px;display:flex;align-items:center;justify-content:space-between;padding:0 18px 0 16px;font-size:24px}
+  .status .center{position:absolute;left:250px;width:180px;text-align:center;font-size:30px}
+  .status .right{display:flex;align-items:center;gap:10px;font-size:25px}
+  .battery{width:56px;height:28px;border:3px solid var(--ink);border-radius:3px;position:relative}
+  .battery:after{content:"";position:absolute;right:-8px;top:7px;width:5px;height:12px;background:var(--ink)}
+  .battery i{position:absolute;left:3px;top:3px;bottom:3px;width:42px;background:var(--ink)}
+  .rule{position:absolute;left:0;top:59px;width:680px;height:2px;background:var(--ink)}
+  .back{position:absolute;left:22px;top:68px;width:46px;height:46px;display:flex;align-items:center;justify-content:center}
+  .back svg{width:28px;height:28px}
+  .htitle{position:absolute;left:74px;top:68px;height:46px;font-size:28px;font-weight:700;display:flex;align-items:center}
+  .view-btn{position:absolute;right:32px;top:122px;width:44px;height:44px;border:2px solid var(--ink);border-radius:12px;
+    background:var(--paper);display:flex;align-items:center;justify-content:center}
+  .view-btn svg{width:24px;height:24px}
+  .htabs{position:absolute;left:32px;top:120px;height:52px;display:flex;align-items:flex-end;gap:42px}
+  .htabs div{position:relative;font-size:26px;line-height:1;padding-bottom:7px;color:var(--sub);white-space:nowrap}
+  .htabs div.on{color:var(--ink);font-weight:700}
+  .htabs div.on:after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:2px;background:var(--ink)}
+  .search{position:absolute;left:32px;top:184px;width:616px;height:48px;border:2px solid var(--ink);border-radius:12px;
+    background:var(--paper);display:flex;align-items:center;gap:14px;padding:0 18px;font-size:24px;color:var(--sub)}
+  .search svg{width:23px;height:23px;flex:none}
+  .meta-row{position:absolute;left:32px;top:244px;width:616px;height:30px;display:flex;align-items:center;
+    justify-content:space-between;font-size:24px}
+  .meta-row .actions{display:flex;align-items:center;gap:22px;font-size:23px}
+  .meta-row .sync{color:var(--sub)}
+  .progress{position:absolute;left:32px;top:1184px;width:616px;height:12px;border:2px solid var(--ink);border-radius:6px;background:#fff}
+  .progress i{display:block;height:8px;border-radius:4px;background:var(--ink)}
+
+  /* ---------- 网格 ---------- */
+  .shelf-grid{position:absolute;left:32px;top:286px;width:616px;display:grid;grid-template-columns:repeat(3,192px);column-gap:20px;row-gap:10px}
+  .bookcell{width:192px;height:282px;position:relative}
+  .cover{position:relative;width:172px;height:240px;margin:0 auto;border:2px solid var(--ink);border-radius:14px;overflow:hidden;background:#fff}
+  .cover svg.art{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .btitle{position:absolute;left:0;right:0;top:252px;font-size:22px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* 封面底部细进度线：白底黑填充，不盖黑条、不带文字，只贴在封面底边 */
+  .cover .cover-track{position:absolute;left:0;right:0;bottom:0;height:12px;background:#fff;
+    border-top:2px solid var(--ink);padding:2px 2px 0}
+  .cover .cover-track i{display:block;height:6px;background:var(--ink);border-radius:0 3px 3px 0}
+  .cover .cover-track.indet i{width:34%;opacity:.55}
+
+  /* 状态图标 —— 去掉圆形外框，贴紧封面右上角 */
+  .st-ico{position:absolute;right:4px;top:4px;width:34px;height:29px;
+    display:flex;align-items:center;justify-content:flex-end;color:var(--ink)}
+  .st-ico svg{width:34px;height:29px;display:block}
+  .st-ico.cached svg{color:var(--ink)}
+  .st-ico.round{width:34px;height:34px;justify-content:center}
+  .st-ico.round svg{width:34px;height:34px}
+
+  /* ---------- 列表 ---------- */
+  .list{position:absolute;left:32px;top:286px;width:616px}
+  .lrow{position:relative;height:110px;display:flex;align-items:center;gap:16px}
+  .lrow .lc{width:60px;height:82px;border:2px solid var(--ink);border-radius:8px;overflow:hidden;flex:none;position:relative;background:#fff}
+  .lrow .lc svg.art{width:100%;height:100%;display:block}
+  .lrow .li{flex:1;min-width:0}
+  .lrow .lt{font-size:25px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lrow .la{font-size:20px;color:var(--sub);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lrow .st{width:112px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:21px;color:var(--sub)}
+  .lrow .st svg{width:32px;height:27px;display:block}
+  .lrow .st .rnd{display:block;width:30px;height:30px;flex:none}
+  .lrow .st .rnd svg{width:30px;height:30px}
+  .lrow .st .pct{font-size:21px;color:var(--ink);font-variant-numeric:tabular-nums}
+  .lrow .st .word{font-size:19px;color:var(--sub)}
+  .lrow .bar{position:absolute;left:76px;right:0;bottom:12px;height:4px;border-radius:2px;background:#dedcd5;overflow:hidden}
+  .lrow .bar i{display:block;height:100%;background:var(--ink)}
+
+  /* ---------- 详情底部 Sheet（无遮罩） ---------- */
+  .sheet{position:absolute;left:0;bottom:0;width:680px;background:#fff;border-top:2px solid var(--ink);
+    border-radius:28px 28px 0 0;overflow:hidden}
+  .sheet .grab{position:absolute;left:50%;top:16px;width:52px;height:6px;margin-left:-26px;border-radius:3px;background:#a9a79f}
+  .sheet .s-cover{position:absolute;left:40px;top:46px;width:144px;height:200px;border:2px solid var(--ink);border-radius:12px;overflow:hidden;background:#fff}
+  .sheet .s-cover svg.art{width:100%;height:100%;display:block}
+  .sheet .s-info{position:absolute;left:208px;top:48px;width:432px;display:flex;flex-direction:column;align-items:flex-start}
+  .sheet .s-title{font-size:29px;font-weight:700;line-height:1.4;color:var(--ink)}
+  .sheet .s-author{margin-top:8px;font-size:22px;line-height:1.4;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .sheet .s-status{margin-top:10px;display:flex;align-items:center;gap:8px;font-size:21px;line-height:1.35;color:var(--sub)}
+  .sheet .s-status svg{width:26px;height:26px;display:block;flex:none}
+  .sheet .s-desc{margin-top:14px;font-size:21px;line-height:1.45;color:var(--sub)}
+  .sheet .btn{position:absolute;left:40px;width:600px;height:76px;border:2px solid var(--ink);border-radius:18px;
+    display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:600}
+  .sheet .btn.primary{background:var(--ink);color:#fff}
+  .sheet .btn.ghost{background:#fff;color:var(--ink)}
+  .sheet .prog-line{margin-top:14px;font-size:22px;line-height:1.4;font-weight:700;color:var(--ink)}
+  .sheet .s-hint{margin-top:8px;font-size:20px;line-height:1.45;color:var(--sub)}
+  .sheet .s-track{position:absolute;left:40px;width:600px;height:16px;border:2px solid var(--ink);border-radius:8px;background:#fff}
+  .sheet .s-track i{display:block;height:12px;border-radius:6px;background:var(--ink)}
+
+  /* ---------- 图标图例 ---------- */
+  .legend{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:0 0 24px}
+  .legend h2{margin:0 0 12px;font-size:15px}
+  .legend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .lg{display:flex;gap:12px;align-items:flex-start;font-size:12.5px;color:var(--sub);line-height:1.65}
+  .lg b{color:var(--ink);display:block;font-size:13px}
+  .lg .ico{width:44px;height:44px;flex:none;border:1px solid var(--line);border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center}
+  .lg .ico.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+  .lg svg{width:36px;height:30px}
+  .lg svg.rnd{width:34px;height:34px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-head">
+    <h1>微信读书 · 状态图标、下载与暂停改版（待确认）</h1>
+    <p>对应设备 680×1212 逻辑像素；只做设计预览，确认后再改固件与 NAS。</p>
+  </div>
+
+  <div class="note-bar">
+    <b>本次调整：</b>网格里下载/准备中不再盖一整条黑底文字条（之前「准备 42%」那块很突兀），改为
+    <b>右上角白底黑边圆形状态 + 封面底边 12px 细进度线</b>，封面主体完整露出，百分比只在列表与详情页显示。<br>
+    <b>新增暂停/继续：</b>下载中详情 Sheet 增加「暂停下载」；已暂停的书在网格/列表用暂停圆图标标记，
+    详情 Sheet 变成「继续下载」，NAS 已实现章节级断点续传，继续时从断点接着下，进度不归零。
+  </div>
+
+  <div class="legend">
+    <h2>状态图标规范（线描 + 白色填充、黑描边，深浅封面都清楚）</h2>
+    <div class="legend-grid">
+      <div class="lg">
+        <div class="ico"><svg viewBox="2 4 25 21"><path d="M9.4 23h13a5 5 0 0 0 .9-9.9A7.4 7.4 0 0 0 9.2 11.6 5.7 5.7 0 0 0 9.4 23Z" fill="#fff" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16 12.2v5.6M13.6 15.4l2.4 2.4 2.4-2.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div><b>云端（未缓存）</b>线描云 + 向下箭头，白填充黑描边，直接放在封面右上角。</div>
+      </div>
+      <div class="lg">
+        <div class="ico"><svg viewBox="2 4 25 21"><path d="M9.4 23h13a5 5 0 0 0 .9-9.9A7.4 7.4 0 0 0 9.2 11.6 5.7 5.7 0 0 0 9.4 23Z" fill="currentColor" stroke="#fff" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/><path d="m12.9 15.2 2.4 2.4 4.8-4.8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div><b>已缓存</b>实心云 + 白色对勾，云外一圈白描边保证深色封面也能看清。</div>
+      </div>
+      <div class="lg">
+        <div class="ico"><svg class="rnd" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#fff" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="16" r="1.9" fill="currentColor"/><circle cx="16" cy="16" r="1.9" fill="currentColor"/><circle cx="21.5" cy="16" r="1.9" fill="currentColor"/></svg></div>
+        <div><b>准备中（NAS 组装 EPUB）</b>白底黑边圆 + 三个点；网格底部细线为不定进度（浅色短条），不显示百分比。</div>
+      </div>
+      <div class="lg">
+        <div class="ico"><svg class="rnd" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#fff" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="9.6" fill="none" stroke="#d9d7d0" stroke-width="3"/><circle cx="16" cy="16" r="9.6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="25.3 60.3" transform="rotate(-90 16 16)"/></svg></div>
+        <div><b>下载中</b>同尺寸圆内进度环（黑弧按百分比增长）；距底边贴一条白底黑填充细进度线。</div>
+      </div>
+      <div class="lg">
+        <div class="ico"><svg class="rnd" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#fff" stroke="currentColor" stroke-width="2"/><rect x="11.4" y="10.5" width="3.4" height="11" rx="1.2" fill="currentColor"/><rect x="17.2" y="10.5" width="3.4" height="11" rx="1.2" fill="currentColor"/></svg></div>
+        <div><b>已暂停</b>白底黑边圆 + 暂停双竖线；封面底边保留已下载进度细线（不丢进度）。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+
+    <!-- ================= A 网格 ================= -->
+    <div class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner" id="scr-grid"></div></div></div></div></div>
+      <div class="cap">
+        <h3>A · 微信读书书架（封面网格）</h3>
+        云端 / 已缓存仍用右上角云图标；<b>准备中</b>改为右上角三点圆 + 底边浅色不定进度短线；
+        <b>下载中</b>为圆环进度 + 底边细进度线；<b>已暂停</b>为暂停圆 + 保留进度细线。
+        整个封面不再被黑条遮挡，也没有「准备 42%」这种大字。
+      </div>
+    </div>
+
+    <!-- ================= B 列表 ================= -->
+    <div class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner" id="scr-list"></div></div></div></div></div>
+      <div class="cap">
+        <h3>B · 微信读书书架（列表）</h3>
+        行尾统一为状态图标 + 短文字：云+下箭头 / 云+对勾 / 三点圆+「准备中」 /
+        进度环+百分比 / 暂停圆+「已暂停」。图标与标题垂直居中，行底不再叠加进度线。
+      </div>
+    </div>
+
+    <!-- ================= C 详情确认 ================= -->
+    <div class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner" id="scr-detail"></div></div></div></div></div>
+      <div class="cap">
+        <h3>C · 云端书详情 Sheet（下载确认）</h3>
+        白底底部 Sheet，顶部圆角 28、2px 描边；封面 144×200。
+        右侧文字按流垂直排布：标题行高 1.4、作者 / 状态 / 提示之间逐级留白；
+        状态精简为「尚未缓存」，提示精简为一行「通过 NAS 获取 EPUB」。
+        提示与主按钮之间留 48px，主次按钮间距 16px。
+      </div>
+    </div>
+
+    <!-- ================= D 详情进度 ================= -->
+    <div class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner" id="scr-progress"></div></div></div></div></div>
+      <div class="cap">
+        <h3>D · 下载中详情 Sheet（可暂停）</h3>
+        原位显示进度与细轨道；主按钮「暂停下载」，次按钮「后台继续」（关掉面板但 NAS 继续跑）。
+        暂停后 NAS 在章节边界停下并保留断点，进度百分比不会归零。
+      </div>
+    </div>
+
+    <!-- ================= E 已暂停详情 ================= -->
+    <div class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner" id="scr-paused"></div></div></div></div></div>
+      <div class="cap">
+        <h3>E · 已暂停详情 Sheet</h3>
+        标题下显示「已暂停 32%」，提示「进度已保存，可随时继续」；进度条保留当前进度。
+        主按钮「继续下载」→ 从断点继续；次按钮「关闭」。对应网格/列表显示暂停圆图标 + 进度细线。
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* ---------------- 图标 ---------------- */
+const ICON = {
+  cloudDown: `<svg viewBox="2 4 25 21"><path d="M9.4 23h13a5 5 0 0 0 .9-9.9A7.4 7.4 0 0 0 9.2 11.6 5.7 5.7 0 0 0 9.4 23Z" fill="#fff" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16 12.2v5.6M13.6 15.4l2.4 2.4 2.4-2.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  cloudCheck: `<svg viewBox="2 4 25 21"><path d="M9.4 23h13a5 5 0 0 0 .9-9.9A7.4 7.4 0 0 0 9.2 11.6 5.7 5.7 0 0 0 9.4 23Z" fill="currentColor" stroke="#fff" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/><path d="m12.9 15.2 2.4 2.4 4.8-4.8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  ring: (p)=>`<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#fff" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="9.6" fill="none" stroke="#d9d7d0" stroke-width="3"/><circle cx="16" cy="16" r="9.6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(60.3*p/100).toFixed(1)} 60.3" transform="rotate(-90 16 16)"/></svg>`,
+  prep: `<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#fff" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="16" r="1.9" fill="currentColor"/><circle cx="16" cy="16" r="1.9" fill="currentColor"/><circle cx="21.5" cy="16" r="1.9" fill="currentColor"/></svg>`,
+  pause: `<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#fff" stroke="currentColor" stroke-width="2"/><rect x="11.4" y="10.5" width="3.4" height="11" rx="1.2" fill="currentColor"/><rect x="17.2" y="10.5" width="3.4" height="11" rx="1.2" fill="currentColor"/></svg>`
+};
+const ARROW_BACK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>`;
+const VIEW_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="1.8" fill="currentColor"/><circle cx="15" cy="12" r="1.8" fill="currentColor"/><circle cx="10" cy="17" r="1.8" fill="currentColor"/></svg>`;
+const SEARCH_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>`;
+
+const COVER_ART = [
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#141412"/><rect x="12" y="12" width="148" height="216" fill="none" stroke="#fff" stroke-width="1.5"/><text x="86" y="76" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">三</text><text x="86" y="114" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">体</text><circle cx="86" cy="168" r="26" fill="none" stroke="#fff" stroke-width="2"/><circle cx="86" cy="168" r="6" fill="#fff"/></svg>`,
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#f4f1ea"/><circle cx="86" cy="92" r="46" fill="#141412"/><rect y="176" width="172" height="64" fill="#141412"/><text x="86" y="216" text-anchor="middle" font-size="27" font-weight="700" fill="#fff">活着</text></svg>`,
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#f2f0ec"/><rect width="78" height="138" fill="#141412"/><rect x="98" y="34" width="56" height="56" fill="none" stroke="#141412" stroke-width="5"/><text x="126" y="152" text-anchor="middle" font-size="24" font-weight="700">百</text><text x="126" y="182" text-anchor="middle" font-size="24" font-weight="700">年</text><text x="126" y="212" text-anchor="middle" font-size="24" font-weight="700">孤</text></svg>`,
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#fff"/><rect width="172" height="84" fill="#dedbd4"/><g stroke="#111" stroke-width="4"><line x1="20" y1="22" x2="152" y2="22"/><line x1="20" y1="33" x2="152" y2="33"/><line x1="20" y1="44" x2="152" y2="44"/><line x1="20" y1="55" x2="152" y2="55"/></g><text x="86" y="132" text-anchor="middle" font-size="24" font-weight="700">悉</text><text x="86" y="162" text-anchor="middle" font-size="24" font-weight="700">达</text><text x="86" y="192" text-anchor="middle" font-size="24" font-weight="700">多</text></svg>`,
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#f4f1ea"/><circle cx="86" cy="92" r="44" fill="#111"/><rect y="178" width="172" height="62" fill="#111"/><text x="86" y="214" text-anchor="middle" font-size="23" font-weight="700" fill="#fff">不消费的一年</text></svg>`,
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#fff"/><rect x="22" y="30" width="128" height="6" fill="#111"/><rect x="22" y="50" width="108" height="10" fill="#111"/><rect x="22" y="70" width="66" height="6" fill="#111"/><text x="86" y="130" text-anchor="middle" font-size="26" font-weight="700">原</text><text x="86" y="164" text-anchor="middle" font-size="26" font-weight="700">则</text></svg>`,
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#e9e8e3"/><path d="M0 180 L172 84 L172 240 L0 240 Z" fill="#141412"/><text x="86" y="112" text-anchor="middle" font-size="23" font-weight="700">被讨厌</text><text x="86" y="142" text-anchor="middle" font-size="23" font-weight="700">的勇气</text></svg>`,
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#fff"/><g stroke="#111" stroke-width="2"><line x1="22" y1="38" x2="150" y2="38"/><line x1="22" y1="58" x2="150" y2="58"/><line x1="22" y1="78" x2="118" y2="78"/></g><rect x="22" y="104" width="128" height="86" fill="none" stroke="#111" stroke-width="3"/><text x="86" y="152" text-anchor="middle" font-size="23" font-weight="700">置身事内</text></svg>`,
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect width="172" height="240" fill="#fff"/><rect x="18" y="36" width="136" height="6" fill="#111"/><rect x="18" y="58" width="122" height="12" fill="#111"/><rect x="18" y="79" width="108" height="6" fill="#111"/><text x="86" y="132" text-anchor="middle" font-size="24" font-weight="700">人</text><text x="86" y="162" text-anchor="middle" font-size="24" font-weight="700">类</text><text x="86" y="192" text-anchor="middle" font-size="24" font-weight="700">简</text><text x="86" y="222" text-anchor="middle" font-size="24" font-weight="700">史</text></svg>`
+];
+
+const BOOKS = [
+  {t:'做一个内核稳定的成年人', i:2, st:'cloud'},
+  {t:'老派少女购物路线', i:0, st:'cached'},
+  {t:'亲爱的波伏瓦', i:3, st:'cloud'},
+  {t:'活着', i:1, st:'cached'},
+  {t:'少年儿童百科全书', i:7, st:'downloading', p:42},
+  {t:'带壳的牡蛎是大人的心脏', i:4, st:'preparing'},
+  {t:'如何克服社交焦虑', i:5, st:'paused', p:64},
+  {t:'认知觉醒', i:6, st:'cloud'},
+  {t:'被讨厌的勇气', i:8, st:'cloud'}
+];
+
+function gridCell(b){
+  let ico = '', track = '';
+  if(b.st==='cloud') ico = `<div class="st-ico">${ICON.cloudDown}</div>`;
+  if(b.st==='cached') ico = `<div class="st-ico cached">${ICON.cloudCheck}</div>`;
+  if(b.st==='preparing'){ ico = `<div class="st-ico round">${ICON.prep}</div>`;
+    track = `<div class="cover-track indet"><i></i></div>`; }
+  if(b.st==='downloading'){ ico = `<div class="st-ico round">${ICON.ring(b.p)}</div>`;
+    track = `<div class="cover-track"><i style="width:${b.p}%"></i></div>`; }
+  if(b.st==='paused'){ ico = `<div class="st-ico round">${ICON.pause}</div>`;
+    track = `<div class="cover-track"><i style="width:${b.p}%"></i></div>`; }
+  return `<div class="bookcell"><div class="cover">${COVER_ART[b.i]}${ico}${track}</div><div class="btitle">${b.t}</div></div>`;
+}
+
+/* ---------------- 公共外壳 ---------------- */
+function shell(active='weread'){
+  return `
+    <div class="status"><span>◒</span><span class="center">14:38</span><span class="right"><span>100%</span><span class="battery"><i></i></span></span></div>
+    <div class="rule"></div>
+    <div class="back">${ARROW_BACK}</div>
+    <div class="htitle">书架</div>
+    <div class="view-btn">${VIEW_ICON}</div>
+    <div class="htabs"><div class="${active==='local'?'on':''}">本机</div><div class="${active==='weread'?'on':''}">微信读书</div></div>
+    <div class="search">${SEARCH_ICON}<span>搜索全部书籍</span></div>
+    <div class="meta-row"><span>已缓存 2 / 共 9 本</span><span class="actions"><span>书城</span><span class="sync">同步</span></span></div>
+    <div class="progress"><i style="width:34%"></i></div>`;
+}
+
+/* ---------------- A 网格 ---------------- */
+(function(){
+  const cells = BOOKS.map(b=>gridCell(b)).join('');
+  document.getElementById('scr-grid').innerHTML = shell('weread') + `<div class="shelf-grid">${cells}</div>`;
+})();
+
+/* ---------------- B 列表 ---------------- */
+(function(){
+  const rows = BOOKS.slice(0,8).map(b=>{
+    let st = '';
+    if(b.st==='cloud') st = `<div class="st">${ICON.cloudDown}</div>`;
+    if(b.st==='cached') st = `<div class="st">${ICON.cloudCheck}</div>`;
+    if(b.st==='downloading') st = `<div class="st"><span class="rnd">${ICON.ring(b.p)}</span><span class="pct">${b.p}%</span></div>`;
+    if(b.st==='preparing') st = `<div class="st"><span class="rnd">${ICON.prep}</span><span class="word">准备中</span></div>`;
+    if(b.st==='paused') st = `<div class="st"><span class="rnd">${ICON.pause}</span><span class="pct">已暂停</span></div>`;
+    const sub = b.st==='cached' ? '已缓存' : b.st==='paused' ? `已暂停 · ${b.p}%` : '微信读书';
+    return `<div class="lrow"><div class="lc">${COVER_ART[b.i]}</div><div class="li"><div class="lt">${b.t}</div><div class="la">${sub}</div></div>${st}</div>`;
+  }).join('');
+  document.getElementById('scr-list').innerHTML = shell('weread') + `<div class="list">${rows}</div>`;
+})();
+
+/* ---------------- C 详情确认（无黑遮罩） ---------------- */
+(function(){
+  const b = BOOKS[0];
+  const bgCells = BOOKS.slice(0,6).map(x=>gridCell(x)).join('');
+  const sheet = `
+    <div class="sheet" style="height:470px">
+      <div class="grab"></div>
+      <div class="s-cover">${COVER_ART[b.i]}</div>
+      <div class="s-info">
+        <div class="s-title">${b.t}</div>
+        <div class="s-author">风墟</div>
+        <div class="s-status">${ICON.cloudDown}<span>尚未缓存</span></div>
+        <div class="s-desc">通过 NAS 获取 EPUB</div>
+      </div>
+      <div class="btn primary" style="top:288px">下载到本机</div>
+      <div class="btn ghost" style="top:380px;height:64px;font-size:23px;font-weight:500">取消</div>
+    </div>`;
+  document.getElementById('scr-detail').innerHTML = shell('weread') +
+    `<div class="shelf-grid">${bgCells}</div>` + sheet;
+})();
+
+/* ---------------- D 详情下载中（可暂停） ---------------- */
+(function(){
+  const b = BOOKS[4];
+  const p = b.p;
+  const bgCells = BOOKS.slice(0,6).map(x=>gridCell(x)).join('');
+  const sheet = `
+    <div class="sheet" style="height:496px">
+      <div class="grab"></div>
+      <div class="s-cover">${COVER_ART[b.i]}</div>
+      <div class="s-info">
+        <div class="s-title">${b.t}</div>
+        <div class="s-author">少年儿童百科全书编委会</div>
+        <div class="prog-line">下载到本机 ${p}%</div>
+        <div class="s-hint">可随时暂停，进度会保留</div>
+      </div>
+      <div class="s-track" style="top:270px"><i style="width:${p}%"></i></div>
+      <div class="btn primary" style="top:312px;height:72px">暂停下载</div>
+      <div class="btn ghost" style="top:396px;height:64px;font-size:23px;font-weight:500">后台继续</div>
+    </div>`;
+  document.getElementById('scr-progress').innerHTML = shell('weread') +
+    `<div class="shelf-grid">${bgCells}</div>` + sheet;
+})();
+
+/* ---------------- E 详情已暂停 ---------------- */
+(function(){
+  const b = BOOKS[6];
+  const p = b.p;
+  const bgCells = BOOKS.slice(0,6).map(x=>gridCell(x)).join('');
+  const sheet = `
+    <div class="sheet" style="height:496px">
+      <div class="grab"></div>
+      <div class="s-cover">${COVER_ART[b.i]}</div>
+      <div class="s-info">
+        <div class="s-title">${b.t}</div>
+        <div class="s-author">微信读书</div>
+        <div class="prog-line">已暂停 ${p}%</div>
+        <div class="s-hint">进度已保存，可随时继续</div>
+      </div>
+      <div class="s-track" style="top:270px"><i style="width:${p}%"></i></div>
+      <div class="btn primary" style="top:312px;height:72px">继续下载</div>
+      <div class="btn ghost" style="top:396px;height:64px;font-size:23px;font-weight:500">关闭</div>
+    </div>`;
+  document.getElementById('scr-paused').innerHTML = shell('weread') +
+    `<div class="shelf-grid">${bgCells}</div>` + sheet;
+})();
+</script>
+</body>
+</html>

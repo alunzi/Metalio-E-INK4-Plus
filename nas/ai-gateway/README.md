@@ -8,6 +8,7 @@
 |---|---|
 | N0 语音问答 | `POST /config` 下发 WebSocket 配置；`WSS /ws` 兼容固件协议 v1（hello / listen / 裸 Opus 帧 / stt / tts / abort）；流式 ASR → LLM（可调工具）→ 逐句 TTS（edge-tts）→ 一轮回答聚合为单条 `Bubble` 气泡（用户右黑底 / AI 左描边） + 工具结果 `ResultCard` |
 | N1 待办 | `/api/checklist/items` 完整 CRUD（符合固件字段约束）+ LLM 工具 add/list/complete/delete；固件端每轮回答结束与进入待办页自动刷新缓存 |
+| 今日头条联动 | 语音助手内置 `search_news` / `get_news_article` 工具，查 NAS 今日头条当日索引与文章正文（`NEWS_API_BASE`，默认 `https://news.kiazoldyck.site:56667`），可回答“今天/最近有什么新闻/美伊局势”等时事问题 |
 | N2 录音纪要 | 分片断点上传 `POST /api/files/upload/init` → `PUT .../{id}?offset=` → `POST .../complete`；**边录边传**：`stream="pcm16"` 时录音中连续上传 16k PCM，按静音边界分窗实时转写（`data.live` 返回进度与片段），`complete` 封装 WAV 后只补转尾部；后台任务转写（faster-whisper）→ `transcript` 文档 + LLM `minutes` 纪要文档（可导出 md/txt/docx） |
 | 终端文件框架 | 设备文件按开放的 `kind`（recording/note/screenshot/…）登记，AI 通过 `list_device_files` / `get_device_file` 读取；后续新终端功能只要上传文件即可被 AI 使用 |
 | 工具框架 | `ToolSpec` 统一描述：JSON schema、`risk`（read/write/dangerous）、`confirm`（auto/screen/voice），执行写审计表。打印、智能家居等新能力按同一方式注册 |
@@ -66,6 +67,14 @@ docker compose logs -f gateway
 ```
 
 首次启动会按 `ASR_MODEL`（默认 `small`，CPU int8）下载 faster-whisper 模型到 `data/models/whisper`。国内网络已默认 `HF_ENDPOINT=https://hf-mirror.com`；下载失败时语音问答仍可用（ASR 启动会失败），但录音转写任务会报错，日志可查。
+
+录音/会议转写相关调优项（都可选，默认已针对远场小声录音调整）：
+
+- ASR 前会做峰值归一化（最多放大 16 倍）；VAD 阈值由 0.5 降到 0.35、静音切分缩短到 500 ms，避免远场小声被当成静音吞掉；
+- `ASR_BEAM_SIZE`（默认 `3`）：解码束宽，调到 `5` 更准但 CPU 更慢；实时分窗转写每 26~30 s 一次，注意别让单窗转写超过窗口时长；
+- `ASR_INITIAL_PROMPT`（默认 `以下是普通话语音转写，请输出简体中文。常见词：阅读器、墨水屏、待办、录音笔、电子书、会议纪要。`）：可补人名/产品名/专业术语提升专有名词识别，留空则不加提示；
+- `ASR_MODEL`：默认 `small` 追求速度；会议纪要场景识别错字多时换成 `medium` 或 `large-v3-turbo`（准确率明显提升，CPU 时间约 2~4 倍），需删除 `data/models/whisper` 旧模型后重启或在容器内重新下载；
+- 设备侧录音路径已加 80 Hz 高通、轻预加重与温和自动增益（只影响录音笔/语音待办，不影响语音助手）。
 
 3. Nginx Proxy Manager：
    - Proxy Host：`ai.<域名>` → `http://192.168.31.118:8000`（与 NAS 同网段宿主机 IP）
@@ -155,7 +164,7 @@ Document 是统一产物模型：新闻、待办导出、纪要、转写都是 `
 ├── recordings/
 │   └── 2026/2026-12/                        按录音创建的年/月
 │       └── 2026-12-30_1012_周会/               每条录音一个文件夹（日期_时间_原文件名，重名加 _2）
-│           ├── 2026-12-30_1012_周会.wav        原始录音（上传完成后立即归档，转写失败也能拿到）
+│           ├── 20261230_1012_项目周会.wav      原始录音（上传完成后立即归档，转写失败也能拿到）
 │           ├── 转写全文.txt                     ASR 全文
 │           ├── 会议纪要.md                      LLM 整理的结构化纪要
 │           ├── 会议纪要.docx                    可直接在手机/电脑打开或打印
@@ -167,7 +176,9 @@ Document 是统一产物模型：新闻、待办导出、纪要、转写都是 `
 ```
 
 - 应用任务先归档 WAV，再写转写、纪要；任何一步归档失败只记日志，不影响任务本身（`/api/tasks/{id}` 的 `result.archive_dir` 返回实际目录）。
-- 归档目录只增不自动删：在网关删除文件/文档不会删归档，方便在飞牛上自行管理（移走、清理、备份）。
+- 归档目录只增不自动删：在网关删除文件/文档不会删归档，方便在飞牛上自行管理（移走、清理、备份）。设备端删除录音也只删 SD 卡上的副本，NAS 归档不受影响。
+- 录音目录先按设备时间名创建（如 `20261230_1012`），LLM 生成纪要标题后会补上主题（如 `20261230_1012_项目周会`），之后 `info.json` 与任务结果里的 `archive_dir` 都指向新目录。
+- 已有旧目录可补主题：`docker compose exec gateway python -m app.rename_archive`（读取 `info.json` 的 `minutes_title`，可重复执行）。
 - 修改 `ARCHIVE_HOST_DIR` 后需要 `docker compose up -d`（卷变了会重建容器）；只改 `app/` 代码则 `docker compose restart gateway` 即可（`app/` 是挂载进去的）。
 
 ## 本地开发
@@ -187,4 +198,26 @@ python scripts/smoke_test.py --base http://127.0.0.1:18000 --token testtoken
 
 ## 环境变量速查
 
-见 `.env.example`。关键项：`PUBLIC_BASE_URL`、`WS_TOKEN`、`ALLOWED_DEVICE_IDS`、`LLM_API_KEY`、`LLM_MODEL`、`ASR_MODEL`、`TTS_VOICE`、`MAX_UPLOAD_MB`、`HISTORY_TURNS`、`ARCHIVE_HOST_DIR`/`ARCHIVE_DIR`。`LLM_PROVIDER/ASR_PROVIDER/TTS_PROVIDER=mock` 可无密钥调试。
+见 `.env.example`。关键项：`PUBLIC_BASE_URL`、`WS_TOKEN`、`ALLOWED_DEVICE_IDS`、`LLM_API_KEY`、`LLM_MODEL`、`ASR_MODEL`、`TTS_VOICE`、`MAX_UPLOAD_MB`、`HISTORY_TURNS`、`ARCHIVE_HOST_DIR`/`ARCHIVE_DIR`、`NEWS_API_BASE`。`LLM_PROVIDER/ASR_PROVIDER/TTS_PROVIDER=mock` 可无密钥调试。
+
+
+## 微信读书（并入网关，不新增容器）
+
+代码位于 `app/weread/`，登录态、书架同步、章节下载与 EPUB 打包都在 NAS 完成；固件只拉现成 JSON 与 EPUB。
+
+- 管理页：`https://<网关域名>/weread`（需要 `ADMIN_TOKEN` 或 `WEREAD_ADMIN_TOKEN`）：
+  - 查看登录态、书架数、缓存占用；
+  - 生成扫码登录链接/查询登录状态、退出登录（清理书架与 EPUB 缓存）；
+  - 备用：粘贴浏览器 Cookie（含 `wr_vid`、`wr_skey`、`wr_rt`）导入并验证；
+  - 查看/清空 NAS 侧 EPUB 与封面缓存。
+- 设备接口（固件自动调用，无需管理令牌）：
+  - `GET /api/weread/status` 登录与缓存状态；
+  - `POST /api/weread/login/qr`、`GET /api/weread/login/qr/{uid}` 扫码登录；
+  - `GET /api/weread/shelf?refresh=1` 书架（含 `prepared` 状态）；
+  - `GET /api/weread/books/{id}/detail`、`GET /api/weread/books/{id}/status`；
+  - `POST /api/weread/books/{id}/prepare` 触发整本准备（串行、后台任务）；
+  - `GET /api/weread/books/{id}/file` 下载现成 EPUB（支持 Range）；
+  - `GET /api/weread/books/{id}/cover` 封面缓存。
+- 缓存策略：书架只存元数据；书城/搜索本版未接入。设备点击下载才准备正文，单个任务串行；临时工作目录完成即清理；EPUB 缓存按 `WEREAD_CACHE_MAX_MB`（默认 512）LRU 淘汰，同一时间至少保留最近一本；封面按 `WEREAD_COVER_CACHE_MAX_MB`（默认 50）LRU 清理。
+- 正文处理：分片校验 MD5、逆字符交换、Base64Url 解码、XHTML 白名单清洗、可选正文图片（`WEREAD_EMBED_IMAGES=1`，`WEREAD_MAX_IMAGES` 上限）；输出 stored EPUB 3（含 `dc:creator`、封面、目录）。账号无完整权限时返回“暂无完整阅读权限”，不绕过 DRM/付费墙。
+- 依赖未新增（使用 `httpx`）；同步代码后 `docker compose restart gateway` 即可。

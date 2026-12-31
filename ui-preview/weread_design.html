@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>微信读书 · 固件端界面设计（Metalio E-Ink4-Plus）</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.6;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1320px;margin:0 auto;padding:26px 26px 80px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:8px}
+  .page-head h1{margin:0;font-size:22px;letter-spacing:.01em}
+  .page-head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .badges{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .note-bar{margin:14px 0 26px;font-size:12.5px;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 15px;line-height:1.8}
+  .note-bar b{color:var(--ink)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:30px 34px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{padding:12px;border-radius:30px;background:var(--dark);box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08)}
+  .viewport{width:calc(684px * var(--s));height:calc(1216px * var(--s));overflow:hidden;border-radius:18px;background:var(--paper);position:relative}
+  .scr{position:relative;width:684px;height:1216px;background:var(--paper);color:var(--ink);transform:scale(var(--s));transform-origin:top left;overflow:hidden}
+  .inner{position:absolute;left:2px;top:2px;width:680px;height:1212px;overflow:hidden}
+
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink);overflow:hidden}
+  .t{display:flex;align-items:center;white-space:nowrap}
+  .tc{justify-content:center;text-align:center}
+  .tr{justify-content:flex-end;text-align:right}
+  .b{font-weight:700}
+  .muted{color:var(--sub)}
+  .hair{background:#c9c7c0}
+  .ph{
+    background-color:#eceae4;
+    background-image:
+      radial-gradient(rgba(20,20,18,.22) .9px, transparent 1.1px),
+      linear-gradient(135deg, rgba(20,20,18,.07) 25%, transparent 25%, transparent 50%, rgba(20,20,18,.07) 50%, rgba(20,20,18,.07) 75%, transparent 75%);
+    background-size:5px 5px, 14px 14px;
+  }
+
+  /* ===== 状态栏 / 页头 ===== */
+  .status-slot{position:absolute;left:0;top:0;width:680px;height:59px}
+  .status{position:absolute;left:0;top:0;width:680px;height:59px;display:flex;align-items:center;justify-content:space-between;padding:0 18px 0 16px;font-size:24px;color:var(--ink)}
+  .status .center{position:absolute;left:250px;width:180px;justify-content:center;font-size:30px}
+  .status .right{display:flex;align-items:center;gap:10px;font-size:25px}
+  .battery{width:56px;height:28px;border:3px solid var(--ink);border-radius:3px;position:relative}
+  .battery:after{content:"";position:absolute;right:-8px;top:7px;width:5px;height:12px;background:var(--ink)}
+  .battery i{position:absolute;left:3px;top:3px;bottom:3px;width:42px;background:var(--ink)}
+  .rule{position:absolute;left:0;top:59px;width:680px;height:2px;background:var(--ink)}
+
+  .back{position:absolute;left:22px;top:68px;width:46px;height:46px;display:flex;align-items:center;justify-content:center}
+  .back svg{width:28px;height:28px}
+  .htitle{position:absolute;left:74px;top:68px;height:46px;font-size:28px;font-weight:700;letter-spacing:.01em;display:flex;align-items:center}
+  .view-btn{
+    position:absolute;right:32px;top:72px;width:44px;height:44px;border:2px solid var(--ink);border-radius:12px;background:var(--paper);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .view-btn svg{width:24px;height:24px}
+  .view-btn.on{background:var(--ink)}
+  .view-btn.on svg *{stroke:#fff}
+  .view-btn.on svg circle{fill:#fff}
+  .popmenu{
+    position:absolute;right:32px;top:124px;width:252px;background:var(--paper);border:2px solid var(--ink);border-radius:14px;
+    padding:6px 0;z-index:7;
+  }
+  .poplabel{height:34px;padding:8px 18px 0;font-size:18px;color:var(--sub);letter-spacing:.04em}
+  .popitem{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:23px;line-height:1}
+  .popitem.sel{font-weight:700}
+  .popitem .tick{font-size:22px}
+  .popdiv{height:1px;background:#c9c7c0;margin:6px 14px}
+
+  /* 页头分段 Tab */
+  .htabs{
+    position:absolute;left:32px;top:120px;height:52px;
+    display:flex;align-items:flex-end;gap:42px;
+  }
+  .htabs div{position:relative;font-size:26px;line-height:1;padding-bottom:14px;color:var(--sub);white-space:nowrap}
+  .htabs div.on{color:var(--ink);font-weight:700}
+  .htabs div.on:after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:2px;background:var(--ink)}
+
+  /* 搜索栏 */
+  .search{
+    position:absolute;left:32px;top:184px;width:616px;height:48px;border:2px solid var(--ink);border-radius:12px;background:var(--paper);
+    display:flex;align-items:center;gap:14px;padding:0 18px;font-size:24px;color:var(--sub);
+  }
+  .search svg{width:23px;height:23px;flex:none}
+
+  /* 元信息行 */
+  .meta-row{position:absolute;left:32px;top:244px;width:616px;height:30px;display:flex;align-items:center;justify-content:space-between;font-size:24px}
+  .meta-row .actions{display:flex;align-items:center;gap:22px;font-size:23px}
+  .meta-row .actions span{display:flex;align-items:center;gap:5px}
+  .meta-row .actions svg{width:19px;height:19px}
+  .meta-row .sync{color:var(--sub)}
+
+  /* 书架网格 */
+  .shelf-grid{position:absolute;left:32px;top:286px;width:616px;display:grid;grid-template-columns:repeat(3,192px);column-gap:20px;row-gap:10px}
+  .bookcell{width:192px;height:282px;position:relative}
+  .cover{
+    position:relative;width:172px;height:240px;margin:0 auto;border:2px solid var(--ink);border-radius:14px;overflow:hidden;background:#fff;
+  }
+  .cover svg.art{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .cover .chk{
+    position:absolute;left:10px;top:10px;height:32px;padding:0 10px;border-radius:8px;
+    display:flex;align-items:center;gap:4px;font-size:18px;line-height:1;white-space:nowrap;font-weight:600;
+    background:var(--ink);color:#fff;border:2px solid var(--ink);
+  }
+  .cover .chk.cloud{background:#fff;color:var(--ink);border:2px solid var(--ink);font-weight:400}
+  .cover .chk.trial{background:#fff;color:var(--sub);border:2px dashed #8d8b84;font-weight:400}
+  .cover .dl{
+    position:absolute;left:0;right:0;bottom:0;height:48px;background:rgba(20,20,18,.88);color:#fff;
+    display:flex;flex-direction:column;justify-content:center;gap:5px;padding:0 12px;font-size:18px;line-height:1;
+  }
+  .cover .dl .bar{height:5px;background:#5f5e59;border-radius:3px;overflow:hidden}
+  .cover .dl .bar i{display:block;height:100%;width:42%;background:#fff}
+  .btitle{height:34px;margin-top:8px;display:flex;align-items:center;justify-content:center;font-size:25px;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+  .pagefoot{position:absolute;left:0;top:1128px;width:680px;height:64px;display:flex;align-items:center;justify-content:center;font-size:25px;letter-spacing:1px}
+  .progress{position:absolute;left:32px;top:1184px;width:616px;height:12px;border:2px solid var(--ink);border-radius:6px;background:var(--paper);padding:2px}
+  .progress i{display:block;height:100%;width:36%;background:var(--ink);border-radius:3px}
+
+  /* 空态 / 登录 */
+  .empty-wrap{position:absolute;left:0;top:190px;width:680px;height:906px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 60px}
+  .empty-ico{width:136px;height:136px;border:2px solid var(--ink);border-radius:50%;display:flex;align-items:center;justify-content:center;margin-bottom:34px}
+  .empty-ico svg{width:72px;height:72px}
+  .empty-title{font-size:31px;font-weight:700;line-height:1.2;margin-bottom:16px}
+  .empty-sub{font-size:23px;color:var(--sub);line-height:1.65;margin-bottom:44px}
+  .btn-main{height:78px;min-width:360px;padding:0 40px;border-radius:24px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:700;line-height:1;letter-spacing:.02em}
+  .btn-subtext{margin-top:26px;font-size:20px;color:var(--sub);line-height:1.6}
+  .login-foot{position:absolute;left:40px;bottom:66px;width:600px;text-align:center;font-size:20px;color:var(--sub);line-height:1.8}
+
+  .qr-card{
+    position:absolute;left:130px;top:158px;width:420px;height:476px;border:2px solid var(--ink);border-radius:20px;background:#fff;
+    display:flex;flex-direction:column;align-items:center;padding-top:48px;
+  }
+  .qr-box{width:300px;height:300px;border:2px solid var(--ink);border-radius:10px;padding:14px;background:#fff}
+  .qr-box svg{width:100%;height:100%;display:block}
+  .qr-cap{margin-top:24px;font-size:24px;font-weight:700}
+  .qr-cap-sub{margin-top:8px;font-size:20px;color:var(--sub)}
+  .login-status{position:absolute;left:0;top:672px;width:680px;display:flex;flex-direction:column;align-items:center;gap:18px}
+  .status-pill{height:48px;padding:0 24px;border:2px solid var(--ink);border-radius:999px;display:flex;align-items:center;gap:10px;font-size:23px}
+  .dot-pulse{width:12px;height:12px;border-radius:50%;background:var(--ink)}
+  .countdown{font-size:21px;color:var(--sub)}
+  .refresh-btn{margin-top:8px;height:64px;padding:0 30px;border:2px solid var(--ink);border-radius:18px;display:flex;align-items:center;gap:10px;font-size:24px}
+  .refresh-btn svg{width:22px;height:22px}
+
+  /* ===== 遮罩 + 底部 Sheet ===== */
+  .scrim{position:absolute;inset:0;background:rgba(20,20,18,.26);z-index:5}
+  .sheet{
+    position:absolute;left:0;bottom:0;width:680px;height:510px;background:var(--paper);z-index:6;
+    border-top:2px solid var(--ink);border-radius:28px 28px 0 0;
+    box-shadow:0 -12px 30px rgba(20,20,18,.12);
+  }
+  .sheet .handle{position:absolute;left:314px;top:16px;width:52px;height:6px;border-radius:3px;background:#b8b6af}
+  .sheet .book-head{position:absolute;left:40px;top:54px;width:600px;display:flex;gap:26px}
+  .sheet .s-cover{width:112px;height:156px;border:2px solid var(--ink);border-radius:10px;overflow:hidden;flex:none;position:relative}
+  .sheet .s-cover svg.art{width:100%;height:100%;display:block}
+  .sheet .s-info{flex:1;min-width:0;padding-top:4px}
+  .sheet .s-title{font-size:31px;font-weight:700;line-height:1.22;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sheet .s-author{font-size:23px;color:var(--sub);line-height:1.4;margin-bottom:18px}
+  .sheet .s-tags{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .tag{height:34px;padding:0 12px;border:2px solid var(--ink);border-radius:8px;display:inline-flex;align-items:center;font-size:19px;line-height:1;white-space:nowrap}
+  .tag.inv{background:var(--ink);color:#fff;font-weight:600}
+  .tag.ghost{border-color:#b6b4ad;color:var(--sub)}
+  .sheet .s-meta{margin-top:14px;font-size:20px;color:var(--sub);line-height:1.5}
+  .sheet .actions{position:absolute;left:40px;top:252px;width:600px;display:flex;flex-direction:column;gap:14px}
+  .s-btn{height:78px;border-radius:20px;border:2px solid var(--ink);display:flex;align-items:center;justify-content:center;gap:12px;font-size:26px;font-weight:700;line-height:1;background:#fff}
+  .s-btn.primary{background:var(--ink);color:#fff}
+  .s-btn.danger{border-style:solid;font-weight:600}
+  .s-btn svg{width:25px;height:25px}
+  .sheet .s-hint{position:absolute;left:40px;top:436px;width:600px;text-align:center;font-size:20px;color:var(--sub);line-height:1.5}
+
+  /* 下载中 sheet */
+  .dl-box{position:absolute;left:40px;top:222px;width:600px}
+  .dl-head{display:flex;justify-content:space-between;align-items:baseline;font-size:23px;margin-bottom:12px}
+  .dl-head b{font-size:25px}
+  .dl-track{height:16px;border:2px solid var(--ink);border-radius:8px;overflow:hidden;padding:2px;background:#fff}
+  .dl-track i{display:block;height:100%;width:42%;background:var(--ink);border-radius:4px}
+  .dl-detail{margin-top:12px;display:flex;justify-content:space-between;font-size:20px;color:var(--sub)}
+  .sheet.small{height:570px}
+  .sheet.small .actions{top:344px;gap:12px}
+  .sheet.small .s-btn{height:70px;font-size:25px}
+  .sheet.small .s-hint{top:518px;font-size:19px}
+
+  /* 书城（二期） */
+  .chips{position:absolute;left:32px;top:190px;display:flex;gap:10px;align-items:center}
+  .chip{height:38px;border:2px solid var(--ink);border-radius:999px;padding:0 16px;display:flex;align-items:center;font-size:21px;line-height:1;white-space:nowrap;background:#fff}
+  .chip.inv{background:var(--ink);color:#fff;font-weight:600}
+  .chip.ghost{border-color:transparent;padding:0 8px;color:var(--sub)}
+  .store-list{position:absolute;left:32px;top:250px;width:616px;display:flex;flex-direction:column}
+  .store-row{display:flex;gap:20px;padding:20px 0;border-bottom:1px solid #cfcdc6;position:relative}
+  .store-row:first-child{padding-top:4px}
+  .store-cover{width:98px;height:136px;border:2px solid var(--ink);border-radius:9px;overflow:hidden;flex:none;position:relative}
+  .store-cover svg.art{width:100%;height:100%;display:block}
+  .store-info{flex:1;min-width:0;padding-top:2px}
+  .store-title{font-size:27px;font-weight:700;line-height:1.25;margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .store-author{font-size:20px;color:var(--sub);margin-bottom:10px}
+  .store-desc{font-size:20px;color:var(--sub);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .store-tags{margin-top:10px;display:flex;gap:8px;align-items:center}
+  .mini-tag{height:30px;padding:0 10px;border:2px solid var(--ink);border-radius:7px;display:inline-flex;align-items:center;font-size:17px;line-height:1;color:var(--ink);white-space:nowrap}
+  .mini-tag.inv{background:var(--ink);color:#fff;font-weight:600}
+  .mini-tag.ghost{border-color:#bbb9b2;color:var(--sub)}
+
+  /* 书城详情页 */
+  .detail-wrap{position:absolute;left:32px;top:128px;width:616px}
+  .detail-head{display:flex;gap:28px}
+  .detail-cover{width:164px;height:228px;border:2px solid var(--ink);border-radius:13px;overflow:hidden;flex:none;position:relative}
+  .detail-cover svg.art{width:100%;height:100%;display:block}
+  .detail-info{flex:1;min-width:0;padding-top:4px}
+  .detail-title{font-size:33px;font-weight:700;line-height:1.24;margin-bottom:10px}
+  .detail-author{font-size:24px;color:var(--sub);margin-bottom:16px}
+  .detail-rate{font-size:22px;margin-bottom:16px;display:flex;align-items:center;gap:8px}
+  .detail-intro{margin-top:30px;padding-top:24px;border-top:1px solid #cfcdc6;font-size:23px;line-height:1.72;color:var(--ink)}
+  .detail-intro h3{font-size:24px;margin:0 0 10px}
+  .detail-actions{position:absolute;left:32px;bottom:112px;width:616px;display:flex;flex-direction:column;gap:14px}
+
+  /* 说明/规格 */
+  .cap-below{margin:14px 8px 0}
+  .cap-below .idx{font-size:11px;letter-spacing:.12em;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:8px;vertical-align:2px}
+  .cap-below h2{display:inline;font-size:15px;margin:0}
+  .cap-below p{margin:6px 0 0;font-size:12.5px;color:var(--sub);line-height:1.7}
+  .cap-below p b{color:var(--ink)}
+  .section-title{margin:46px 0 14px;font-size:16px;letter-spacing:.01em;display:flex;align-items:center;gap:10px}
+  .section-title small{font-size:12px;font-weight:400;color:var(--sub)}
+  .spec{margin-top:30px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+  .card-spec{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card-spec h3{margin:0 0 10px;font-size:13.5px;letter-spacing:.02em}
+  .card-spec table{width:100%;border-collapse:collapse;font-size:12px;color:var(--sub)}
+  .card-spec td{padding:5px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .card-spec td:first-child{color:var(--ink);width:36%;padding-right:10px}
+  .card-spec tr:last-child td{border-bottom:0}
+  .card-spec ul{margin:0;padding-left:16px;font-size:12px;color:var(--sub);line-height:1.75}
+  .card-spec ul b{color:var(--ink)}
+  .card-spec code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ebeae4;padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .ask{margin-top:18px;border:1px dashed #b9b7af;border-radius:14px;padding:14px 18px;background:var(--panel)}
+  .ask h3{margin:0 0 8px;font-size:13.5px}
+  .ask ol{margin:0;padding-left:18px;font-size:12.5px;color:var(--sub);line-height:1.8}
+  .ask b{color:var(--ink)}
+  @media (max-width:1040px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>微信读书 · 固件端界面设计（v1）</h1>
+      <p>Metalio E-Ink4-Plus · 684×1216 · 1-bit 墨水屏 · 沿用「留白·静读」书架与阅读设置的分段控件 / 圆角描边语言 · 60% 预览</p>
+    </div>
+    <div class="badges">
+      <span class="badge">书架 Tab：本机 / 微信读书</span>
+      <span class="badge">书架同款 3×3 封面网格</span>
+      <span class="badge">扫码登录（NAS 会话）</span>
+      <span class="badge">云端 / 已下载 / 下载中 / 试读</span>
+      <span class="badge">底部 Sheet 操作</span>
+    </div>
+  </div>
+
+  <div class="note-bar">
+    <b>设计要点</b>：① 页头第一行只放返回 + <b>书架</b> + 右侧视图/排序图标；② <b>本机 / 微信读书</b> 改为轻量文字 Tab + 下划线（左对齐、不占满整行），单独放第二行，不再用全宽黑底分段控件；③ 通栏搜索栏、元信息行依次往下排；④ 列表去掉分页，改为上下滚动，底部增加与今日头条同款的横向进度条（高 12，2px 描边圆角，按滚动比例填充）；⑤ 点右上角图标弹出下拉，切换视图（封面/列表）与排序方式（最近阅读/最近加入/书名/作者）。
+
+  <div class="grid">
+
+    <!-- ================= 01 书架·本机 Tab ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div class="on">本机</div><div>微信读书</div></div>
+<div class="view-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.1" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="#fff"/><circle cx="15" cy="12" r="2" fill="#fff"/><circle cx="8" cy="17" r="2" fill="#fff"/></svg>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="#5c5b55" stroke-width="2.2"/><line x1="15" y1="15" x2="20.5" y2="20.5" stroke="#5c5b55" stroke-width="2.5" stroke-linecap="round"/></svg>
+          搜索全部书籍
+        </div>
+        <div class="meta-row"><span>共 24 本</span><span class="actions"><span>管理</span></span></div>
+        <div class="shelf-grid" data-set="local"></div>
+        <div class="progress"><i></i></div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">01</span><h2>书架 · 本机 Tab（Tab 落位）</h2>
+        <p>页头第一行只留返回 + <b>书架</b> + 视图/排序图标；第二行用轻量文字 Tab（选中加粗 + 3px 下划线，左对齐，不再占满宽度）切换 <b>本机 / 微信读书</b>；下面依次是通栏搜索栏、元信息行和滚动网格；底部进度条替换页码分页。</p>
+      </div>
+    </article>
+
+    <!-- ================= 02 书架·微信读书 Tab ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div>本机</div><div class="on">微信读书</div></div>
+<div class="view-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.1" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="#fff"/><circle cx="15" cy="12" r="2" fill="#fff"/><circle cx="8" cy="17" r="2" fill="#fff"/></svg>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="#5c5b55" stroke-width="2.2"/><line x1="15" y1="15" x2="20.5" y2="20.5" stroke="#5c5b55" stroke-width="2.5" stroke-linecap="round"/></svg>
+          搜索微信读书书架
+        </div>
+        <div class="meta-row"><span>已下载 4 / 共 38 本</span><span class="actions"><span>书城</span><span class="sync">↻ 同步</span></span></div>
+        <div class="shelf-grid" data-set="weread"></div>
+        <div class="progress"><i></i></div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">02</span><h2>书架 · 微信读书 Tab（核心页）</h2>
+        <p>书籍来自 NAS 同步的个人书架；左上角状态：<b>已下载</b> / <b>云端</b> / <b>试读</b>；下载中在封面底部显示进度条 + 百分比。meta 行右侧「书城」为二期入口，「↻ 同步」拉取 NAS 书架；列表可上下滚动，底部横条显示当前滚动进度。</p>
+      </div>
+    </article>
+
+    <!-- ================= 03 未登录空态 ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div>本机</div><div class="on">微信读书</div></div>
+
+        <div class="empty-wrap">
+          <div class="empty-ico">
+            <svg viewBox="0 0 72 72"><path d="M18 24c0-2.8 2.2-5 5-5h11v34H23c-2.8 0-5 2.2-5 5V24Z" fill="none" stroke="#141412" stroke-width="3.4" stroke-linejoin="round"/><path d="M54 24c0-2.8-2.2-5-5-5H38v34h11c2.8 0 5 2.2 5 5V24Z" fill="none" stroke="#141412" stroke-width="3.4" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="empty-title">登录微信读书</div>
+          <div class="empty-sub">同步你的微信读书书架<br>书籍可下载到本机离线阅读</div>
+          <div class="btn-main">扫码登录</div>
+          <div class="btn-subtext">登录状态保存在 NAS，设备不保存账号信息</div>
+        </div>
+        
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">03</span><h2>微信读书 · 未登录空态</h2>
+        <p>未登录时保留 Tab 与页头，不显示搜索栏；中央插画 + 说明 + 单一主按钮「扫码登录」。点击进入扫码页；登录成功后自动返回并刷新书架。</p>
+      </div>
+    </article>
+
+    <!-- ================= 04 扫码登录 ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">微信读书登录</div>
+        <div class="qr-card">
+          <div class="qr-box"><svg viewBox="0 0 100 100" id="qr-svg"></svg></div>
+          <div class="qr-cap">打开微信「扫一扫」</div>
+          <div class="qr-cap-sub">扫描后请在手机上确认登录</div>
+        </div>
+        <div class="login-status">
+          <div class="status-pill"><i class="dot-pulse"></i>等待扫码…</div>
+          <div class="countdown">二维码 03:42 后失效</div>
+          <div class="refresh-btn">
+            <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" fill="none" stroke="#141412" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            刷新二维码
+          </div>
+        </div>
+        <div class="login-foot">登录状态由 NAS 保持<br>设备不保存 Cookie 与账号信息</div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">04</span><h2>微信读书 · 扫码登录页</h2>
+        <p>二维码区域 300×300，由 NAS 返回 <code>qr_content</code> 后固件用现有 <code>ui_qrcode</code> 渲染；状态文案支持「等待扫码 / 已扫码，请在手机确认 / 二维码已失效」，失效后按钮变为主按钮状态。每 2 秒轮询登录状态，最长 240 秒。</p>
+      </div>
+    </article>
+
+    <!-- ================= 05 云端书 Sheet：下载确认 ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div>本机</div><div class="on">微信读书</div></div>
+<div class="view-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.1" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="#fff"/><circle cx="15" cy="12" r="2" fill="#fff"/><circle cx="8" cy="17" r="2" fill="#fff"/></svg>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="#5c5b55" stroke-width="2.2"/><line x1="15" y1="15" x2="20.5" y2="20.5" stroke="#5c5b55" stroke-width="2.5" stroke-linecap="round"/></svg>
+          搜索微信读书书架
+        </div>
+        <div class="meta-row"><span>已下载 4 / 共 38 本</span><span class="actions"><span>书城</span><span class="sync">↻ 同步</span></span></div>
+        <div class="shelf-grid" data-set="weread"></div>
+        <div class="progress"><i></i></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="handle"></div>
+          <div class="book-head">
+            <div class="s-cover" data-cover="2"></div>
+            <div class="s-info">
+              <div class="s-title">百年孤独</div>
+              <div class="s-author">加西亚·马尔克斯</div>
+              <div class="s-tags"><span class="tag ghost">云端</span><span class="tag ghost">约 18.6 MB</span></div>
+              <div class="s-meta">微信读书书架 · 尚未下载到本机</div>
+            </div>
+          </div>
+          <div class="actions">
+            <div class="s-btn primary">
+              <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              下载到本机
+            </div>
+            <div class="s-btn">取消</div>
+          </div>
+          <div class="s-hint">离开本页也会继续从 NAS 下载，完成后在书架显示「已下载」</div>
+        </div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">05</span><h2>云端书籍 · 底部 Sheet（下载确认）</h2>
+        <p>点云端书弹出底部 Sheet：封面、书名、作者、云端标签与大小；主操作「下载到本机」，次操作「取消」。下载会先请求 NAS 准备 EPUB，再开始传输；离开页面任务继续。</p>
+      </div>
+    </article>
+
+    <!-- ================= 06 下载中 Sheet ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div>本机</div><div class="on">微信读书</div></div>
+<div class="view-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.1" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="#fff"/><circle cx="15" cy="12" r="2" fill="#fff"/><circle cx="8" cy="17" r="2" fill="#fff"/></svg>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="#5c5b55" stroke-width="2.2"/><line x1="15" y1="15" x2="20.5" y2="20.5" stroke="#5c5b55" stroke-width="2.5" stroke-linecap="round"/></svg>
+          搜索微信读书书架
+        </div>
+        <div class="meta-row"><span>已下载 4 / 共 38 本</span><span class="actions"><span>书城</span><span class="sync">↻ 同步</span></span></div>
+        <div class="shelf-grid" data-set="weread"></div>
+        <div class="progress"><i></i></div>
+        <div class="scrim"></div>
+        <div class="sheet small">
+          <div class="handle"></div>
+          <div class="book-head">
+            <div class="s-cover" data-cover="3"></div>
+            <div class="s-info">
+              <div class="s-title">悉达多</div>
+              <div class="s-author">赫尔曼·黑塞</div>
+              <div class="s-tags"><span class="tag inv">下载中 42%</span></div>
+              <div class="s-meta">下载中也可以继续浏览书架</div>
+            </div>
+          </div>
+          <div class="dl-box">
+            <div class="dl-head"><b>正在下载</b><span>42%</span></div>
+            <div class="dl-track"><i></i></div>
+            <div class="dl-detail"><span>7.8 MB / 18.6 MB</span><span>NAS → SD 卡</span></div>
+          </div>
+          <div class="actions">
+            <div class="s-btn primary">后台继续</div>
+            <div class="s-btn">取消下载</div>
+          </div>
+          <div class="s-hint">若中途断网，下次重新下载会从断点续传</div>
+        </div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">06</span><h2>下载中 · 底部 Sheet</h2>
+        <p>展示进度条（高 16，2px 描边）、已下载/总大小；主按钮「后台继续」关闭 Sheet 回到书架，封面卡片继续显示进度；「取消下载」删除 .part 文件。失败时进度区替换为原因 + 「重试」。</p>
+      </div>
+    </article>
+
+    <!-- ================= 07 已下载书 Sheet ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div>本机</div><div class="on">微信读书</div></div>
+<div class="view-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.1" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="#fff"/><circle cx="15" cy="12" r="2" fill="#fff"/><circle cx="8" cy="17" r="2" fill="#fff"/></svg>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="#5c5b55" stroke-width="2.2"/><line x1="15" y1="15" x2="20.5" y2="20.5" stroke="#5c5b55" stroke-width="2.5" stroke-linecap="round"/></svg>
+          搜索微信读书书架
+        </div>
+        <div class="meta-row"><span>已下载 4 / 共 38 本</span><span class="actions"><span>书城</span><span class="sync">↻ 同步</span></span></div>
+        <div class="shelf-grid" data-set="weread"></div>
+        <div class="progress"><i></i></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="handle"></div>
+          <div class="book-head">
+            <div class="s-cover" data-cover="0"></div>
+            <div class="s-info">
+              <div class="s-title">三体</div>
+              <div class="s-author">刘慈欣</div>
+              <div class="s-tags"><span class="tag inv">已下载</span><span class="tag ghost">EPUB · 12.4 MB</span></div>
+              <div class="s-meta">已缓存到本机 SD 卡 · 阅读进度 23%</div>
+            </div>
+          </div>
+          <div class="actions">
+            <div class="s-btn primary">继续阅读</div>
+            <div class="s-btn danger">删除本地缓存</div>
+          </div>
+          <div class="s-hint">仅删除 SD 卡缓存；微信读书书架、NAS 缓存与阅读进度保留，可随时重新下载</div>
+        </div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">07</span><h2>已下载书籍 · 底部 Sheet</h2>
+        <p>主操作「继续阅读」直接进入现有 EPUB 阅读引擎；次操作「删除本地缓存」需二次确认（可在确认 Sheet 中提示保留进度）。删除后书架状态回到「云端」，不会删除 NAS 缓存。</p>
+      </div>
+    </article>
+
+    <!-- ================= 08 书城（二期） ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书城</div>
+        <div class="search" style="top:128px">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="#5c5b55" stroke-width="2.2"/><line x1="15" y1="15" x2="20.5" y2="20.5" stroke="#5c5b55" stroke-width="2.5" stroke-linecap="round"/></svg>
+          搜索书名、作者
+        </div>
+        <div class="chips">
+          <span class="chip inv">推荐</span><span class="chip">小说</span><span class="chip">历史</span><span class="chip">社科</span><span class="chip">科幻</span><span class="chip ghost">更多 ›</span>
+        </div>
+        <div class="store-list">
+          <div class="store-row">
+            <div class="store-cover" data-cover="0"></div>
+            <div class="store-info">
+              <div class="store-title">三体</div>
+              <div class="store-author">刘慈欣 · 科幻</div>
+              <div class="store-desc">文化大革命如火如荼进行的同时，军方探寻外星文明的绝秘计划「红岸工程」取得了突破性进展……</div>
+              <div class="store-tags"><span class="mini-tag inv">已加入书架</span><span class="mini-tag ghost">会员可读</span></div>
+            </div>
+          </div>
+          <div class="store-row">
+            <div class="store-cover" data-cover="2"></div>
+            <div class="store-info">
+              <div class="store-title">百年孤独</div>
+              <div class="store-author">加西亚·马尔克斯 · 文学</div>
+              <div class="store-desc">魔幻现实主义文学代表作，描写布恩迪亚家族七代人的传奇故事与马孔多小镇的兴衰……</div>
+              <div class="store-tags"><span class="mini-tag">试读</span><span class="mini-tag ghost">需付费</span></div>
+            </div>
+          </div>
+          <div class="store-row" style="border-bottom:0">
+            <div class="store-cover" data-cover="4"></div>
+            <div class="store-info">
+              <div class="store-title">不消费的一年</div>
+              <div class="store-author">李慧 · 生活</div>
+              <div class="store-desc">一年不买新衣服、不点外卖的实验记录，重新思考人与物品、消费与幸福的关系……</div>
+              <div class="store-tags"><span class="mini-tag inv">免费</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="progress"><i></i></div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">08</span><h2>书城列表（二期）</h2>
+        <p>入口位于微信读书 Tab 的 meta 行右侧「书城」。搜索栏 + 分类胶囊 + 纵向滚动列表（封面 98×136 + 书名/作者/两行简介 + 权限/书架标签），底部增加与书架同款滚动进度条，去掉页码分页；点击行进入详情页。书城数据由 NAS 按需代理查询微信读书接口并返回 JSON/封面缓存。</p>
+      </div>
+    </article>
+
+    <!-- ================= 09 书城详情（二期） ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书籍详情</div>
+        <div class="detail-wrap">
+          <div class="detail-head">
+            <div class="detail-cover" data-cover="2"></div>
+            <div class="detail-info">
+              <div class="detail-title">百年孤独</div>
+              <div class="detail-author">加西亚·马尔克斯</div>
+              <div class="detail-rate">★★★★☆ <span class="muted" style="font-size:20px">9.2 · 12.8 万人读过</span></div>
+              <div class="s-tags"><span class="tag ghost">试读</span><span class="tag ghost">需付费 / 会员</span></div>
+              <div class="s-meta" style="margin-top:14px;font-size:20px;color:var(--sub)">约 18.6 MB · 26 章</div>
+            </div>
+          </div>
+          <div class="detail-intro">
+            <h3>简介</h3>
+            魔幻现实主义文学代表作，描写布恩迪亚家族七代人的传奇故事，以及加勒比海沿岸小镇马孔多的百年兴衰，反映拉丁美洲一个世纪以来风云变幻的历史。
+          </div>
+        </div>
+        <div class="detail-actions">
+          <div class="s-btn primary">加入书架并下载</div>
+          <div class="s-btn">仅加入书架</div>
+        </div>
+        <div class="s-hint" style="position:absolute;left:40px;top:1124px;width:600px;text-align:center;font-size:20px;color:var(--sub);line-height:1.5">当前账号无完整阅读权限，可先加入书架<br>购买/开通会员后回到书架下载</div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">09</span><h2>书城详情（二期）</h2>
+        <p>封面 + 书名/作者/评分 + 权限标签 + 简介；主按钮「加入书架并下载」调用 NAS 加入书架并刷新，次按钮「仅加入书架」。无完整权限时按钮仍可加入书架，并在底部提示购买/会员后下载；试读状态只展示试读，不生成全本 EPUB。</p>
+      </div>
+    </article>
+
+    <!-- ================= 10 视图与排序下拉 ================= -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status-slot"></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div>本机</div><div class="on">微信读书</div></div>
+<div class="view-btn on">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#141412" stroke-width="2.1" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2" fill="#fff"/><circle cx="15" cy="12" r="2" fill="#fff"/><circle cx="8" cy="17" r="2" fill="#fff"/></svg>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="#5c5b55" stroke-width="2.2"/><line x1="15" y1="15" x2="20.5" y2="20.5" stroke="#5c5b55" stroke-width="2.5" stroke-linecap="round"/></svg>
+          搜索微信读书书架
+        </div>
+        <div class="meta-row"><span>已下载 4 / 共 38 本</span><span class="actions"><span>书城</span><span class="sync">↻ 同步</span></span></div>
+        <div class="shelf-grid" data-set="weread"></div>
+                <div class="progress"><i></i></div>
+        <div class="popmenu">
+          <div class="poplabel">视图</div>
+          <div class="popitem sel">封面<span class="tick">✓</span></div>
+          <div class="popitem">列表</div>
+          <div class="popdiv"></div>
+          <div class="poplabel">排序方式</div>
+          <div class="popitem sel">最近阅读<span class="tick">✓</span></div>
+          <div class="popitem">最近加入</div>
+          <div class="popitem">书名 A-Z</div>
+          <div class="popitem">作者 A-Z</div>
+        </div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">10</span><h2>视图与排序 · 下拉菜单</h2>
+        <p>点右上角图标弹出下拉菜单：上半部分切换 <b>封面 / 列表</b> 视图，下半部分选择排序方式（最近阅读 / 最近加入 / 书名 / 作者）；选中项加粗并带 ✓，点空白处关闭。验证可放在 Tab 后预览。</p>
+      </div>
+    </article>
+  </div>
+
+  <div class="section-title">布局与交互规格 <small>对应现有固件尺寸（UiSx/UiSy 同比例）</small></div>
+  <div class="spec">
+    <div class="card-spec">
+      <h3>书架页头与 Tab</h3>
+      <table>
+        <tr><td>页头第一行</td><td>返回 44×44 @ (24,70)；标题「书架」28px @ (74,68)；右侧视图/排序图标按钮 44×44 @ (604,72)</td></tr>
+        <tr><td>第二行 Tab</td><td>文字 Tab @ (32,120)，高 52；字号 26，项间距 42；选中加粗并带 3px 下划线（宽度贴合文字），未选中灰色；无边框/底色</td></tr>
+        <tr><td>搜索栏</td><td>616×48，r=12，2px 描边 @ (32,184)；本机占位「搜索全部书籍」，微信读书占位「搜索微信读书书架」</td></tr>
+        <tr><td>视图/排序下拉</td><td>252px 宽，2px 描边 r=14，锚定右上角 (396,124)；视图：封面/列表；排序：最近阅读/最近加入/书名/作者；打开时图标按钮反白</td></tr>
+        <tr><td>元信息行</td><td>y=244，font 24；左侧「已下载 X / 共 N 本」，右侧「书城」「↻ 同步」</td></tr>
+        <tr><td>滚动网格</td><td>y=286 起上下滚动，3 列 192 宽，封面 172×240（r=14，2px 描边）；去掉页码，滚到底显示下一批</td></tr>
+        <tr><td>底部进度条</td><td>616×12 @ (32,1184)，2px 描边 r=6，内部填充块按 scroll_y / max_scroll 实时变化；样式与今日头条一致</td></tr>
+      </table>
+    </div>
+    <div class="card-spec">
+      <h3>封面状态与交互</h3>
+      <table>
+        <tr><td>已下载</td><td>封面左上角黑底白字标签「已下载」（高 32，r=8，18px），点击直接打开 EPUB</td></tr>
+        <tr><td>云端</td><td>白底 2px 描边标签「云端」，点击弹出下载确认 Sheet</td></tr>
+        <tr><td>下载中</td><td>封面底部 48px 黑底栏 + 5px 进度条 +「下载中 42%」，点击打开进度 Sheet</td></tr>
+        <tr><td>试读</td><td>虚线灰框标签「试读」，点击弹出说明 Sheet，不提供整本下载</td></tr>
+        <tr><td>同步中</td><td>meta 行右侧显示「同步中…」；列表先展示 shelf.json 缓存，完成后刷新；失败保留旧缓存并顶部提示</td></tr>
+        <tr><td>长按/操作</td><td>长按书籍等价于点击云端/已下载对应的 Sheet；删除缓存需二次确认</td></tr>
+      </table>
+    </div>
+    <div class="card-spec">
+      <h3>扫码登录页</h3>
+      <table>
+        <tr><td>二维码</td><td>300×300，卡片 420×476 @ (130,158)，2px 描边 r=20；复用 <code>ui_qrcode</code></td></tr>
+        <tr><td>状态</td><td>等待扫码 / 已扫码请在手机确认 / 已过期；2s 轮询，最长 240s</td></tr>
+        <tr><td>刷新</td><td>过期或失败后「刷新二维码」变为可点主按钮，重新请求 NAS</td></tr>
+        <tr><td>退出</td><td>返回键取消本次登录页（不影响 NAS 已建立的会话）；登录成功后自动回书架刷新</td></tr>
+      </table>
+    </div>
+    <div class="card-spec">
+      <h3>底部 Sheet 与下载</h3>
+      <table>
+        <tr><td>Sheet 容器</td><td>宽 680，顶部圆角 28，2px 上描边；高 510（下载中 570）；拖拽条 52×6</td></tr>
+        <tr><td>书籍头</td><td>封面 112×156 + 标题 31px + 作者 23px + 状态标签高 34</td></tr>
+        <tr><td>按钮</td><td>600×78，r=20，2px 描边；主按钮黑底白字 26px；次按钮白底</td></tr>
+        <tr><td>下载进度</td><td>进度条高 16，r=8，2px 描边；百分比 + 已下载/总大小 +「NAS → SD 卡」</td></tr>
+        <tr><td>后台行为</td><td>关闭 Sheet/离页继续；重启后查询 NAS 状态与本地 .part 续传；成功原子 rename 后更新书架</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="ask">
+    <h3>待确认</h3>
+    <ol>
+      <li>Tab 改成「文字 + 下划线」轻量样式，不再做通栏黑底分段控件，是否接受？</li>
+      <li>底部滚动进度条采用今日头条同款（高 12、2px 描边、圆角、黑色填充），是否接受？</li>
+      <li>右上角图标下拉同时放「视图（封面/列表）」与「排序方式（最近阅读/最近加入/书名/作者）」，排序首版是否只做最近阅读/书名/作者？</li>
+      <li>书城入口放在微信读书 meta 行右侧「书城」是否合适？一期是否先隐藏，等二期再显示？</li>
+      <li>删除本地缓存默认保留阅读进度，是否同意？</li>
+      <li>封面状态标签是否保留「云端」文字，还是只对已下载/下载中/试读显示标签、云端书保持干净？</li>
+    </ol>
+  </div>
+
+</div>
+
+<script>
+/* ---------- 状态栏 ---------- */
+const statusHTML = `
+  <div class="status">
+    <span>◒</span>
+    <span class="t tc center">10:42</span>
+    <span class="t tr right"><span>92%</span><span class="battery"><i></i></span></span>
+  </div>`;
+document.querySelectorAll('.status-slot').forEach(el => el.innerHTML = statusHTML);
+
+/* ---------- 封面示意图 ---------- */
+const COVER_ART = [
+  // 0 三体
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#141412"/><rect x="12" y="12" width="148" height="216" fill="none" stroke="#fff" stroke-width="1.5"/><text x="86" y="70" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">三</text><text x="86" y="108" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">体</text><circle cx="86" cy="164" r="28" fill="none" stroke="#fff" stroke-width="2"/><circle cx="86" cy="164" r="7" fill="#fff"/></svg>`,
+  // 1 活着
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#f4f1ea"/><circle cx="86" cy="94" r="48" fill="#141412"/><rect x="0" y="176" width="172" height="64" fill="#141412"/><text x="86" y="216" text-anchor="middle" font-size="27" font-weight="700" fill="#fff">活着</text><text x="18" y="34" font-size="14" fill="#333">LIFE</text></svg>`,
+  // 2 百年孤独
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#f2f0ec"/><rect x="0" y="0" width="78" height="138" fill="#141412"/><rect x="98" y="34" width="56" height="56" fill="none" stroke="#141412" stroke-width="5"/><text x="126" y="150" text-anchor="middle" font-size="24" font-weight="700" fill="#141412">百</text><text x="126" y="180" text-anchor="middle" font-size="24" font-weight="700" fill="#141412">年</text><text x="126" y="210" text-anchor="middle" font-size="24" font-weight="700" fill="#141412">孤</text><text x="126" y="234" text-anchor="middle" font-size="24" font-weight="700" fill="#141412">独</text></svg>`,
+  // 3 悉达多
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#fff"/><rect x="0" y="0" width="172" height="84" fill="#dedbd4"/><g stroke="#111" stroke-width="4"><line x1="20" y1="22" x2="152" y2="22"/><line x1="20" y1="33" x2="152" y2="33"/><line x1="20" y1="44" x2="152" y2="44"/><line x1="20" y1="55" x2="152" y2="55"/><line x1="20" y1="66" x2="152" y2="66"/></g><text x="86" y="132" text-anchor="middle" font-size="24" font-weight="700" fill="#111">悉</text><text x="86" y="162" text-anchor="middle" font-size="24" font-weight="700" fill="#111">达</text><text x="86" y="192" text-anchor="middle" font-size="24" font-weight="700" fill="#111">多</text></svg>`,
+  // 4 不消费的一年
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#f4f1ea"/><circle cx="86" cy="92" r="44" fill="#111"/><rect x="0" y="178" width="172" height="62" fill="#111"/><text x="86" y="214" text-anchor="middle" font-size="23" font-weight="700" fill="#fff">不消费的一年</text><text x="18" y="32" font-size="13" fill="#333">MINIMAL</text></svg>`,
+  // 5 原则
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#fff"/><rect x="22" y="30" width="128" height="6" fill="#111"/><rect x="22" y="50" width="108" height="10" fill="#111"/><rect x="22" y="70" width="66" height="6" fill="#111"/><text x="86" y="126" text-anchor="middle" font-size="26" font-weight="700" fill="#111">原</text><text x="86" y="160" text-anchor="middle" font-size="26" font-weight="700" fill="#111">则</text><text x="86" y="192" text-anchor="middle" font-size="16" fill="#555">PRINCIPLES</text></svg>`,
+  // 6 被讨厌的勇气
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#e9e8e3"/><path d="M0 180 L172 84 L172 240 L0 240 Z" fill="#141412"/><text x="86" y="110" text-anchor="middle" font-size="23" font-weight="700" fill="#111">被讨厌</text><text x="86" y="140" text-anchor="middle" font-size="23" font-weight="700" fill="#111">的勇气</text><text x="86" y="212" text-anchor="middle" font-size="15" fill="#fff">COURAGE</text></svg>`,
+  // 7 置身事内
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#fff"/><g stroke="#111" stroke-width="2"><line x1="22" y1="38" x2="150" y2="38"/><line x1="22" y1="58" x2="150" y2="58"/><line x1="22" y1="78" x2="118" y2="78"/></g><rect x="22" y="104" width="128" height="86" fill="none" stroke="#111" stroke-width="3"/><text x="86" y="140" text-anchor="middle" font-size="23" font-weight="700" fill="#111">置身事内</text><text x="86" y="166" text-anchor="middle" font-size="17" fill="#333">中国政府与经济发展</text></svg>`,
+  // 8 人类简史
+  `<svg class="art" viewBox="0 0 172 240" preserveAspectRatio="none"><rect x="0" y="0" width="172" height="240" fill="#fff"/><rect x="18" y="36" width="136" height="6" fill="#111"/><rect x="18" y="58" width="122" height="12" fill="#111"/><rect x="18" y="79" width="108" height="6" fill="#111"/><text x="86" y="122" text-anchor="middle" font-size="24" font-weight="700" fill="#111">人</text><text x="86" y="152" text-anchor="middle" font-size="24" font-weight="700" fill="#111">类</text><text x="86" y="182" text-anchor="middle" font-size="24" font-weight="700" fill="#111">简</text><text x="86" y="212" text-anchor="middle" font-size="24" font-weight="700" fill="#111">史</text><rect x="0" y="221" width="172" height="19" fill="#111"/></svg>`
+];
+
+const LOCAL_BOOKS = [
+  {t:'不消费的一年', i:4}, {t:'无人生还', i:6}, {t:'悉达多', i:3},
+  {t:'百年孤独', i:2}, {t:'活着', i:1}, {t:'人类简史', i:8},
+  {t:'三体', i:0}, {t:'原则', i:5}, {t:'置身事内', i:7}
+];
+const WEREAD_BOOKS = [
+  {t:'三体', i:0, st:'downloaded'},
+  {t:'活着', i:1, st:'downloaded'},
+  {t:'百年孤独', i:2, st:'cloud'},
+  {t:'悉达多', i:3, st:'downloading', p:42},
+  {t:'不消费的一年', i:4, st:'downloaded'},
+  {t:'原则', i:5, st:'cloud'},
+  {t:'被讨厌的勇气', i:6, st:'cloud'},
+  {t:'置身事内', i:7, st:'trial'},
+  {t:'人类简史', i:8, st:'downloaded'}
+];
+
+function badgeHTML(b){
+  if(b.st==='downloaded') return '<span class="chk">已下载</span>';
+  if(b.st==='cloud') return '<span class="chk cloud">云端</span>';
+  if(b.st==='trial') return '<span class="chk trial">试读</span>';
+  return '';
+}
+function dlHTML(b){
+  if(b.st!=='downloading') return '';
+  return '<div class="dl"><span>下载中 '+b.p+'%</span><span class="bar"><i style="width:'+b.p+'%"></i></span></div>';
+}
+function cardHTML(b){
+  return '<div class="bookcell"><div class="cover">'+COVER_ART[b.i]+badgeHTML(b)+dlHTML(b)+'</div><div class="btitle">'+b.t+'</div></div>';
+}
+document.querySelectorAll('.shelf-grid').forEach(grid=>{
+  const set = grid.dataset.set === 'local' ? LOCAL_BOOKS : WEREAD_BOOKS;
+  grid.innerHTML = set.map(cardHTML).join('');
+});
+document.querySelectorAll('[data-cover]').forEach(el=>{
+  el.innerHTML = COVER_ART[Number(el.dataset.cover)] || COVER_ART[0];
+});
+
+/* ---------- 占位二维码 ---------- */
+(function buildQR(){
+  const svg = document.getElementById('qr-svg');
+  if(!svg) return;
+  const n = 25, cell = 100/n;
+  let html = '<rect width="100" height="100" fill="#fff"/>';
+  let seed = 20261231;
+  const rnd = ()=> (seed = (seed * 1103515245 + 12345) & 0x7fffffff, seed / 0x7fffffff);
+  const finder = (x,y)=>{
+    html += `<rect x="${x*cell}" y="${y*cell}" width="${7*cell}" height="${7*cell}" fill="#141412"/>`;
+    html += `<rect x="${(x+1)*cell}" y="${(y+1)*cell}" width="${5*cell}" height="${5*cell}" fill="#fff"/>`;
+    html += `<rect x="${(x+2)*cell}" y="${(y+2)*cell}" width="${3*cell}" height="${3*cell}" fill="#141412"/>`;
+  };
+  for(let y=0;y<n;y++){
+    for(let x=0;x<n;x++){
+      const inFinder = (x<8&&y<8)||(x>n-9&&y<8)||(x<8&&y>n-9);
+      if(inFinder) continue;
+      if(rnd()>0.52) html += `<rect x="${x*cell}" y="${y*cell}" width="${cell+0.15}" height="${cell+0.15}" fill="#141412"/>`;
+    }
+  }
+  finder(0,0); finder(n-7,0); finder(0,n-7);
+  html += `<rect x="${(n-9)*cell}" y="${(n-9)*cell}" width="${5*cell}" height="${5*cell}" fill="#141412"/><rect x="${(n-8)*cell}" y="${(n-8)*cell}" width="${3*cell}" height="${3*cell}" fill="#fff"/><rect x="${(n-7)*cell}" y="${(n-7)*cell}" width="${cell}" height="${cell}" fill="#141412"/>`;
+  svg.innerHTML = html;
+})();
+</script>
+</body>
+</html>

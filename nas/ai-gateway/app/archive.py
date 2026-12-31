@@ -6,8 +6,8 @@ SMB, phone app) is also copied into ``ARCHIVE_DIR`` with real names and date
 folders::
 
     <ARCHIVE_DIR>/recordings/2026/2026-12/
-        2026-12-30_1012_周会/
-            ├── 2026-12-30_1012_周会.wav  原始录音
+        20261230_1012_项目周会/
+            ├── 20261230_1012_项目周会.wav  原始录音
             ├── 转写全文.txt                ASR 全文
             ├── 会议纪要.md                 LLM 整理的结构化纪要
             ├── 会议纪要.docx
@@ -42,6 +42,13 @@ def _safe_component(name: str, fallback: str = "录音", limit: int = 80) -> str
     text = _ILLEGAL_RE.sub("_", (name or "").strip())
     text = re.sub(r"\s+", " ", text).strip(" .")
     return (text[:limit].strip() or fallback)
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max(0, max_bytes)].decode("utf-8", "ignore").rstrip(" ._")
 
 
 def _local_dt(value: str | None) -> datetime:
@@ -84,6 +91,44 @@ def _unique_dir(parent: Path, name: str) -> Path:
         if not candidate.exists():
             return candidate
     return parent / f"{name}_{os.getpid()}"
+
+
+_TIMESTAMP_DIR_RE = re.compile(r"^(\d{8}_\d{4})(?:_\d+)?(?:_.*)?$")
+
+
+def apply_minutes_title(folder: Path, title: str) -> Path:
+    """Append the AI-generated topic to the recording folder name.
+
+    Folder starts as the device timestamp (``20261230_1151``) and becomes
+    ``20261230_1151_项目周会`` once minutes are generated, so the NAS archive
+    is readable without opening info.json.  Renames are idempotent: retries
+    replace the previous topic instead of stacking suffixes.
+    """
+    folder = Path(folder)
+    if not folder.is_dir():
+        return folder
+    topic = _safe_component(title, "", limit=24)
+    if not topic:
+        return folder
+    match = _TIMESTAMP_DIR_RE.match(folder.name)
+    base = match.group(1) if match else folder.name
+    budget = 180 - len(base.encode("utf-8")) - 1
+    if budget < 12:
+        return folder
+    topic = _truncate_utf8(topic, budget)
+    if not topic:
+        return folder
+    if folder.name == f"{base}_{topic}":
+        return folder
+    target = _unique_dir(folder.parent, f"{base}_{topic}")
+    if target == folder:
+        return folder
+    try:
+        os.rename(folder, target)
+    except OSError:
+        logger.exception("rename archive folder failed: %s -> %s", folder, target)
+        return folder
+    return target
 
 
 def ensure_recording_dir(file: dict) -> Path:

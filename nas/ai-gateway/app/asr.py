@@ -56,19 +56,26 @@ class Asr:
         raise AsrError(f"unknown ASR provider: {self.provider}")
 
     def _transcribe_whisper(self, pcm: bytes) -> str:
-        from .audio import pcm16_to_float32
+        from .audio import normalize_for_asr, pcm16_to_float32
 
         model = self._load_model()
-        audio = pcm16_to_float32(pcm)
+        audio = normalize_for_asr(pcm16_to_float32(pcm))
         language = self.settings.asr_language or None
+        prompt = self.settings.asr_initial_prompt or None
         with self._infer_lock:
             segments, _info = model.transcribe(
                 audio,
                 language=language,
-                beam_size=1,
+                beam_size=self.settings.asr_beam_size,
+                # 远场录音音量偏低，降低 VAD 判静音的门槛并缩短静音切分，避免整句被吞
                 vad_filter=True,
+                vad_parameters={
+                    "threshold": 0.35,
+                    "min_silence_duration_ms": 500,
+                    "speech_pad_ms": 300,
+                },
                 condition_on_previous_text=False,
-                initial_prompt=None,
+                initial_prompt=prompt,
             )
             return "".join(seg.text for seg in segments).strip()
 

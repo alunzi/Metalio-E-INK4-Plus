@@ -165,6 +165,14 @@ void ScreenSearchField::Cancel() {
     Close(false);
 }
 
+void ScreenSearchField::Detach() {
+    row_ = nullptr;
+    input_ = nullptr;
+    clear_ = nullptr;
+    keyboard_ = nullptr;
+    previous_.clear();
+}
+
 void ScreenSearchField::SetQuery(const char* query) {
     Cancel();
     if (input_ && std::strcmp(lv_textarea_get_text(input_), query) != 0) {

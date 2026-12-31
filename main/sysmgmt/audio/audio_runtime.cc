@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <utility>
 #include <esp_log.h>
 #include "audio_runtime.h"
@@ -7,6 +10,70 @@
 #include "sysmgmt/tasks/task_executor.h"
 
 static constexpr const char* TAG = "AudioRuntime";
+
+// 本地录音（录音笔/语音待办）的前端净化：16 kHz 窄带经蓝牙芯片麦克风，
+// 远场拾音偏小且带低频环境噪声，直接存盘/送 ASR 容易识别错。
+// 这里只处理本地录音路径，不影响语音助手的采集链路。
+namespace {
+
+struct RecordingPostProcess {
+    // 一阶高通 ~80 Hz，去直流与桌面/空调低频轰鸣。
+    static constexpr float kHighPassAlpha = 0.9686f;
+    // 轻预加重：提升 2 kHz 以上频段，补偿 16 kHz 窄带录音发闷、辅音不清。
+    static constexpr float kPreEmphasis = 0.45f;
+    // 目标语音 RMS 约 -24 dBFS；低于门限的底噪不提升，避免把嘶声放大。
+    static constexpr float kTargetRms = 0.06f;
+    static constexpr float kNoiseGate = 0.005f;
+    static constexpr float kMaxGain = 2.5f;
+    static constexpr std::size_t kMaxFrameSamples = 512;
+
+    float hp_x1 = 0.0f;
+    float hp_y1 = 0.0f;
+    float pre_x1 = 0.0f;
+    float rms_env = 0.0f;
+    float gain = 1.0f;
+
+    void Reset() { *this = RecordingPostProcess{}; }
+
+    void Process(int16_t* pcm, std::size_t samples) {
+        if (pcm == nullptr || samples == 0 || samples > kMaxFrameSamples) {
+            return;
+        }
+        std::array<float, kMaxFrameSamples> filtered{};
+        float energy = 0.0f;
+        for (std::size_t i = 0; i < samples; ++i) {
+            const float x = static_cast<float>(pcm[i]) / 32768.0f;
+            const float hp = kHighPassAlpha * (hp_y1 + x - hp_x1);
+            hp_x1 = x;
+            hp_y1 = hp;
+            const float pe = hp - kPreEmphasis * pre_x1;
+            pre_x1 = hp;
+            filtered[i] = pe;
+            energy += pe * pe;
+        }
+        const float rms = std::sqrt(energy / static_cast<float>(samples));
+        rms_env = rms_env * 0.80f + rms * 0.20f;
+        float target = 1.0f;
+        if (rms_env > kNoiseGate && rms_env < kTargetRms) {
+            target = std::min(kMaxGain, kTargetRms / rms_env);
+        }
+        if (target > gain) {
+            gain = std::min(target, gain + 0.08f);   // 提升慢一点，避免底噪突然被顶起
+        } else {
+            gain = std::max(target, gain - 0.05f);
+        }
+        for (std::size_t i = 0; i < samples; ++i) {
+            // tanh 软限幅：小信号近似线性，大信号封顶在 0.95 防削波。
+            const float y = 0.95f * std::tanh(filtered[i] * gain / 0.95f);
+            const long v = std::lround(y * 32768.0f);
+            pcm[i] = static_cast<int16_t>(std::clamp<long>(v, -32768, 32767));
+        }
+    }
+};
+
+RecordingPostProcess s_recording_post;  // 由 AudioRuntime::mutex_ 保护
+
+}  // namespace
 static constexpr uint32_t kNetworkClients =
     static_cast<uint32_t>(AudioClient::Assistant) | static_cast<uint32_t>(AudioClient::WorkBuddy);
 
@@ -123,7 +190,11 @@ bool AudioRuntime::AcquireLocalRecording(void* owner) {
         (codec->input_channels() != 1 && !(codec->input_channels() == 2 && codec->input_reference()))) {
         return false;
     }
-    return AcquireLocalPlayback(owner);
+    if (!AcquireLocalPlayback(owner)) {
+        return false;
+    }
+    s_recording_post.Reset();
+    return true;
 }
 
 bool AudioRuntime::ReadLocalRecording(void* owner, std::vector<int16_t>& pcm) {
@@ -146,6 +217,7 @@ bool AudioRuntime::ReadLocalRecording(void* owner, std::vector<int16_t>& pcm) {
         }
         pcm.resize(320);
     }
+    s_recording_post.Process(pcm.data(), pcm.size());
     return true;
 }
 

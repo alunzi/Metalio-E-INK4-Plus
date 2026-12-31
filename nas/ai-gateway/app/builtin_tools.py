@@ -8,8 +8,11 @@ to upload a new kind of file.
 from __future__ import annotations
 
 import json
+import re
+import time
 
 from . import checklist, devices, documents
+from .config import get_settings
 from .tool_registry import ToolContext, ToolRegistry, ToolSpec, schema
 
 
@@ -133,6 +136,141 @@ async def _get_document(ctx: ToolContext, args: dict) -> str:
     return _json({"ok": True, "id": doc["id"], "source": doc["source"], "title": doc["title"], "text": text[:4000]})
 
 
+
+
+# ------------------------------------------------------------------ 今日头条（NAS 新闻服务）
+
+_NEWS_ID_RE = re.compile(r"^\d{8}-\d{3}$")
+_news_cache: dict[str, object] = {"at": 0.0, "base": "", "data": None}
+
+
+async def _fetch_news_index() -> dict:
+    """Fetch today's news index (id/title/digest/category...), cached for 60s."""
+    import httpx
+
+    base = get_settings().news_api_base.rstrip("/")
+    now = time.time()
+    cached = _news_cache.get("data")
+    if cached and _news_cache.get("base") == base and now - float(_news_cache.get("at", 0)) < 60:
+        return cached  # type: ignore[return-value]
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(f"{base}/api/news/edition/today/index.json")
+        response.raise_for_status()
+        data = response.json()
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise ValueError("invalid news index")
+    _news_cache.update({"at": now, "base": base, "data": data})
+    return data
+
+
+def _news_terms(query: str, keywords: list[str] | None) -> list[str]:
+    terms: list[str] = []
+    for raw in [*(keywords or []), query]:
+        for part in re.split(r"[\s,，、/|]+", str(raw or "")):
+            part = part.strip().lower()
+            if len(part) >= 2 and part not in terms:
+                terms.append(part)
+    return terms
+
+
+def _news_score(item: dict, terms: list[str]) -> int:
+    hay = f"{item.get('title', '')} {item.get('digest', '')} {item.get('source', '')} {item.get('category', '')}".lower()
+    score = 0
+    for term in terms:
+        if term in hay:
+            score += len(term) * 10
+        else:
+            # 较长词（如“美伊局势”）按 2 字片段补充命中，提高召回
+            grams = {term[i:i + 2] for i in range(len(term) - 1) if len(term[i:i + 2]) == 2}
+            hits = sum(1 for g in grams if g in hay)
+            score += hits * 3
+    return score
+
+
+async def _search_news(ctx: ToolContext, args: dict) -> str:
+    try:
+        limit = max(1, min(8, int(args.get("limit", 5))))
+    except (TypeError, ValueError):
+        limit = 5
+    query = str(args.get("query", "") or "").strip()
+    keywords = args.get("keywords") if isinstance(args.get("keywords"), list) else []
+    category = str(args.get("category", "") or "").strip()
+    try:
+        data = await _fetch_news_index()
+    except Exception as exc:  # noqa: BLE001 - tool failures go back to the model
+        return _json({"ok": False, "message": f"今日头条服务暂不可用：{exc}"})
+    items = [it for it in data.get("items", []) if isinstance(it, dict)]
+    if category:
+        items = [it for it in items if str(it.get("category", "")) == category]
+    terms = _news_terms(query, keywords)
+    scored = [(it, _news_score(it, terms)) for it in items]
+    matched = [it for it, score in sorted(scored, key=lambda x: -x[1]) if score > 0] if terms else []
+    ranked = matched[:limit] if matched else items[:limit]
+    out = [
+        {
+            "id": it.get("id", ""),
+            "title": it.get("title", ""),
+            "source": it.get("source", ""),
+            "category": it.get("category", ""),
+            "published_at": it.get("published_at", ""),
+            "digest": str(it.get("digest", ""))[:180],
+        }
+        for it in ranked
+    ]
+    result = {
+        "ok": True,
+        "date": data.get("date", ""),
+        "updated_at": data.get("updated_at", ""),
+        "matched": len(matched),
+        "items": out,
+    }
+    if terms and not matched:
+        result["message"] = "今日新闻里没有找到匹配的报道，以下是今日最新新闻"
+    return _json(result)
+
+
+def _blocks_text(blocks: list | None) -> str:
+    parts: list[str] = []
+    for block in blocks or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "li":
+            items = [str(x).strip() for x in (block.get("items") or []) if str(x).strip()]
+            if items:
+                parts.append("；".join(items))
+        elif block.get("text"):
+            parts.append(str(block["text"]).strip())
+    return "\n".join(p for p in parts if p)
+
+
+async def _get_news_article(ctx: ToolContext, args: dict) -> str:
+    article_id = str(args.get("id", "") or "").strip()
+    if not _NEWS_ID_RE.match(article_id):
+        return _json({"ok": False, "message": "文章编号格式不正确（如 20261231-001）"})
+    import httpx
+
+    base = get_settings().news_api_base.rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(f"{base}/api/news/article/{article_id}.json")
+        if response.status_code != 200:
+            return _json({"ok": False, "message": "没有找到该文章"})
+        article = response.json()
+    except Exception as exc:  # noqa: BLE001
+        return _json({"ok": False, "message": f"今日头条服务暂不可用：{exc}"})
+    return _json(
+        {
+            "ok": True,
+            "id": article.get("id", article_id),
+            "title": article.get("title", ""),
+            "source": article.get("source", ""),
+            "category": article.get("category", ""),
+            "published_at": article.get("published_at", ""),
+            "text": _blocks_text(article.get("blocks"))[:2500] or str(article.get("digest", ""))[:1000],
+        }
+    )
+
+
 def build_registry() -> ToolRegistry:
     registry = ToolRegistry()
 
@@ -237,6 +375,39 @@ def build_registry() -> ToolRegistry:
             description="读取一份文档的正文，用于回答关于会议纪要内容的问题。",
             parameters=schema({"id": {"type": "string", "description": "文档编号"}}, ["id"]),
             handler=_get_document,
+            risk="read",
+        )
+    )
+    registry.register(
+        ToolSpec(
+            name="search_news",
+            description=(
+                "查询 NAS 今日头条的今日新闻（AI 已精排），用于回答时事、新闻、今天发生了什么、"
+                "国际局势、财经科技动态等问题。用户问“现在/最近/今天…怎么样了”时先调用本工具；"
+                "keywords 应尽量给出 2~4 个同义或相关关键词（如 美国、伊朗、美伊）。"
+            ),
+            parameters=schema(
+                {
+                    "query": {"type": "string", "description": "用户想查的主题或原问题"},
+                    "keywords": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "可选关键词列表，可包含简称、别名、人名、地名",
+                    },
+                    "category": {"type": "string", "description": "可选分类：要闻/国内/国际/财经/科技/体育/健康"},
+                    "limit": {"type": "integer", "description": "返回条数，默认 5，最多 8"},
+                }
+            ),
+            handler=_search_news,
+            risk="read",
+        )
+    )
+    registry.register(
+        ToolSpec(
+            name="get_news_article",
+            description="读取一条今日头条文章的正文，用于回答关于某篇新闻细节的问题（id 来自 search_news）。",
+            parameters=schema({"id": {"type": "string", "description": "文章编号，如 20261231-001"}}, ["id"]),
+            handler=_get_news_article,
             risk="read",
         )
     )

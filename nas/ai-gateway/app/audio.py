@@ -217,3 +217,26 @@ def pcm16_to_float32(pcm: bytes):
     import numpy as np  # type: ignore
 
     return np.frombuffer(pcm, dtype=np.int16).astype("float32") / 32768.0
+
+
+def normalize_for_asr(audio, target_peak: float = 0.9, max_gain: float = 16.0):
+    """Peak-normalize a float32 waveform before ASR.
+
+    The built-in microphone records far-field speech at a low level; Whisper's
+    log-mel front end loses detail on quiet input.  Scale the peak up toward
+    -1 dBFS (or down if it clips), capped at max_gain so near-silence/noise
+    isn't blown up into loud hiss.
+    """
+    import numpy as np  # type: ignore
+
+    if audio is None or len(audio) == 0:
+        return audio
+    peak = float(np.max(np.abs(audio)))
+    if peak < 1e-4:
+        return audio
+    gain = target_peak / peak
+    if gain > max_gain:
+        gain = max_gain
+    if 0.97 <= gain <= 1.03:
+        return audio
+    return (audio * gain).astype("float32")

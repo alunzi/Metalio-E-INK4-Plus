@@ -309,6 +309,7 @@ html[data-theme="night"] input[type=checkbox]{accent-color:var(--accent)}
     <button class="tab" type="button" role="tab" data-tab="wallpaper" aria-selected="false"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="M21 15l-5-5-6 6-2.5-2.5L3 18"/></svg>@@WEB_FILEMAN_WALLPAPERS@@<span class="n" data-count="wallpaper" hidden></span></button>
     <button class="tab" type="button" role="tab" data-tab="fonts" aria-selected="false"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20l6-16 6 16"/><path d="M7.5 14.5h7"/></svg>@@WEB_FILEMAN_FONTS@@<span class="n" data-count="fonts" hidden></span></button>
     <button class="tab" type="button" role="tab" data-tab="ttf" aria-selected="false"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M8 7h8M8 17h8"/><path d="M4 21h16"/><path d="M4 3h16"/></svg>@@WEB_FILEMAN_FONTS_TO_CONVERT@@<span class="n" data-count="ttf" hidden></span></button>
+    <button class="tab" type="button" role="tab" data-tab="weread" aria-selected="false"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v17h4.5A2.5 2.5 0 0 1 20 22z"/></svg>@@WEB_FILEMAN_WEREAD@@<span class="n" data-count="weread" hidden></span></button>
     <button class="tab" type="button" role="tab" data-tab="all" aria-selected="false"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>@@WEB_FILEMAN_ALL_FILES@@</button>
   </nav>
 </div>
@@ -363,7 +364,7 @@ html[data-theme="night"] input[type=checkbox]{accent-color:var(--accent)}
 "use strict";
 const $ = function(s){ return document.querySelector(s); };
 const $$ = function(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); };
-const TABS = ["books", "wallpaper", "fonts", "ttf", "all"];
+const TABS = ["books", "weread", "wallpaper", "fonts", "ttf", "all"];
 const SV = 'viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 const ICON_BOOK = '<svg ' + SV + '><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v17h4.5A2.5 2.5 0 0 1 20 22z"/></svg>';
 const ICON_IMAGE = '<svg ' + SV + '><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="M21 15l-5-5-6 6-2.5-2.5L3 18"/></svg>';
@@ -386,6 +387,14 @@ const CATS = {
     emptyTitle: "@@WEB_FILEMAN_NO_BOOKS_TITLE@@",
     emptySub: "@@WEB_FILEMAN_NO_BOOKS_SUB@@",
     hint: "@@WEB_FILEMAN_BOOKS_HINT@@"
+  },
+  weread: {
+    dir: "/metalio/e-ink/weread/books", exts: ["epub"], uploadable: false,
+    formats: "EPUB", ico: ICON_BOOK,
+    title: "@@WEB_FILEMAN_WEREAD_TITLE@@",
+    emptyTitle: "@@WEB_FILEMAN_NO_WEREAD_TITLE@@",
+    emptySub: "@@WEB_FILEMAN_NO_WEREAD_SUB@@",
+    hint: "@@WEB_FILEMAN_WEREAD_HINT@@"
   },
   wallpaper: {
     dir: "/metalio/e-ink/wallpaper", exts: ["jpg", "jpeg", "png"],
@@ -419,17 +428,17 @@ const CLASS_DIR = {
   ef: "/metalio/e-ink/fonts", fontpack: "/metalio/e-ink/fonts",
   ttf: "/metalio/e-ink/fonts_ttf", otf: "/metalio/e-ink/fonts_ttf"
 };
-const sel = {books: new Set(), wallpaper: new Set(), fonts: new Set(), ttf: new Set(), all: new Set()};
+const sel = {books: new Set(), weread: new Set(), wallpaper: new Set(), fonts: new Set(), ttf: new Set(), all: new Set()};
 const PAGE_SIZE = 20;
 let activeTab = "books";
-const pages = {books: 1, wallpaper: 1, fonts: 1, ttf: 1, all: 1};
+const pages = {books: 1, weread: 1, wallpaper: 1, fonts: 1, ttf: 1, all: 1};
 const initQuery = new URLSearchParams(location.search).get("path");
 let allPath = initQuery && initQuery.charAt(0) === "/" ? initQuery : "/metalio/e-ink";
 let allItems = [], allLoaded = false, allLoading = false, allError = "";
 let deleting = false, enqueuing = false, sheetMode = "", moveItem = null, moveAt = "/", seq = 0;
 const queue = [];
 const QUEUE_VISIBLE_MAX = 5;
-const queueExpanded = {books: false, wallpaper: false, fonts: false, ttf: false, all: false};
+const queueExpanded = {books: false, weread: false, wallpaper: false, fonts: false, ttf: false, all: false};
 let pumping = false, conflicts = [], conflictBatchStart = 0, conflictChoice = "rename", conflictApplyAll = false;
 let checkingSpace = false, takenNames = new Set(), autoClass = false, pendingTab = "books";
 const sheet = $("#sheet");
@@ -558,10 +567,10 @@ function classDest(name){
 /* ---- tabs and panels ---- */
 function buildCatPanels(){
   const host = $("#catPanels");
-  host.innerHTML = ["books", "wallpaper", "fonts", "ttf"].map(function(tab){
+  host.innerHTML = ["books", "weread", "wallpaper", "fonts", "ttf"].map(function(tab){
     const c = CATS[tab];
     return '<section class="panel' + (tab === activeTab ? "" : " hide") + '" id="panel-' + tab + '" role="tabpanel">' +
-      '<div class="blk uploader">' +
+      (c.uploadable === false ? '' : '<div class="blk uploader">' +
         '<div class="targetbar"><span class="pathchip">' + ICON_FOLDER + '<span>' + esc(c.dir.slice(1)) + '</span></span>' +
         '<span class="note">@@WEB_FILEMAN_SAVED_DIRECTLY_HERE@@</span></div>' +
         '<div class="drop" data-drop="' + tab + '"><span class="upic">' + ICON_UPLOAD + '</span>' +
@@ -570,7 +579,7 @@ function buildCatPanels(){
         '<ul class="queue" data-queue="' + tab + '"></ul>' +
         '<div class="qfoot" data-qfoot="' + tab + '" hidden><button type="button" data-qa="cancelall">@@WEB_FILEMAN_CANCEL_REMAINING_UPLOADS@@</button><button type="button" data-qa="clear">@@WEB_FILEMAN_CLEAR_HISTORY@@</button><button type="button" data-qa="toggle" hidden></button></div>' +
         (tab === "ttf" ? '<div class="tipbox"><span class="tic">' + ICON_INFO + '</span><div>@@WEB_FILEMAN_TTF_NOTICE@@</div></div>' : '') +
-      '</div>' +
+      '</div>') +
       '<div class="blk listcard">' +
         '<div class="listhead"><h2>' + c.title + '</h2><span class="cnt" data-summary="' + tab + '"></span>' +
         '<div class="acts"><button class="btn danger" type="button" data-batch-del="' + tab + '" disabled>' + ICON_TRASH + '<span class="blabel">@@WEB_FILEMAN_DELETE_SELECTED@@</span></button>' +
@@ -697,7 +706,7 @@ function renderCat(tab){
         : esc(it.name);
       const meta = it.dir ? "@@WEB_FILEMAN_FOLDER@@" : fmt(it.size || 0);
       const ops = '<button type="button" class="ob" data-op="dl" data-path="' + esc(p) + '">@@WEB_FILEMAN_DOWNLOAD@@</button>' +
-        '<button type="button" class="ob" data-op="ren" data-tab="' + tab + '" data-path="' + esc(p) + '">@@WEB_FILEMAN_RENAME@@</button>' +
+        (tab === "weread" ? '' : '<button type="button" class="ob" data-op="ren" data-tab="' + tab + '" data-path="' + esc(p) + '">@@WEB_FILEMAN_RENAME@@</button>') +
         '<button type="button" class="ob del" data-op="del" data-tab="' + tab + '" data-path="' + esc(p) + '">@@WEB_FILEMAN_DELETE_2@@</button>';
       return '<tr><td class="c"><input type="checkbox" data-pick="' + tab + '" data-path="' + esc(p) + '"' + on + '></td>' +
         '<td class="name"><div class="ncell">' + iconHtml +
@@ -743,7 +752,7 @@ async function ensureCat(tab, force){
   if (c.pending){ c.pending = false; ensureCat(tab, true); }
 }
 async function prefetchOtherCats(){
-  for (const k of ["books", "wallpaper", "fonts", "ttf"]){
+  for (const k of ["books", "weread", "wallpaper", "fonts", "ttf"]){
     if (!CATS[k].loaded && !CATS[k].loading) await ensureCat(k);
   }
 }
@@ -759,7 +768,7 @@ async function refreshData(){
   allLoaded = false;
   if (activeTab === "all") await loadAll(true);
   else await ensureCat(activeTab, true);
-  for (const k of ["books", "wallpaper", "fonts", "ttf"]){
+  for (const k of ["books", "weread", "wallpaper", "fonts", "ttf"]){
     if (k !== activeTab) await ensureCat(k);
   }
   refreshStorage();

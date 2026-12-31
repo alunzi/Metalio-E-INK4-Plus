@@ -73,6 +73,17 @@ static bool SdDataRelative(const char* path, const char* root, std::string& out)
     return true;
 }
 
+static bool SdDataBookRelative(const char* path, std::string& out) {
+    if (SdDataRelative(path, SD_PATH_BOOKS, out)) {
+        return true;
+    }
+    if (SdDataRelative(path, SD_PATH_WEREAD_BOOKS, out)) {
+        out = std::string("weread/") + out;
+        return true;
+    }
+    return false;
+}
+
 static std::string SdDataHex(const unsigned char* digest, size_t bytes) {
     static const char hex[] = "0123456789abcdef";
     std::string key(bytes * 2, '0');
@@ -430,7 +441,7 @@ static void SdDataRelocateFile(const std::string& source, const std::string& tar
 
 std::string SdDataBookPath(const char* book, const char* suffix) {
     std::string relative;
-    if (!suffix || !SdDataRelative(book, SD_PATH_BOOKS, relative)) {
+    if (!suffix || !SdDataBookRelative(book, relative)) {
         return {};
     }
     const auto key = SdDataKey(relative);
@@ -542,7 +553,7 @@ bool SdDataPrepareBookRecord(const char* book, uint64_t size, bool import_progre
     SdAccessTransaction access;
     std::lock_guard<std::mutex> lock(s_book_records);
     std::string relative;
-    if (!access || !SdDataRelative(book, SD_PATH_BOOKS, relative)) {
+    if (!access || !SdDataBookRelative(book, relative)) {
         return false;
     }
     const auto key = SdDataKey(relative);
@@ -648,7 +659,7 @@ static bool SdDataPreserveSidecar(const std::string& source, const std::string& 
 bool SdDataPreserveBookSidecars(const char* book) {
     std::lock_guard<std::mutex> lock(s_book_records);
     std::string relative;
-    if (!SdDataRelative(book, SD_PATH_BOOKS, relative)) {
+    if (!SdDataBookRelative(book, relative)) {
         return false;
     }
     const auto key = SdDataKey(relative);
@@ -741,7 +752,7 @@ static bool SdDataEnsureNestedDir(const std::string& path) {
 
 std::string SdDataBookChapterPageCachePath(const char* book, uint32_t chapter, uint32_t layout_hash) {
     std::string relative;
-    if (!book || !SdDataRelative(book, SD_PATH_BOOKS, relative)) {
+    if (!book || !SdDataBookRelative(book, relative)) {
         return {};
     }
     const auto dir = SdDataBookPageCacheDir(SdDataKey(relative));
@@ -756,7 +767,7 @@ std::string SdDataBookChapterPageCachePath(const char* book, uint32_t chapter, u
 
 uint64_t SdDataPruneBookPageCache(const char* book, uint64_t max_bytes) {
     std::string relative;
-    if (!book || !SdDataRelative(book, SD_PATH_BOOKS, relative)) {
+    if (!book || !SdDataBookRelative(book, relative)) {
         return 0;
     }
     const auto dir = SdDataBookPageCacheDir(SdDataKey(relative));
@@ -912,7 +923,7 @@ bool SdDataCleanWorkFiles(const char* root, const char* prefix) try {
 
 bool SdDataDeleteBookData(const char* book) {
     std::string relative;
-    if (!SdDataRelative(book, SD_PATH_BOOKS, relative)) {
+    if (!SdDataBookRelative(book, relative)) {
         return false;
     }
     const auto key = SdDataKey(relative);
@@ -1037,11 +1048,14 @@ bool SdDataRelocate(const char* from, const char* to, bool rollback) try {
     const auto destination_length = std::strlen(to);
     auto relocate = [&](const std::string& destination, bool preflight) {
         std::string relative, original_relative;
-        const bool book = SdDataBook(destination) && SdDataRelative(destination.c_str(), SD_PATH_BOOKS, relative);
+        const bool book = SdDataBook(destination) && SdDataBookRelative(destination.c_str(), relative);
         if (preflight && !book) {
             return;
         }
-        const char* root = book ? SD_PATH_BOOKS : SD_PATH_WALLPAPER;
+        const char* root = book ? (destination.rfind(std::string(SD_PATH_WEREAD_BOOKS) + "/", 0) == 0
+                                      ? SD_PATH_WEREAD_BOOKS
+                                      : SD_PATH_BOOKS)
+                                : SD_PATH_WALLPAPER;
         if (!book && !SdDataRelative(destination.c_str(), root, relative)) {
             return;
         }
@@ -1152,7 +1166,9 @@ bool SdDataRelocate(const char* from, const char* to, bool rollback) try {
             relocate(to, preflight);
         }
     };
-    if (!rollback && (!std::strncmp(to, SD_PATH_BOOKS "/", sizeof(SD_PATH_BOOKS)) || !std::strcmp(to, SD_PATH_BOOKS))) {
+    if (!rollback && (!std::strncmp(to, SD_PATH_BOOKS "/", sizeof(SD_PATH_BOOKS)) || !std::strcmp(to, SD_PATH_BOOKS) ||
+                      !std::strncmp(to, SD_PATH_WEREAD_BOOKS "/", sizeof(SD_PATH_WEREAD_BOOKS)) ||
+                      !std::strcmp(to, SD_PATH_WEREAD_BOOKS))) {
         // 先检查整个目录，避免发现冲突前已移动部分记录。
         visit_destination(true);
         if (counts.failed) {

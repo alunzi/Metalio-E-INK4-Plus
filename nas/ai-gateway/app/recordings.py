@@ -21,7 +21,10 @@ MINUTES_SYSTEM_PROMPT = """你是一名严谨的中文会议秘书。请把给�
   "todos": [{"title": "待办事项", "owner": "负责人，没有就留空", "due": "时间，没有就留空"}],
   "sections": [{"heading": "议题小标题", "points": ["该议题下的要点，每条一句话"]}]
 }
-规则：只根据转写文本提炼，不要编造未提及的信息；没有的内容用空数组；待办尽量用动词开头；语言简洁。"""
+规则：
+1. 转写文本来自语音识别，可能有同音错别字（例如把「阅读器」识别成「月度器」、「待办」识别成「代办」）；请结合上下文先纠正明显的同音错字再整理，不要改写原意，也不要编造未提及的信息。
+2. 只根据转写文本提炼，没有的内容用空数组；待办尽量用动词开头；语言简洁。
+3. title 直接作为 NAS 归档目录主题，用简短名词短语，不要带引号或标点。"""
 
 
 def _fallback_summary(transcript: str) -> str:
@@ -205,6 +208,13 @@ async def process_recording(task: dict, jobs) -> dict:
     )
     if archive_dir is not None:
         try:
+            renamed = await asyncio.to_thread(archive.apply_minutes_title, archive_dir, minutes["title"])
+            if renamed != archive_dir:
+                archive_dir = renamed
+                devices.update_file(
+                    file_id,
+                    meta={**(file.get("meta") or {}), "archive_dir": str(archive_dir)},
+                )
             await asyncio.to_thread(archive.write_minutes, archive_dir, minutes_doc)
             await asyncio.to_thread(
                 archive.write_info,
@@ -221,6 +231,7 @@ async def process_recording(task: dict, jobs) -> dict:
                     "transcript_document_id": transcript_doc["id"],
                     "minutes_document_id": minutes_doc["id"],
                     "minutes_title": minutes["title"],
+                    "archive_dir": str(archive_dir),
                 },
             )
         except Exception:

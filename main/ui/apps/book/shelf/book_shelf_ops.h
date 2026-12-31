@@ -46,6 +46,9 @@ void OnShelfFolderClicked(lv_event_t* e);
 /** @brief 点击列表书籍进入阅读 */
 void OnShelfListBookClicked(lv_event_t* e);
 
+/** @brief 切换书架视图（封面/列表） */
+void SetShelfViewMode(int view);
+
 /** @brief 切换到封面视图 */
 void OnShelfViewCoverClicked(lv_event_t* e);
 

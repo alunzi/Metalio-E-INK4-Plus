@@ -1643,14 +1643,19 @@ lv_obj_t* RecorderScreen::Create() {
 
     s_ui.rec_timer = lv_label_create(rec);
     lv_label_set_text(s_ui.rec_timer, "00:00:00");
-    lv_obj_set_pos(s_ui.rec_timer, 0, 88);
-    lv_obj_set_width(s_ui.rec_timer, LV_HOR_RES - 2 * kMargin);
-    lv_obj_set_height(s_ui.rec_timer, 112);
+    // 160px 字体行高为 214px；label 必须至少和行高一样高，再以中心为轴心缩放到 154/256
+    // （约 0.60 倍、视觉高约 129px），否则数字顶部/底部会被 label 自身裁掉。
+    // 宽度取整屏（在 rec 内容区向左偏移 kMargin 抵消内边距），避免 8 位时长的左右边被裁。
+    lv_obj_set_pos(s_ui.rec_timer, -kMargin, 32);
+    lv_obj_set_width(s_ui.rec_timer, LV_HOR_RES);
+    lv_obj_set_height(s_ui.rec_timer, 214);
     lv_label_set_long_mode(s_ui.rec_timer, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_font(s_ui.rec_timer, &font_misans_regular_160_2, 0);
     lv_obj_set_style_text_color(s_ui.rec_timer, UiColorForeground(), 0);
     lv_obj_set_style_text_align(s_ui.rec_timer, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_transform_scale(s_ui.rec_timer, 154, 0);
+    lv_obj_set_style_transform_pivot_x(s_ui.rec_timer, lv_pct(50), 0);
+    lv_obj_set_style_transform_pivot_y(s_ui.rec_timer, lv_pct(50), 0);
     lv_obj_clear_flag(s_ui.rec_timer, LV_OBJ_FLAG_CLICKABLE);
 
     s_ui.rec_sub = lv_label_create(rec);

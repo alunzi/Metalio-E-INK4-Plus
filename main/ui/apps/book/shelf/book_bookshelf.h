@@ -32,12 +32,17 @@ constexpr lv_coord_t kQuietShelfCoverBorder = 2;
 constexpr lv_coord_t kQuietShelfCellW = 192;        // 三列单元格宽，列间距 20（步长 212）
 constexpr lv_coord_t kQuietShelfPitchX = 212;
 constexpr lv_coord_t kQuietShelfPitchY = 292;       // 三排首行屏幕 y=228/520/812
-constexpr lv_coord_t kQuietShelfGridTop = 228;
+constexpr lv_coord_t kQuietShelfTabsTop = 120;      // 第二行：本机/微信读书 文字 Tab
+constexpr lv_coord_t kQuietShelfSearchTop = 184;    // 搜索栏（下移给 Tab 让位）
+constexpr lv_coord_t kQuietShelfMetaTop = 244;      // 元信息行
+constexpr lv_coord_t kQuietShelfGridTop = 286;      // 滚动书库区起点（286..1108）
 constexpr lv_coord_t kQuietShelfCellH = 282;        // 240 封面 + 8 间距 + 34 标题区
 constexpr lv_coord_t kQuietShelfCheckSize = 30;     // 内嵌封面右上角勾选圆
 constexpr lv_coord_t kQuietShelfListPitch = 110;    // 列表行高（无分隔线）
-constexpr lv_coord_t kQuietShelfContentH = 880;     // 228..1108 可用区，列表恰好 8 行
-constexpr lv_coord_t kQuietShelfFooterTop = 1128;   // 底部纯页码 / 多选动作栏起点
+constexpr lv_coord_t kQuietShelfPageH = 880;        // 每页滚动高度：3 行网格 / 8 行列表（286..1166）
+constexpr lv_coord_t kQuietShelfContentH = kQuietShelfPageH; // 可滚动视口高度
+constexpr lv_coord_t kQuietShelfFooterTop = 1128;   // 底部多选动作栏 / 进度条槽起点
+constexpr lv_coord_t kQuietShelfProgressTop = 1184; // 底部滚动进度条屏幕 y
 
 /** @brief 退出阅读主题的书架搜索、返回父目录或离开根目录。 */
 void NavigateBackFromShelf();

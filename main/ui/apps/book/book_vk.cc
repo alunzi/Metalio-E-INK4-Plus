@@ -33,6 +33,7 @@
 #include "ui/apps/book/shelf/book_bookshelf.h"
 #include "ui/apps/book/shelf/book_home.h"
 #include "ui/apps/book/shelf/book_shelf_ops.h"
+#include "ui/apps/book/shelf/book_shelf_weread.h"
 #include "ui/apps/standby/standby_screen.h"
 #include "ui/common/runtime/input/vk_key_handler.h"
 #include "ui/common/runtime/input/vk_page_repeat.h"
@@ -121,6 +122,9 @@ bool BookScreen::OnVkKeyLongPress(const char* key_name) {
 }
 
 bool BookScreen::OnPageKey(const char* key_name, bool long_press) {
+    if (WereadUiOverlayActive()) {
+        return true;  // 弹层打开时翻页键/音量键不翻下层书架
+    }
     const char* screen = VkKey_ActiveScreen();
     auto& st = Book_State();
     const bool shelf = std::strcmp(screen, kScreenBookshelf) == 0;
@@ -145,6 +149,19 @@ bool BookScreen::OnPageKey(const char* key_name, bool long_press) {
 
 bool BookScreen::OnVkKey(const char* key_name) {
     if (key_name == nullptr) {
+        return true;
+    }
+    if (WereadUiOverlayActive()) {
+        // 弹层打开时，返回键/返回手势先关弹层（书城优先翻页），不再退出书架回到阅读页
+        if (std::strcmp(key_name, "vk_prev") == 0) {
+            if (!WereadUiStorePrevPage()) {
+                WereadUiCloseOverlay();
+            }
+        } else if (std::strcmp(key_name, "vk_home") == 0) {
+            WereadUiCloseOverlay();
+        } else if (std::strcmp(key_name, "vk_next") == 0) {
+            WereadUiStoreNextPage();
+        }
         return true;
     }
     const char* screen = VkKey_ActiveScreen();
@@ -261,6 +278,20 @@ bool BookScreen::OnVkKey(const char* key_name) {
 
     if (std::strcmp(screen, kScreenBookshelf) == 0) {
         const bool previous = std::strcmp(key_name, "vk_prev") == 0;
+        if (!st.shelf.reading_layout && !st.shelf.shelf_multi && !ShelfDeleteBusy()) {
+            if (previous) {
+                if (WereadShelfPageIndex() > 0) {
+                    WereadShelfTurnPage(-1);
+                } else {
+                    NavigateBackFromShelf();
+                }
+            } else if (std::strcmp(key_name, "vk_next") == 0) {
+                WereadShelfTurnPage(1);
+            } else if (std::strcmp(key_name, "vk_home") == 0) {
+                NavigateBackFromShelf();
+            }
+            return true;
+        }
         if (previous && (st.shelf.list_page > 0 || st.shelf.shelf_multi || ShelfDeleteBusy())) {
             BookPageRepeatStep(-1);
         } else if (previous || std::strcmp(key_name, "vk_home") == 0) {
@@ -394,13 +425,22 @@ void RequestOpenAssistantFromBook() {
 bool BookPageRepeatStep(int page_delta) {
     const char* screen = VkKey_ActiveScreen();
     auto& st = Book_State();
-    if (page_delta == 0) {
+    if (page_delta == 0 || WereadUiOverlayActive()) {
         return false;
     }
 
     if (std::strcmp(screen, kScreenBookshelf) == 0) {
         if (ShelfDeleteBusy() || st.reader.opening.load()) {
             return false;
+        }
+        if (!st.shelf.reading_layout && !st.shelf.shelf_multi) {
+            const int before = WereadShelfPageIndex();
+            WereadShelfTurnPage(page_delta);
+            const int after = WereadShelfPageIndex();
+            if (after == before) {
+                return false;
+            }
+            return page_delta < 0 ? after > 0 : after + 1 < WereadShelfPageCount();
         }
         // 恢复书架时目录计数可能尚未就绪，已知的当前页仍可逐页向前翻。
         const int last = std::max(st.shelf.list_page, Book_ListPageCount() - 1);

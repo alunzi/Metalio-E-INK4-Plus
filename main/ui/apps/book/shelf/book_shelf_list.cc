@@ -28,6 +28,8 @@
 #include "ui/apps/book/shelf/book_bookshelf.h"
 #include "ui/apps/book/reader/book_open_worker.h"
 #include "ui/apps/book/shelf/book_shelf_ops.h"
+#include "ui/apps/book/shelf/book_shelf_weread.h"
+#include "ui/apps/book/book_nav.h"
 #include "ui/common/widgets/screen_common.h"
 #include "ui/common/widgets/screen_options.h"
 #include "ui/common/drawing/font/ui_fonts.h"
@@ -164,6 +166,29 @@ void UpdateShelfQuietMeta() {
     if (shelf.reading_layout || !shelf.list_scr) {
         return;
     }
+    if (shelf.source_tab == 1) {
+        if (shelf.shelf_meta_label && lv_obj_is_valid(shelf.shelf_meta_label)) {
+            if (shelf.shelf_multi) {
+                lv_label_set_text_fmt(shelf.shelf_meta_label, LangString_BOOK_SHELF_SELECTED_ITEMS_FMT,
+                                      ShelfSelectedCount());
+            } else {
+                int local = 0;
+                for (const auto& book : shelf.weread_books) {
+                    local += book.local ? 1 : 0;
+                }
+                const int total = static_cast<int>(shelf.weread_books.size());
+                if (total == 0) {
+                    lv_label_set_text(shelf.shelf_meta_label, "微信读书书架");
+                } else {
+                    lv_label_set_text_fmt(shelf.shelf_meta_label, "已缓存 %d / 共 %d 本", local, total);
+                }
+            }
+        }
+        if (shelf.shelf_manage_btn && lv_obj_is_valid(shelf.shelf_manage_btn)) {
+            lv_obj_set_flag(shelf.shelf_manage_btn, LV_OBJ_FLAG_HIDDEN, true);
+        }
+        return;
+    }
     if (shelf.shelf_meta_label && lv_obj_is_valid(shelf.shelf_meta_label)) {
         if (shelf.shelf_multi) {
             lv_label_set_text_fmt(shelf.shelf_meta_label, LangString_BOOK_SHELF_SELECTED_ITEMS_FMT,
@@ -235,6 +260,7 @@ static void ShelfDirectoryTick(lv_timer_t*) {
         st.shelf.directory_failed = !result.ok;
         st.shelf.directory_error = result.error;
         st.shelf.loaded_page = result.page;
+        WereadUiApplySortToLocal();
         RebuildBookLibrary();
         if (!result.ok) {
             if (st.shelf.reading_layout && st.shelf.list_footer) {
@@ -340,6 +366,10 @@ void ShelfReloadAndRenderAsync(void* /*user_data*/) {
 
 void ApplyShelfListPageSize() {
     auto& st = Book_State();
+    if (!st.shelf.reading_layout) {
+        st.shelf.list_page_size = 120;
+        return;
+    }
     int rows = 1;
     const lv_coord_t pitch = st.shelf.reading_layout ? kShelfListRowH : kQuietShelfListPitch;
     if (st.shelf.shelf_content_h > 0 && pitch > 0) {
@@ -482,29 +512,31 @@ static lv_obj_t* CreateQuietListIcon(lv_obj_t* row, bool is_folder) {
 
 static void RenderQuietShelfListRows() {
     auto& st = Book_State();
-    lv_obj_set_style_layout(st.shelf.list_body, LV_LAYOUT_NONE, 0);
-    lv_obj_set_style_pad_all(st.shelf.list_body, 0, 0);
     Book_ClampListPage();
     lv_obj_clean(st.shelf.list_body);
     st.shelf.shelf_covers.clear();
-    Book_DisableScroll(st.shelf.list_body);
 
     if (st.shelf.shelf_entries.empty()) {
+        Book_DisableScroll(st.shelf.list_body);
         Book_ShowMessage(st.shelf.list_body,
                          st.shelf.shelf_query.empty() ? LangString_BOOK_FOLDER_EMPTY : LangString_BOOK_SEARCH_EMPTY,
                          Book_ListFont());
         RefreshShelfFooterMode();
+        WereadUiResetScrollPages();
         return;
     }
 
     const lv_font_t* f30 = UiFont(UiFontRole::Body);
     const lv_font_t* f25 = UiFont(UiFontRole::Caption);
     const int end = std::min(st.shelf.list_page_size, static_cast<int>(st.shelf.shelf_entries.size()));
+    const int page_rows = std::max(1, static_cast<int>(kQuietShelfPageH / kQuietShelfListPitch));
+    const int pages = std::max(1, (end + page_rows - 1) / page_rows);
+    lv_obj_t* content = WereadUiPrepareScrollContent(pages);
     for (int i = 0; i < end; ++i) {
         const auto& ent = st.shelf.shelf_entries[static_cast<size_t>(i)];
         const bool is_folder = ent.kind == BookDirEntry::Kind::kFolder;
 
-        auto* row = lv_obj_create(st.shelf.list_body);
+        auto* row = lv_obj_create(content != nullptr ? content : st.shelf.list_body);
         lv_obj_remove_style_all(row);
         lv_obj_set_size(row, kQuietShelfW, kQuietShelfListPitch);
         lv_obj_set_pos(row, 0, i * kQuietShelfListPitch);
@@ -581,6 +613,7 @@ static void RenderQuietShelfListRows() {
                             reinterpret_cast<void*>(static_cast<intptr_t>(i)));
     }
     RefreshShelfFooterMode();
+    WereadUiUpdateProgress();
 }
 
 void RenderBookshelfListPage() {

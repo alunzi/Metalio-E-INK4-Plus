@@ -127,11 +127,23 @@ static void PatchShelfVisibleCheckMarks() {
         return;
     }
     const bool list = shelf.shelf_view == kBookReaderShelfViewList;
-    const uint32_t rows = lv_obj_get_child_count(shelf.list_body);
+    lv_obj_t* host = shelf.list_body;
+    // 滚动模式：list_body 下只有一层固定高度的内容容器，实际行在它里面。
+    if (lv_obj_get_child_count(host) == 1) {
+        lv_obj_t* only = lv_obj_get_child(host, 0);
+        if (only != nullptr && !lv_obj_has_flag(only, LV_OBJ_FLAG_CLICKABLE) && lv_obj_get_child_count(only) > 0) {
+            host = only;
+        }
+    }
+    const uint32_t rows = lv_obj_get_child_count(host);
     for (uint32_t i = 0; i < rows; ++i) {
-        auto* row = lv_obj_get_child(shelf.list_body, i);
+        auto* row = lv_obj_get_child(host, i);
         if (list) {
             PatchShelfCellSelection(row, true);
+            continue;
+        }
+        if (lv_obj_has_flag(row, LV_OBJ_FLAG_CLICKABLE)) {
+            PatchShelfCellSelection(row, false);
             continue;
         }
         const uint32_t count = lv_obj_get_child_count(row);
@@ -157,9 +169,12 @@ void RefreshShelfFooterMode() {
     if (st.shelf.reading_layout) {
         RefreshShelfViewToggleUi();
     } else {
-        // 普通主题：多选时隐藏页码，底部只留居中的「取消 · 全选 · 删除」下划线动作栏
+        // 普通主题：页码已由底部滚动进度条替代；多选时隐藏进度条，只留居中的「取消 · 全选 · 删除」动作栏
         if (st.shelf.list_footer && lv_obj_is_valid(st.shelf.list_footer)) {
-            lv_obj_set_flag(st.shelf.list_footer, LV_OBJ_FLAG_HIDDEN, multi);
+            lv_obj_set_flag(st.shelf.list_footer, LV_OBJ_FLAG_HIDDEN, true);
+        }
+        if (st.shelf.shelf_progress_track && lv_obj_is_valid(st.shelf.shelf_progress_track)) {
+            lv_obj_set_flag(st.shelf.shelf_progress_track, LV_OBJ_FLAG_HIDDEN, multi);
         }
         if (multi && st.shelf.multi_bar && lv_obj_is_valid(st.shelf.multi_bar)) {
             lv_obj_set_size(st.shelf.multi_bar, kQuietShelfW, 64);

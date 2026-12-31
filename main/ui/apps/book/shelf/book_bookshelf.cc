@@ -37,6 +37,7 @@
 #include "ui/apps/book/settings/book_settings_sheet.h"
 #include "ui/apps/book/settings/book_ttf_panel.h"
 #include "ui/apps/book/shelf/book_home.h"
+#include "ui/apps/book/shelf/book_shelf_weread.h"
 #include "ui/apps/book/shelf/book_shelf_ops.h"
 #include "ui/common/widgets/screen_layout.h"
 #include "ui/common/widgets/screen_breadcrumb.h"
@@ -76,10 +77,10 @@ void UpdateShelfTitleLabel() {
         std::snprintf(selected, sizeof(selected), LangString_BOOK_SELECTED_FMT, ShelfSelectedCount());
         s_breadcrumb.Update(kDefaultBooksDir, selected, kDefaultBooksDir);
     } else if (!show_path) {
-        const char* title = shelf.reading_layout ? LangString_READING_SHELF : LangString_BOOK_SHELF_TITLE;
+        const char* title = shelf.reading_layout ? LangString_READING_SHELF : "书架";
         s_breadcrumb.Update(kDefaultBooksDir, title, kDefaultBooksDir);
     } else {
-        s_breadcrumb.Update(kDefaultBooksDir, shelf.reading_layout ? "~" : LangString_BOOK_SHELF_TITLE, shelf.shelf_dir);
+        s_breadcrumb.Update(kDefaultBooksDir, shelf.reading_layout ? "~" : "书架", shelf.shelf_dir);
     }
 }
 
@@ -97,6 +98,11 @@ static void ApplyShelfSearch(const char* query) {
     }
     st.shelf.shelf_query = query;
     st.shelf.list_page = st.shelf.reading_layout && st.shelf.shelf_query.empty() ? st.shelf.page_before_search : 0;
+    if (st.shelf.source_tab == 1 && !st.shelf.reading_layout) {
+        CancelListCoverFill();
+        RebuildBookLibrary();
+        return;
+    }
     CancelShelfDirectory();
     ReloadShelfDirListing();
     RequestRenderBookLibrary();
@@ -185,6 +191,7 @@ lv_obj_t* CreateBookshelfScreen() {
             auto& s = Book_State();
             const auto* tgt = static_cast<lv_obj_t*>(lv_event_get_target(e));
             if (s.shelf.list_scr == tgt) {
+                WereadUiOnScreenDeleted();
                 CancelShelfDirectory();
                 CancelListCoverFill();
                 s.shelf.list_scr = nullptr;
@@ -370,58 +377,12 @@ lv_obj_t* CreateBookshelfScreen() {
         s_breadcrumb.Create(header, NavigateShelfPath);
         lv_obj_update_layout(header);
 
-        // 右上「封面 / 列表」纯文字切换 + 50×3 激活下划线，无外框无分隔竖线
-        auto* toggle = lv_obj_create(body);
-        lv_obj_remove_style_all(toggle);
-        lv_obj_set_size(toggle, 160, 48);
-        lv_obj_set_pos(toggle, 488, 72 - status.height);
-        lv_obj_set_style_layout(toggle, LV_LAYOUT_NONE, 0);
-        Book_DisableScroll(toggle);
-        lv_obj_clear_flag(toggle, LV_OBJ_FLAG_CLICKABLE);
-
+        // 右上视图/排序图标、第二行「本机/微信读书」Tab、同步按钮与底部进度条由 WereadUiSetupQuietChrome 创建
         const lv_font_t* f25 = UiFont(UiFontRole::Caption);
-        auto make_quiet_view_btn = [&](const char* text, lv_coord_t x, lv_event_cb_t cb) {
-            auto* btn = lv_obj_create(toggle);
-            lv_obj_remove_style_all(btn);
-            lv_obj_set_size(btn, 76, 40);
-            lv_obj_set_pos(btn, x, 0);
-            lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
-            lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-            Book_DisableScroll(btn);
-            HapticAttachClick(btn);
-            lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, nullptr);
-            auto* label = lv_label_create(btn);
-            lv_obj_remove_style_all(label);
-            lv_obj_set_size(label, 76, f25->line_height);
-            lv_obj_set_pos(label, 0, (40 - f25->line_height) / 2);
-            lv_label_set_text(label, text);
-            lv_obj_set_style_text_font(label, f25, 0);
-            lv_obj_set_style_text_color(label, UiColorForeground(), 0);
-            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
-            return btn;
-        };
-        st.shelf.shelf_view_cover_btn = make_quiet_view_btn(LangString_BOOK_VIEW_COVER, 0, OnShelfViewCoverClicked);
-        st.shelf.shelf_view_list_btn = make_quiet_view_btn(LangString_BOOK_VIEW_LIST, 84, OnShelfViewListClicked);
-
-        auto make_ul = [&](lv_coord_t x) {
-            auto* bar = lv_obj_create(toggle);
-            lv_obj_remove_style_all(bar);
-            lv_obj_set_size(bar, 50, 3);
-            lv_obj_set_pos(bar, x, 43); // 屏幕 y = 72 + 43 = 115
-            lv_obj_set_style_bg_color(bar, UiColorForeground(), 0);
-            lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-            lv_obj_set_style_radius(bar, 1, 0);
-            lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
-            Book_DisableScroll(bar);
-            return bar;
-        };
-        st.shelf.shelf_cover_ul = make_ul(13);   // 屏幕 x = 488 + 13 = 501
-        st.shelf.shelf_list_ul = make_ul(97);    // 屏幕 x = 488 + 97 = 585
 
         auto* search = s_search.Create(body, kQuietShelfW, f25, LangString_BOOK_SEARCH_HINT,
                                        st.shelf.shelf_query.c_str(), ApplyShelfSearch, CanEditShelfSearch, 80, nullptr);
-        lv_obj_set_pos(search, kQuietShelfMx, 128 - status.height);
+        lv_obj_set_pos(search, kQuietShelfMx, kQuietShelfSearchTop - status.height);
         lv_obj_set_size(search, kQuietShelfW, 48);
         lv_obj_set_style_radius(search, 12, 0);
         lv_obj_set_style_border_width(search, 2, 0);
@@ -436,7 +397,7 @@ lv_obj_t* CreateBookshelfScreen() {
         st.shelf.shelf_meta_label = lv_label_create(body);
         lv_obj_remove_style_all(st.shelf.shelf_meta_label);
         lv_obj_set_size(st.shelf.shelf_meta_label, 340, f25->line_height);
-        lv_obj_set_pos(st.shelf.shelf_meta_label, 32, 190 - status.height);
+        lv_obj_set_pos(st.shelf.shelf_meta_label, 32, kQuietShelfMetaTop - status.height);
         lv_obj_set_style_text_font(st.shelf.shelf_meta_label, f25, 0);
         lv_obj_set_style_text_color(st.shelf.shelf_meta_label, UiColorForeground(), 0);
         lv_obj_set_style_text_align(st.shelf.shelf_meta_label, LV_TEXT_ALIGN_LEFT, 0);
@@ -446,7 +407,7 @@ lv_obj_t* CreateBookshelfScreen() {
         st.shelf.shelf_manage_btn = lv_obj_create(body);
         lv_obj_remove_style_all(st.shelf.shelf_manage_btn);
         lv_obj_set_size(st.shelf.shelf_manage_btn, 220, 44);
-        lv_obj_set_pos(st.shelf.shelf_manage_btn, 428, 183 - status.height); // 右缘 648；内部 label y=7 → 屏幕 190
+        lv_obj_set_pos(st.shelf.shelf_manage_btn, 428, kQuietShelfMetaTop - 7 - status.height);
         lv_obj_set_style_bg_opa(st.shelf.shelf_manage_btn, LV_OPA_TRANSP, 0);
         lv_obj_add_flag(st.shelf.shelf_manage_btn, LV_OBJ_FLAG_CLICKABLE);
         Book_DisableScroll(st.shelf.shelf_manage_btn);
@@ -467,7 +428,11 @@ lv_obj_t* CreateBookshelfScreen() {
         lv_obj_set_size(list_body, kQuietShelfW, kQuietShelfContentH);
         lv_obj_set_pos(list_body, kQuietShelfMx, kQuietShelfGridTop - status.height);
         lv_obj_set_style_layout(list_body, LV_LAYOUT_NONE, 0);
-        Book_DisableScroll(list_body);
+        lv_obj_set_style_pad_all(list_body, 0, 0);
+        lv_obj_set_style_bg_opa(list_body, LV_OPA_TRANSP, 0);
+        lv_obj_add_flag(list_body, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(list_body, LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(list_body, LV_SCROLLBAR_MODE_OFF);
         st.shelf.list_body = list_body;
         st.shelf.shelf_content_h = kQuietShelfContentH;
         st.shelf.shelf_cover_h = kQuietShelfCoverH;
@@ -486,20 +451,27 @@ lv_obj_t* CreateBookshelfScreen() {
         lv_label_set_text(page_lbl, "01 / 01");
         Book_DisableScroll(page_lbl);
         lv_obj_clear_flag(page_lbl, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(page_lbl, LV_OBJ_FLAG_HIDDEN);
         st.shelf.list_footer = page_lbl;
 
         st.shelf.multi_bar = ScreenCreateMultiSelectBar(foot, f25, OnShelfMultiCancel,
                                                        OnShelfMultiSelectAll, OnShelfMultiRemove);
         lv_obj_set_size(st.shelf.multi_bar, kQuietShelfW, 64);
         lv_obj_align(st.shelf.multi_bar, LV_ALIGN_TOP_LEFT, kQuietShelfMx, 0);
+
+        WereadUiSetupQuietChrome(body, foot, status.height);
     }
 
-    if (st.shelf.shelf_view == kBookReaderShelfViewList) {
+    if (!st.shelf.reading_layout) {
+        // 静读主题改为上下滚动：一次取足条目（上限 120），不再按 9 条分页
+        st.shelf.list_page_size = 120;
+    } else if (st.shelf.shelf_view == kBookReaderShelfViewList) {
         ApplyShelfListPageSize();
     } else {
         st.shelf.list_page_size = kShelfCols * kShelfRows;
     }
     RefreshShelfViewToggleUi();
+    WereadUiRefreshChrome();
     UpdateShelfTitleLabel();
     UpdateShelfQuietMeta();
 
@@ -523,6 +495,10 @@ bool RenderBookshelfPage() {
     if (!st.shelf.list_body) {
         return false;
     }
+    if (st.shelf.source_tab == 1 && !st.shelf.reading_layout) {
+        WereadRenderShelfPage();
+        return true;
+    }
     if (!EnsureShelfDirectoryPage() && st.shelf.directory_loading && !st.shelf.shelf_entries.empty() &&
         esp_timer_get_time() - st.shelf.directory_requested_us < 180000) {
         return false;
@@ -544,7 +520,9 @@ bool RenderBookshelfPage() {
     Book_ClampListPage();
     lv_obj_clean(st.shelf.list_body);
     st.shelf.shelf_covers.clear();
-    Book_DisableScroll(st.shelf.list_body);
+    if (reading) {
+        Book_DisableScroll(st.shelf.list_body);
+    }
 
     if (st.shelf.books.empty()) {
         Book_ShowMessage(st.shelf.list_body,
@@ -556,13 +534,14 @@ bool RenderBookshelfPage() {
     }
 
     if (!reading) {
-        // 「留白·静读」3×3 固定网格：行 y = 0/292/584（屏幕 228/520/812），列 x = 0/212/424（屏幕格左缘 32/244/456）
-        lv_obj_set_style_layout(st.shelf.list_body, LV_LAYOUT_NONE, 0);
-        lv_obj_set_style_pad_all(st.shelf.list_body, 0, 0);
+        // 「留白·静读」3 列网格：按 3 行整页翻动，底部进度条按页填充
         const int end = std::min(st.shelf.list_page_size, static_cast<int>(st.shelf.books.size()));
+        const int rows = (end + kShelfCols - 1) / kShelfCols;
+        const int pages = std::max(1, (rows + kShelfRows - 1) / kShelfRows);
+        lv_obj_t* content = WereadUiPrepareScrollContent(pages);
         for (int row_start = 0; row_start < end; row_start += kShelfCols) {
             const lv_coord_t row_y = (row_start / kShelfCols) * kQuietShelfPitchY;
-            auto* row = lv_obj_create(st.shelf.list_body);
+            auto* row = lv_obj_create(content != nullptr ? content : st.shelf.list_body);
             lv_obj_remove_style_all(row);
             lv_obj_set_size(row, kQuietShelfW, kQuietShelfCellH);
             lv_obj_set_pos(row, 0, row_y);
@@ -579,6 +558,7 @@ bool RenderBookshelfPage() {
             }
         }
         RefreshShelfFooterMode();
+        WereadUiUpdateProgress();
         return true;
     }
 

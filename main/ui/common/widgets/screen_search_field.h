@@ -33,6 +33,9 @@ public:
     /** @brief 取消当前编辑并更新显示的关键词，不触发搜索。 */
     void SetQuery(const char* query);
 
+    /** @brief 父容器即将销毁时调用：只清空内部指针，不删除对象（随后由父容器统一销毁）。 */
+    void Detach();
+
 private:
     void Open();
     void Close(bool apply);

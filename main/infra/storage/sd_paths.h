@@ -128,6 +128,11 @@ static inline size_t SdUtf8PrefixLength(const char* text, size_t max_bytes) {
 #define SD_PATH_COREDUMP SD_PATH_LOGS "/metalio_coredump.elf"
 
 #define SD_PATH_BOOKS SD_APP_ROOT "/books"                         // 电子书
+#define SD_PATH_WEREAD SD_APP_ROOT "/weread"                       // 微信读书缓存根目录（NAS 为源）
+#define SD_PATH_WEREAD_BOOKS SD_PATH_WEREAD "/books"               // 微信读书 EPUB 缓存
+#define SD_PATH_WEREAD_COVERS SD_PATH_WEREAD "/covers"             // 微信读书封面缓存
+#define SD_PATH_WEREAD_SHELF SD_PATH_WEREAD "/shelf.json"          // 微信读书书架元数据缓存
+#define SD_PATH_WEREAD_TEMP SD_PATH_WEREAD "/temp"                 // 微信读书下载临时文件
 #define SD_PATH_FONTS SD_APP_ROOT "/fonts"                         // 阅读 .ef 与扩展 .fontpack 字体
 #define SD_PATH_FONTS_IME SD_APP_ROOT "/fonts_ime"                 // 输入法语言资源
 #define SD_PATH_IME_ZH_CN SD_PATH_FONTS_IME "/zh-CN"              // 中文输入法资源

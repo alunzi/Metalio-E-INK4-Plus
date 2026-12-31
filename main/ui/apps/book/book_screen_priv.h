@@ -11,6 +11,7 @@
 #include "business/reader/book_library.h"
 #include "business/reader/book_session.h"
 #include "business/reader/reader_types.h"
+#include "business/weread/weread_service.h"
 #include "ui/apps/book/cover/book_cover_geometry.h"
 #include "business/reader/book_reader_prefs.h"
 #include "ui/common/drawing/ui_scale.h"
@@ -74,6 +75,91 @@ struct BookUiState {
         lv_obj_t* shelf_meta_label = nullptr; // 普通主题书架元信息行左侧数量/已选提示
         lv_obj_t* shelf_cover_ul = nullptr;   // 普通主题「封面」激活下划线
         lv_obj_t* shelf_list_ul = nullptr;    // 普通主题「列表」激活下划线
+
+        // 微信读书 / 新书架交互（静读主题）
+        int source_tab = 0;                    // 0=本机 1=微信读书
+        int shelf_sort = 0;                    // 0 最近阅读 1 最近加入 2 书名 3 作者
+        lv_obj_t* tab_local_btn = nullptr;
+        lv_obj_t* tab_weread_btn = nullptr;
+        lv_obj_t* tab_local_ul = nullptr;
+        lv_obj_t* tab_weread_ul = nullptr;
+        lv_obj_t* sort_btn = nullptr;
+        lv_obj_t* sort_popup = nullptr;
+        lv_obj_t* shelf_sync_btn = nullptr;
+        lv_obj_t* shelf_sync_label = nullptr;
+        lv_obj_t* shelf_progress_track = nullptr;
+        lv_obj_t* shelf_progress_fill = nullptr;
+        lv_obj_t* weread_overlay = nullptr;
+        lv_obj_t* weread_sheet = nullptr;
+        lv_timer_t* weread_timer = nullptr;
+        std::vector<WereadBook> weread_books;
+        struct WereadStatusIcon {
+            lv_obj_t* wrap = nullptr;       // 列表行尾容器（网格不使用）
+            lv_obj_t* cloud = nullptr;      // 云图标容器
+            lv_obj_t* halo = nullptr;       // 白色轮廓层
+            lv_obj_t* ink = nullptr;        // 黑色图形层
+            lv_obj_t* circle = nullptr;     // 白色圆形状态底盘（准备/下载/暂停）
+            lv_obj_t* ring = nullptr;       // 圆内进度环
+            lv_obj_t* dots = nullptr;       // 准备中三点
+            lv_obj_t* bars = nullptr;       // 暂停双竖线
+            lv_obj_t* pct = nullptr;        // 列表状态文字
+            lv_obj_t* track = nullptr;      // 网格封面底边细进度线
+            lv_obj_t* track_fill = nullptr;
+            std::string book_id;
+            bool local = false;
+            bool grid = false;
+        };
+        std::vector<WereadStatusIcon> weread_status_icons;
+
+        // 书城（微信读书 Tab 内的全屏页面）
+        bool store_open = false;
+        lv_obj_t* store_overlay = nullptr;   // 等同 shelf.weread_overlay
+        lv_obj_t* store_body = nullptr;      // 列表滚动容器（整页吸附）
+        lv_obj_t* store_status = nullptr;    // 空态/错误/加载文本
+        lv_obj_t* store_tabs_row = nullptr;  // 顶部频道胶囊行
+        lv_obj_t* store_progress_track = nullptr;
+        lv_obj_t* store_progress_fill = nullptr;
+        lv_obj_t* store_detail = nullptr;    // 书籍详情全屏层
+        lv_obj_t* store_detail_cover = nullptr;  // 详情页封面宿主（封面晚到时就地填充）
+        std::string store_detail_cover_id;
+        bool store_detail_cover_filled = false;
+        int store_detail_index = -1;
+        lv_obj_t* store_search_btn = nullptr;   // 书城页搜索条（点击进搜索页）
+        lv_obj_t* store_search_label = nullptr;
+        lv_obj_t* store_mic_btn = nullptr;
+        lv_obj_t* store_search_overlay = nullptr;
+        lv_obj_t* store_hot_wrap = nullptr;
+        lv_obj_t* store_recent_wrap = nullptr;
+        lv_obj_t* store_voice_overlay = nullptr;  // 语音搜索全屏层
+        lv_obj_t* store_voice_title = nullptr;
+        lv_obj_t* store_voice_done_btn = nullptr;
+        lv_obj_t* store_phone_sheet = nullptr;    // 手机扫码搜索 Sheet
+        lv_obj_t* store_phone_qr = nullptr;
+        lv_obj_t* store_phone_hint = nullptr;
+        lv_obj_t* store_phone_url = nullptr;
+        lv_obj_t* store_more_sheet = nullptr;     // 「更多频道」Sheet
+        std::string store_phone_painted_url;
+        std::string store_channel = "all";
+        std::string store_keyword;
+        uint32_t store_rev_seen = 0;
+        uint32_t store_channels_rev_seen = 0;
+        uint32_t store_hot_rev_seen = 0;
+        uint32_t store_shelf_add_rev_seen = 0;
+        uint32_t store_cover_rev_seen = 0;
+        std::vector<WereadStoreBook> store_books;
+        std::vector<WereadStoreChannel> store_channels;
+        std::vector<WereadStoreChannel> store_rankings;
+        std::vector<WereadStoreChannel> store_categories;
+        std::vector<std::string> store_hot_words;
+        std::vector<std::unique_ptr<RasterImage>> store_covers;
+        std::vector<lv_obj_t*> store_cover_hosts;   // 列表每行封面宿主（与 store_books 对齐）
+        std::vector<uint8_t> store_cover_pending;   // 该行封面已排队/已填充
+        uint32_t store_cover_done_seen = 0;
+        RasterImage weread_sheet_cover;  // 云端书详情 Sheet 封面像素
+        lv_obj_t* weread_sheet_progress_track = nullptr;
+        lv_obj_t* weread_sheet_progress_fill = nullptr;
+        lv_obj_t* weread_sheet_state_label = nullptr;
+        std::string weread_sheet_book_id;
 
         enum class NavRoot : uint8_t { kHome = 0, kShelf };
         NavRoot back_root = NavRoot::kHome;

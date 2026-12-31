@@ -123,9 +123,10 @@ async def checklist_reopen(item_id: str) -> JSONResponse:
     return JSONResponse({"code": 0, "msg": ""})
 
 
-_VOICE_TODO_PROMPT = """你是待办提取助手。把用户说的话整理成一条待办，只输出一个 JSON 对象：
+_VOICE_TODO_PROMPT = """你是待办提取助手。输入是语音识别文本，把用户说的话整理成一条待办，只输出一个 JSON 对象：
 {"title": "待办内容（去掉提醒我、帮我记一下等口头语，保留事项本身）", "planDate": "今天/明天/后天/YYYY-MM-DD，没有就空字符串", "planTime": "HH:MM，没有就空字符串"}
-只根据用户说的话提取，不要编造；title 要简短明确。"""
+输入可能有同音错别字，请结合日常常识和上下文先纠正明显识别错误再提取，例如「月度器」应为「阅读器」、「代办」应为「待办」，「闹钟」不等于「脑中」；不确定时保留原话，不要编造。
+只根据用户说的话提取；title 要简短明确，通常不超过 20 个字。"""
 
 
 def _wav_bytes_to_pcm16(data: bytes) -> bytes:

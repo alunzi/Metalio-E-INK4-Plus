@@ -37,8 +37,8 @@ static constexpr const char* kMpTag = "MpUi";
 // 版式常量（屏幕坐标；overlay 以状态栏底边为原点，统一经 Y() 换算）
 static constexpr lv_coord_t kMx = 32;
 static constexpr lv_coord_t kContentW = 616;
-static constexpr lv_coord_t kHeadTop = 68;
-static constexpr lv_coord_t kHeadH = 46;
+static constexpr lv_coord_t kHeadTop = 70;  // 与书架页头一致：返回 24,70 44×44，标题中心线 y=92
+static constexpr lv_coord_t kHeadH = 44;
 static constexpr lv_coord_t kRowsBottom = 1146;  // 列表滚动区下沿（进度条 1172 之上）
 static constexpr lv_coord_t kProgressTop = 1172;
 static constexpr lv_coord_t kAccountRowH = 140;
@@ -309,6 +309,18 @@ static lv_obj_t* CreateLabel(lv_obj_t* parent, const char* text, const lv_font_t
     lv_label_set_text(label, text != nullptr ? text : "");
     lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
     return label;
+}
+
+// 页头文字按字体行高在 44px 页头槽内垂直居中（与书架面包屑同一水平线）
+static void CenterHeaderLabel(lv_obj_t* label, const lv_font_t* font, lv_coord_t x, lv_coord_t w,
+                              lv_text_align_t align = LV_TEXT_ALIGN_LEFT) {
+    if (label == nullptr || !lv_obj_is_valid(label)) {
+        return;
+    }
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_style_text_align(label, align, 0);
+    lv_obj_set_size(label, w, font->line_height);
+    lv_obj_set_pos(label, x, kHeadTop - StatusH() + (kHeadH - font->line_height) / 2);
 }
 
 // 自动换行标签（宽度撑满父容器，高度随内容）
@@ -728,16 +740,18 @@ static lv_obj_t* CreateOverlayShell() {
 
     s_ui.header_back = ScreenCreateBackButton(overlay, OnOverlayBackClicked);
     lv_obj_set_size(s_ui.header_back, kHeadH, kHeadH);
-    lv_obj_set_pos(s_ui.header_back, 22, kHeadTop - sh);
+    lv_obj_set_pos(s_ui.header_back, 24, kHeadTop - sh);
 
-    s_ui.header_title = CreateLabel(overlay, "", FLargeEmph(), 74, kHeadTop - sh, 420, kHeadH);
+    s_ui.header_title = CreateLabel(overlay, "", FLargeEmph(), 76, kHeadTop - sh, 420, kHeadH);
+    CenterHeaderLabel(s_ui.header_title, FLargeEmph(), 76, 420);
     s_ui.header_right = CreateLabel(overlay, "", FCaption(), 380, kHeadTop - sh, 276, kHeadH, LV_TEXT_ALIGN_RIGHT);
+    CenterHeaderLabel(s_ui.header_right, FCaption(), 380, 276, LV_TEXT_ALIGN_RIGHT);
 
     // 右上「刷新」（仅文章列表页）：FontAwesome 图标 + 文案，右缘对齐内容右边 656
     lv_obj_t* rbtn = lv_obj_create(overlay);
     lv_obj_remove_style_all(rbtn);
     lv_obj_set_pos(rbtn, kMx + kContentW - 150, kHeadTop - sh - 4);
-    lv_obj_set_size(rbtn, 150, kHeadH + 8);
+    lv_obj_set_size(rbtn, 150, kHeadH + 8);  // 66..118，中心 y=92 与返回键/标题同一水平线
     lv_obj_set_style_bg_opa(rbtn, LV_OPA_TRANSP, 0);
     lv_obj_set_flex_flow(rbtn, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(rbtn, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -768,7 +782,7 @@ static void UpdateOverlayHeader() {
     }
     if (s_ui.view == 1) {
         const char* name = s_ui.list && s_ui.list->name[0] != '\0' ? s_ui.list->name : s_ui.mp_name.c_str();
-        lv_obj_set_style_text_font(s_ui.header_title, FLargeEmph(), 0);
+        CenterHeaderLabel(s_ui.header_title, FLargeEmph(), 76, 420);
         lv_label_set_text(s_ui.header_title, name);
         lv_label_set_text(s_ui.header_right, "");
         if (s_ui.refresh_btn != nullptr) {
@@ -778,11 +792,12 @@ static void UpdateOverlayHeader() {
             lv_label_set_text(s_ui.refresh_lbl, s_ui.articles_req != nullptr ? "刷新中…" : "刷新");
         }
     } else {
-        lv_obj_set_style_text_font(s_ui.header_title, FCaption(), 0);
+        CenterHeaderLabel(s_ui.header_title, FCaption(), 76, 420);
         lv_label_set_text(s_ui.header_title, "返回");
         const char* name = s_ui.content && !s_ui.content->mp_name.empty()
                                ? s_ui.content->mp_name.c_str()
                                : s_ui.article_mp_name.c_str();
+        CenterHeaderLabel(s_ui.header_right, FCaption(), 380, 276, LV_TEXT_ALIGN_RIGHT);
         lv_label_set_text(s_ui.header_right, name);
         if (s_ui.refresh_btn != nullptr) {
             lv_obj_add_flag(s_ui.refresh_btn, LV_OBJ_FLAG_HIDDEN);

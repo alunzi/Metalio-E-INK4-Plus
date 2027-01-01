@@ -1210,7 +1210,8 @@ void CreateWereadGridCell(lv_obj_t* content, const WereadBook& book, const BookI
                           const WereadTransferSnapshot& ts) {
     lv_obj_t* cell = lv_obj_create(content);
     lv_obj_remove_style_all(cell);
-    lv_obj_set_size(cell, kQuietShelfCellW, kQuietShelfCellH);
+    // 用行距作单元格高度（292），避免 Caption 行高被 282 裁掉下半截
+    lv_obj_set_size(cell, kQuietShelfCellW, kQuietShelfPitchY);
     lv_obj_set_pos(cell, col * kQuietShelfPitchX, row * kQuietShelfPitchY);
     lv_obj_clear_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
@@ -1239,7 +1240,7 @@ void CreateWereadGridCell(lv_obj_t* content, const WereadBook& book, const BookI
 
     lv_obj_t* title = MakeLabel(cell, book.title.c_str(), UiFontRole::Caption, UiColorForeground());
     lv_obj_set_size(title, kQuietShelfCellW, UiFont(UiFontRole::Caption)->line_height);
-    lv_obj_set_pos(title, 0, kQuietShelfCoverH + 12);
+    lv_obj_set_pos(title, 0, kQuietShelfCoverH + 6);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
 }

@@ -153,6 +153,12 @@ bool IsSafeBookId(const std::string& id) {
     return true;
 }
 
+// 公众号在微读书架里是 MP_WXS_<biz> 的「书」；固件里由「公众号」Tab 单独展示，
+// 不进入微读书库列表（否则会被当成普通云端书去下载 EPUB）。
+bool IsWereadMpBookId(const std::string& id) {
+    return id.size() > 7 && id.compare(0, 7, "MP_WXS_") == 0;
+}
+
 std::string JsonString(const cJSON* obj, const char* key) {
     const cJSON* item = cJSON_GetObjectItemCaseSensitive(obj, key);
     if (cJSON_IsString(item) && item->valuestring != nullptr) {
@@ -768,7 +774,7 @@ void LoadShelfCacheLocked() {
             }
             WereadBook book;
             book.book_id = JsonString(item, "book_id");
-            if (!IsSafeBookId(book.book_id)) {
+            if (!IsSafeBookId(book.book_id) || IsWereadMpBookId(book.book_id)) {
                 continue;
             }
             book.title = JsonString(item, "title");
@@ -855,7 +861,7 @@ void RefreshShelfWorker(bool refresh_remote) {
             }
             WereadBook book;
             book.book_id = JsonString(item, "book_id");
-            if (!IsSafeBookId(book.book_id)) {
+            if (!IsSafeBookId(book.book_id) || IsWereadMpBookId(book.book_id)) {
                 continue;
             }
             book.title = JsonString(item, "title");

@@ -55,38 +55,54 @@ def _errcode(doc: Any) -> int:
     return 0
 
 
-def _find_article_list(node: Any, depth: int = 0) -> list[dict] | None:
-    """在任意嵌套 JSON 里找“文章列表”：元素含 review/title 之类字段的 dict 列表。"""
-    if depth > 6:
-        return None
-    if isinstance(node, list):
-        if node and isinstance(node[0], dict):
-            keys = {str(k).lower() for k in node[0].keys()}
-            if any("review" in k for k in keys) or ("title" in keys and any(
-                x in keys for x in ("createtime", "create_time", "publish_time", "published_at", "url", "cover")
-            )):
-                return [item for item in node if isinstance(item, dict)]
-        return None
+def _walk_dicts(node: Any, depth: int = 0, max_depth: int = 10):
+    """深度优先遍历所有 dict（外层先于内层）。"""
+    if depth > max_depth:
+        return
     if isinstance(node, dict):
-        for key in ("reviews", "articles", "list", "items", "data", "books", "records"):
-            if key in node:
-                found = _find_article_list(node[key], depth + 1)
-                if found is not None:
-                    return found
+        yield node
         for value in node.values():
-            found = _find_article_list(value, depth + 1)
-            if found is not None:
-                return found
-    return None
+            yield from _walk_dicts(value, depth + 1, max_depth)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _walk_dicts(value, depth + 1, max_depth)
 
 
-def _review_id(item: dict) -> str:
-    for key, value in item.items():
-        lowered = str(key).lower()
-        if "review" in lowered or "articleid" in lowered or "article_id" in lowered:
-            if isinstance(value, (str, int)) and str(value):
-                return str(value)
-    return ""
+def _collect_reviews(doc: Any) -> list[dict]:
+    """收集所有含 reviewId 的 dict；同一 reviewId 取字段最多的那层（通常是最外层）。"""
+    found: dict[str, dict] = {}
+    for node in _walk_dicts(doc):
+        rid = ""
+        for key in ("reviewId", "review_id", "articleId", "article_id"):
+            value = node.get(key)
+            if isinstance(value, str) and value.strip():
+                rid = value.strip()
+                break
+        if not rid:
+            continue
+        prev = found.get(rid)
+        if prev is None or len(node) > len(prev):
+            found[rid] = node
+    return list(found.values())
+
+
+def _flatten(node: Any, prefix: str = "", out: dict[str, str] | None = None, depth: int = 0) -> dict[str, str]:
+    """把嵌套 dict 展平成 ``路径=值``（标量截断），用于打印字段结构。"""
+    if out is None:
+        out = {}
+    if depth > 4 or len(out) >= 60:
+        return out
+    if isinstance(node, dict):
+        for key, value in node.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            _flatten(value, path, out, depth + 1)
+    elif isinstance(node, list):
+        if node:
+            _flatten(node[0], f"{prefix}[0]", out, depth + 1)
+    else:
+        text = str(node)
+        out[prefix] = text if len(text) <= 120 else text[:120] + "…"
+    return out
 
 
 def _write_dump(dump_dir: Path, name: str, data: bytes) -> Path:
@@ -153,38 +169,42 @@ class Probe:
                 break
             code = _errcode(doc)
             dump = _write_dump(self.dump_dir, f"articles_{mp_id}_offset{offset}.json", body)
-            article_list = _find_article_list(doc)
-            found = len(article_list) if article_list else 0
-            self.log(f"  articles offset={offset}: HTTP {status} errcode={code} 解析到 {found} 篇（原始落盘 {dump.name}，{len(body)}B）")
+            reviews = _collect_reviews(doc)
+            self.log(
+                f"  articles offset={offset}: HTTP {status} errcode={code} "
+                f"reviewId 数={len(reviews)}（原始落盘 {dump.name}，{len(body)}B）"
+            )
             if doc is None:
-                self.log(f"    响应不是 JSON，片段：{_short(body.decode('utf-8', 'ignore'), 200)}")
+                self.log(f"    响应不是 JSON，片段：{_short(body.decode('utf-8', 'ignore'), 240)}")
                 break
             if code != 0:
                 self.log(f"    errcode 非 0：{_short(json.dumps(doc, ensure_ascii=False), 300)}")
                 break
-            if not article_list:
-                self.log(f"    未在响应里找到文章列表，顶层键：{list(doc.keys()) if isinstance(doc, dict) else type(doc)}")
+            if not reviews:
+                self.log(f"    未在响应里找到 reviewId，顶层键：{list(doc.keys()) if isinstance(doc, dict) else type(doc)}")
                 self.log(f"    片段：{_short(json.dumps(doc, ensure_ascii=False), 400)}")
                 break
             new_count = 0
-            for item in article_list:
-                rid = _review_id(item)
-                key = rid or json.dumps(item, ensure_ascii=False, sort_keys=True)
-                if key in seen:
+            for item in reviews:
+                rid = str(
+                    item.get("reviewId") or item.get("review_id") or item.get("articleId") or ""
+                ).strip()
+                if not rid or rid in seen:
                     continue
-                seen.add(key)
+                seen.add(rid)
                 items.append(item)
                 new_count += 1
-                if not review_id and rid:
+                if not review_id:
                     review_id = rid
             if new_count == 0:
                 self.log("    本页没有新文章，停止翻页")
                 break
-            first = article_list[0]
             if page == 0:
-                self.log(f"    首条字段：{list(first.keys())}")
-                self.log(f"    首条样例：{_short(json.dumps(first, ensure_ascii=False), 420)}")
-        self.log(f"往期列表合计：{len(items)} 篇，每页约 {len(items) // max(1, pages)} 篇；reviewId 样例={review_id or '(无)'}")
+                structure = _flatten(reviews[0])
+                self.log(f"    首条字段（{len(structure)} 个）：{list(structure.keys())}")
+                for key, value in list(structure.items())[:28]:
+                    self.log(f"      {key} = {value}")
+        self.log(f"往期列表合计：{len(items)} 篇（每页最多 20）；reviewId 样例={review_id[:70] if review_id else '(无)'}")
         return items, review_id
 
     async def probe_cover(self, mp_id: str) -> None:
@@ -196,7 +216,12 @@ class Probe:
             return
         dump = _write_dump(self.dump_dir, f"cover_{mp_id}.json", body)
         self.log(f"  cover: HTTP {status} errcode={_errcode(doc)} {len(body)}B（{dump.name}）")
-        self.log(f"    片段：{_short(body.decode('utf-8', 'ignore'), 300)}")
+        if isinstance(doc, dict):
+            flat = _flatten(doc)
+            for key, value in list(flat.items())[:20]:
+                self.log(f"      {key} = {value}")
+        else:
+            self.log(f"    片段：{_short(body.decode('utf-8', 'ignore'), 300)}")
 
     async def probe_content(self, review_id: str) -> str:
         if not review_id:
@@ -211,26 +236,37 @@ class Probe:
         code = _errcode(doc)
         text = body.decode("utf-8", "ignore")
         html = ""
-        if isinstance(doc, dict):
-            for key in ("content", "html", "data"):
+        longest = ""
+        if doc is not None:
+            stack: list[Any] = [doc]
+            while stack:
+                node = stack.pop()
+                if isinstance(node, dict):
+                    stack.extend(node.values())
+                elif isinstance(node, list):
+                    stack.extend(node)
+                elif isinstance(node, str) and len(node) > len(longest):
+                    longest = node
+        if len(longest) >= 100:
+            html = longest
+        elif isinstance(doc, dict):
+            for key in ("content", "html"):
                 value = doc.get(key)
                 if isinstance(value, str) and len(value) > len(html):
                     html = value
-                elif isinstance(value, dict):
-                    for sub in ("content", "html"):
-                        sub_value = value.get(sub)
-                        if isinstance(sub_value, str) and len(sub_value) > len(html):
-                            html = sub_value
         if not html:
             html = text
-        dump = _write_dump(self.dump_dir, f"content_{review_id[-32:]}.json", body)
+        dump = _write_dump(self.dump_dir, f"content_{review_id[-24:]}.json", body)
         has_js = "js_content" in html
         has_rich = "rich_media_content" in html
         self.log(
-            f"  content: HTTP {status} errcode={code} {len(body)}B js_content={has_js} "
-            f"rich_media_content={has_rich}（{dump.name}）"
+            f"  content: HTTP {status} errcode={code} {len(body)}B 最长字符串={len(longest)}B "
+            f"js_content={has_js} rich_media_content={has_rich}（{dump.name}）"
         )
-        self.log(f"    片段：{_short(text, 260)}")
+        if isinstance(doc, dict):
+            flat = _flatten(doc)
+            self.log(f"    顶层键：{list(doc.keys())}；展平字段：{list(flat.keys())[:16]}")
+        self.log(f"    片段：{_short(html, 300)}")
         return html
 
     async def probe_images(self, html: str) -> None:

@@ -3906,7 +3906,7 @@ void WereadUiStoreNextPage() {
     StoreNextPage();
 }
 
-lv_obj_t* WereadUiPrepareScrollContent(int pages, lv_coord_t stride_override) {
+lv_obj_t* WereadUiPrepareScrollContent(int pages, lv_coord_t stride_override, lv_coord_t page_h) {
     auto& shelf = Book_State().shelf;
     lv_obj_t* body = shelf.list_body;
     if (body == nullptr || !lv_obj_is_valid(body)) {
@@ -3920,8 +3920,9 @@ lv_obj_t* WereadUiPrepareScrollContent(int pages, lv_coord_t stride_override) {
         s_scroll_stride = list_mode ? page_rows * kQuietShelfListPitch : kShelfRows * kQuietShelfPitchY;
     }
     s_scroll_pages = std::max(1, pages);
+    const lv_coord_t visible_h = page_h > 0 ? page_h : kQuietShelfPageH;
     const lv_coord_t content_height =
-        static_cast<lv_coord_t>((s_scroll_pages - 1) * s_scroll_stride + kQuietShelfPageH);
+        static_cast<lv_coord_t>((s_scroll_pages - 1) * s_scroll_stride + visible_h);
     lv_obj_set_style_layout(body, LV_LAYOUT_NONE, 0);
     lv_obj_set_style_pad_all(body, 0, 0);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
@@ -4030,7 +4031,7 @@ void WereadUiSetupQuietChrome(lv_obj_t* body, lv_obj_t* foot, lv_coord_t status_
     shelf.quiet_status_h = status_height;
     MakeTextTab(body, "本机", kQuietShelfMx, local_w, status_height, OnTabLocalClicked, &shelf.tab_local_btn,
                 &shelf.tab_local_ul);
-    const lv_coord_t weread_x = kQuietShelfMx + local_w + 40;
+    const lv_coord_t weread_x = kQuietShelfMx + local_w + 42;
     MakeTextTab(body, "微信读书", weread_x, weread_w, status_height, OnTabWereadClicked, &shelf.tab_weread_btn,
                 &shelf.tab_weread_ul);
     MakeTextTab(body, "公众号", weread_x + weread_w + 42, mp_w, status_height, OnTabMpClicked, &shelf.tab_mp_btn,

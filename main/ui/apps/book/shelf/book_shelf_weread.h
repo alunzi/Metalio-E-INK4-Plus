@@ -41,7 +41,7 @@ void WereadUiResetScrollPages();
 
 /** @brief 静读主题分页容器：清理 list_body 并按页数创建内容层（每页一整屏、末页补白），滚回顶部。
  *  stride_override > 0 时按自定义页步长（如公众号账号列表），否则按当前视图模式。 */
-lv_obj_t* WereadUiPrepareScrollContent(int pages, lv_coord_t stride_override = 0);
+lv_obj_t* WereadUiPrepareScrollContent(int pages, lv_coord_t stride_override = 0, lv_coord_t page_h = 0);
 
 /** @brief 是否处于「本机/微信读书」Tab 模式（静读主题） */
 void WereadUiApplySortToLocal();  // 本地列表排序辅助（由目录页回调调用）

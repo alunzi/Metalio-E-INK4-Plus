@@ -173,6 +173,10 @@ void UpdateShelfQuietMeta() {
             (shelf.source_tab == 2 ? 188 : kQuietShelfMetaTop) - shelf.quiet_status_h;
         lv_obj_set_pos(shelf.shelf_meta_label, kQuietShelfMx, meta_y);
     }
+    if (shelf.shelf_sync_btn && lv_obj_is_valid(shelf.shelf_sync_btn)) {
+        const lv_coord_t sync_y = (shelf.source_tab == 2 ? 181 : (kQuietShelfMetaTop - 4)) - shelf.quiet_status_h;
+        lv_obj_set_y(shelf.shelf_sync_btn, sync_y);
+    }
     if (shelf.source_tab == 2) {
         if (shelf.shelf_meta_label && lv_obj_is_valid(shelf.shelf_meta_label)) {
             const int count = MpUiAccountCount();

@@ -323,7 +323,9 @@ void Application::DispatchClockTick() {
     if (SystemState::GetInstance().IsReady() && tick % 10 == 0 && !StandbyPresentation::IsActive()) {
         TimeServiceSyncNetwork();
     }
-    if (SystemState::GetInstance().Phase() == SystemPhase::Running && !StandbyPresentation::IsActive()) {
+    // 云端读书进度同步已停用：本固件不向微信读书上传进度，避免每次开机弹「进度上传失败」。
+    // 后续如需把进度上报到自有 NAS 做统计，在这里接入新的同步实现。
+    if (false && SystemState::GetInstance().Phase() == SystemPhase::Running && !StandbyPresentation::IsActive()) {
         UiTryStartBootReadingSync();
     }
     auto& conversation = ConversationController::GetInstance();

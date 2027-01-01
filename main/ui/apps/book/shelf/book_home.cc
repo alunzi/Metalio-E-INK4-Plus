@@ -174,31 +174,8 @@ void RenderReadingHome() {
     const lv_font_t* f30b = font30_b != nullptr ? font30_b : font30;
     const lv_font_t* f25 = font25 != nullptr ? font25 : font30;
 
-    // ---- 顶栏：左标题「阅读」+ 右无边框同步入口 ----
+    // ---- 顶栏：左标题「阅读」；右侧云端同步入口已停用（不向微信读书上传进度）----
     HomeLabel(list_body, X(kQuietMx), Y(80), 160, 44, LangString_BOOK_HOME_HEAD_TITLE, f30b, LV_TEXT_ALIGN_LEFT, fg);
-
-    auto* sync_box = lv_obj_create(list_body);
-    lv_obj_remove_style_all(sync_box);
-    lv_obj_set_pos(sync_box, X(kQuietMx + kQuietContentW - 260), Y(80));
-    lv_obj_set_size(sync_box, 260, 44);
-    lv_obj_set_style_bg_opa(sync_box, LV_OPA_TRANSP, 0);
-    Book_DisableScroll(sync_box);
-    lv_obj_add_flag(sync_box, LV_OBJ_FLAG_CLICKABLE);
-    HapticAttachClick(sync_box);
-    lv_obj_add_event_cb(sync_box, OnReadingSyncClicked, LV_EVENT_CLICKED, nullptr);
-
-    // 右侧图标紧贴内容右边界 648（容器内 x=260），文字在图标左侧 8px 右对齐
-    auto* sync_icon = lv_image_create(sync_box);
-    lv_image_set_src(sync_icon, HomeIconSource("A:ic_app_home_cloud.spng"));
-    lv_obj_set_size(sync_icon, UiSx(20), UiSx(20));
-    lv_image_set_inner_align(sync_icon, LV_IMAGE_ALIGN_CONTAIN);
-    lv_obj_set_style_image_recolor(sync_icon, fg, 0);
-    lv_obj_set_style_image_recolor_opa(sync_icon, LV_OPA_COVER, 0);
-    lv_obj_set_pos(sync_icon, 260 - UiSx(20), (44 - UiSx(20)) / 2);
-    lv_obj_clear_flag(sync_icon, LV_OBJ_FLAG_CLICKABLE);
-
-    HomeLabel(sync_box, 260 - UiSx(20) - 8 - 140, 0, 140, 44, LangString_BOOK_READING_SYNC, f25, LV_TEXT_ALIGN_RIGHT,
-              fg);
 
     // ---- Hero：在读书封面 + 进度/书名 + 主行动按钮 ----
     constexpr int hx = 32, hy = 156, hw = 208, hh = 292;

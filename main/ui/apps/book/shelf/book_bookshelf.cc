@@ -156,7 +156,7 @@ static void OnManageShelf(lv_event_t*) {
     }
 }
 
-static void CreateShelfSyncButton(lv_obj_t* parent) {
+[[maybe_unused]] static void CreateShelfSyncButton(lv_obj_t* parent) {
     auto* button = lv_obj_create(parent);
     lv_obj_remove_style_all(button);
     lv_obj_set_size(button, kScreenListHeaderH, kScreenListHeaderH);
@@ -236,7 +236,10 @@ lv_obj_t* CreateBookshelfScreen() {
     const lv_coord_t navigation_h = reading ? kReadingNavigationHeight : 0;
     // 普通主题底栏固定为 y=1128..1212 的纯页码/多选动作槽，正文 body 底边正好接在 1128
     const lv_coord_t footer_h = reading ? kReadingListFooterHeight : (LV_VER_RES - kQuietShelfFooterTop);
-    const lv_coord_t body_h = LV_VER_RES - status.height - footer_h - navigation_h;
+    // 普通主题的底栏是透明槽（进度条/多选条悬浮其内），body 不再在 1128 处裁剪，
+    // 否则封面网格第三排（到 1162）会被 body 底边裁掉、标题只剩上半截。
+    const lv_coord_t body_h = reading ? (LV_VER_RES - status.height - footer_h - navigation_h)
+                                      : (LV_VER_RES - status.height);
     if (st.shelf.list_page < 0) {
         st.shelf.list_page = 0;
     }
@@ -297,7 +300,7 @@ lv_obj_t* CreateBookshelfScreen() {
         st.shelf.shelf_view_cover_btn = make_view_btn(LangString_BOOK_VIEW_COVER, OnShelfViewCoverClicked);
         st.shelf.shelf_view_list_btn = make_view_btn(LangString_BOOK_VIEW_LIST, OnShelfViewListClicked);
         st.shelf.shelf_manage_btn = make_view_btn(LangString_READING_MANAGE, OnManageShelf);
-        CreateShelfSyncButton(header);
+        // 云端进度同步按钮已停用（本固件不向微信读书云端上传进度，后续如需改报自有 NAS 再开）
 
         auto* search = s_search.Create(body, content_width, UiFont(UiFontRole::Caption),
                                        LangString_BOOK_SEARCH_HINT, st.shelf.shelf_query.c_str(), ApplyShelfSearch,

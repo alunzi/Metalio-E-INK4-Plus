@@ -42,7 +42,7 @@ constexpr lv_coord_t kQuietShelfListPitch = 110;    // 列表行高（无分隔�
 constexpr lv_coord_t kQuietShelfPageH = 880;        // 每页滚动高度：3 行网格 / 8 行列表（286..1166）
 constexpr lv_coord_t kQuietShelfContentH = kQuietShelfPageH; // 可滚动视口高度
 constexpr lv_coord_t kQuietShelfFooterTop = 1128;   // 底部多选动作栏 / 进度条槽起点
-constexpr lv_coord_t kQuietShelfProgressTop = 1184; // 底部滚动进度条屏幕 y
+constexpr lv_coord_t kQuietShelfProgressTop = 1172; // 底部滚动进度条屏幕 y（贴近内容底 1162，减少进度条上方留白）
 
 /** @brief 退出阅读主题的书架搜索、返回父目录或离开根目录。 */
 void NavigateBackFromShelf();

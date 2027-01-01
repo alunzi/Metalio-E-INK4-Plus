@@ -210,10 +210,13 @@ async def process_recording(task: dict, jobs) -> dict:
         try:
             renamed = await asyncio.to_thread(archive.apply_minutes_title, archive_dir, minutes["title"])
             if renamed != archive_dir:
+                logger.info("archive folder renamed: %s -> %s", archive_dir.name, renamed.name)
                 archive_dir = renamed
+                # 重新读取最新 meta，避免用任务开始时读到的旧快照覆盖掉期间写入的字段
+                latest = devices.get_file(file_id) or {}
                 devices.update_file(
                     file_id,
-                    meta={**(file.get("meta") or {}), "archive_dir": str(archive_dir)},
+                    meta={**(latest.get("meta") or {}), "archive_dir": str(archive_dir)},
                 )
             await asyncio.to_thread(archive.write_minutes, archive_dir, minutes_doc)
             await asyncio.to_thread(

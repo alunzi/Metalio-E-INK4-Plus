@@ -178,7 +178,7 @@ Document 是统一产物模型：新闻、待办导出、纪要、转写都是 `
 - 应用任务先归档 WAV，再写转写、纪要；任何一步归档失败只记日志，不影响任务本身（`/api/tasks/{id}` 的 `result.archive_dir` 返回实际目录）。
 - 归档目录只增不自动删：在网关删除文件/文档不会删归档，方便在飞牛上自行管理（移走、清理、备份）。设备端删除录音也只删 SD 卡上的副本，NAS 归档不受影响。
 - 录音目录先按设备时间名创建（如 `20261230_1012`），LLM 生成纪要标题后会补上主题（如 `20261230_1012_项目周会`），之后 `info.json` 与任务结果里的 `archive_dir` 都指向新目录。
-- 已有旧目录可补主题：`docker compose exec gateway python -m app.rename_archive`（读取 `info.json` 的 `minutes_title`，可重复执行）。
+- 已有旧目录自动补主题：网关每次启动会扫描 `archive/recordings/*/*/*/info.json`，按 `minutes_title` 重命名并同步数据库（幂等，无需手动执行）；也可以手动跑 `docker compose exec gateway python -m app.rename_archive`。
 - 修改 `ARCHIVE_HOST_DIR` 后需要 `docker compose up -d`（卷变了会重建容器）；只改 `app/` 代码则 `docker compose restart gateway` 即可（`app/` 是挂载进去的）。
 
 ## 本地开发

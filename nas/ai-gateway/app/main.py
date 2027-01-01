@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from . import db, devices, routers, ws_router
+from . import db, devices, rename_archive, routers, ws_router
 from .config import get_settings
 from .services import get_services
 from .weread.router import router as weread_router
@@ -21,6 +21,13 @@ async def lifespan(app: FastAPI):
     get_settings()
     db.init_db()
     devices.ensure_storage_dirs()
+    try:
+        # 启动时给旧录音归档目录补 AI 纪要主题（幂等，无需进容器手动执行）
+        renamed, skipped = await asyncio.to_thread(rename_archive.apply_pending_titles)
+        if renamed or skipped:
+            logging.getLogger(__name__).info("archive titles backfilled: renamed=%d skipped=%d", renamed, skipped)
+    except Exception:
+        logging.getLogger(__name__).exception("archive titles backfill failed")
     services = get_services()
     await services.jobs.start()
     await start_weread_service()

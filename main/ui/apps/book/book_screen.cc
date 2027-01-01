@@ -16,6 +16,7 @@
 #include "business/reader/book_home_snapshot.h"
 #include "business/reader/book_library.h"
 #include "business/reader/reader.h"
+#include "business/weread/weread_service.h"
 #include "infra/storage/settings.h"
 #include "ui/apps/book/book_font_runtime.h"
 #include "ui/apps/book/book_geom.h"
@@ -159,8 +160,12 @@ lv_obj_t* BookScreen::Create() {
     for (const auto& path : recent) {
         BookInfo info;
         info.path = path;
-        info.title = TitleFromPath(path.c_str());
         info.format = DetectFormatByPath(path.c_str());
+        // 微信读书书文件名是 book_id，书名/作者以书架快照为准；其余书仍取文件名（还原书名）。
+        WereadShelfMetaForPath(info.path, info.title, info.author);
+        if (info.title.empty()) {
+            info.title = TitleFromPath(path.c_str());
+        }
         st.shelf.books.push_back(std::move(info));
         if (st.shelf.books.size() >= kBookHomeSnapshotRecentDisplayMax) {
             break;
@@ -187,8 +192,11 @@ lv_obj_t* BookScreen::CreateRecent(const std::string& path) {
     try {
         auto& book = shelf.books.emplace_back();
         book.path = path;
-        book.title = TitleFromPath(path.c_str());
         book.format = DetectFormatByPath(path.c_str());
+        WereadShelfMetaForPath(book.path, book.title, book.author);
+        if (book.title.empty()) {
+            book.title = TitleFromPath(path.c_str());
+        }
     } catch (const std::bad_alloc&) {
         shelf.books.clear();
         ESP_LOGE(TAG, "operation=open_recent stage=prepare_book result=no_memory");

@@ -1286,6 +1286,33 @@ bool WereadIsLocal(const std::string& book_id) {
     return !path.empty() && access(path.c_str(), R_OK) == 0;
 }
 
+bool WereadShelfMetaForPath(const std::string& path, std::string& title, std::string& author) {
+    const std::string prefix = std::string(SD_PATH_WEREAD_BOOKS) + "/";
+    if (path.size() <= prefix.size() || path.compare(0, prefix.size(), prefix) != 0) {
+        return false;
+    }
+    std::string book_id = path.substr(prefix.size());
+    if (book_id.size() > 5 && book_id.compare(book_id.size() - 5, 5, ".epub") == 0) {
+        book_id.resize(book_id.size() - 5);
+    }
+    if (!IsSafeBookId(book_id)) {
+        return false;
+    }
+    for (const auto& book : WereadBooksSnapshot()) {
+        if (book.book_id != book_id) {
+            continue;
+        }
+        if (!book.title.empty()) {
+            title = book.title;
+        }
+        if (!book.author.empty()) {
+            author = book.author;
+        }
+        return !title.empty();
+    }
+    return false;
+}
+
 std::string WereadCoverPath(const std::string& book_id) {
     return SafeCoverPath(book_id);
 }

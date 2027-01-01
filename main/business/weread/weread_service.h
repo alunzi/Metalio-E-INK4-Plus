@@ -110,6 +110,9 @@ WereadTransferSnapshot WereadTransferSnapshotGet();
 std::string WereadLocalPath(const std::string& book_id);
 bool WereadIsLocal(const std::string& book_id);
 
+/** @brief 由 weread/books/<book_id>.epub 绝对路径查书架书名/作者；命中且书名非空返回 true */
+bool WereadShelfMetaForPath(const std::string& path, std::string& title, std::string& author);
+
 /** @brief SD 上的微信读书封面缓存文件路径（NAS cover 接口落盘，可能不存在） */
 std::string WereadCoverPath(const std::string& book_id);
 

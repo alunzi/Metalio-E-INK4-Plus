@@ -73,31 +73,44 @@ static const char* BooksRoot() {
     return kDefaultBooksDir;
 }
 
-static const char* AbsToRel(const char* abs) {
-    if (abs == nullptr || abs[0] == '\0') {
-        return nullptr;
-    }
-    const char* root = BooksRoot();
+// 微信读书 EPUB 位于 weread/books（不在书库目录下）；最近阅读用 "@weread/" 前缀与书库相对路径区分。
+static constexpr const char* kWereadRelPrefix = "@weread/";
+
+static std::string PrefixToRel(const char* root, const char* abs, const char* prefix) {
     const size_t root_len = std::strlen(root);
-    if (root_len == 0) {
-        return nullptr;
+    if (root_len == 0 || std::strlen(abs) <= root_len || std::strncmp(abs, root, root_len) != 0 ||
+        abs[root_len] != '/') {
+        return {};
     }
-    if (std::strncmp(abs, root, root_len) != 0) {
-        return nullptr;
-    }
-    if (abs[root_len] == '\0' || abs[root_len] != '/') {
-        return nullptr;
-    }
-    const char* rel = abs + root_len + 1;
-    if (!SdIsValidRelativePath(rel, kBookHomeSnapshotRecentPathMaxBytes)) {
-        return nullptr;
+    std::string rel = prefix != nullptr ? prefix : "";
+    rel += abs + root_len + 1;
+    if (!SdIsValidRelativePath(rel.c_str(), kBookHomeSnapshotRecentPathMaxBytes)) {
+        return {};
     }
     return rel;
+}
+
+static std::string AbsToRel(const char* abs) {
+    if (abs == nullptr || abs[0] == '\0') {
+        return {};
+    }
+    std::string rel = PrefixToRel(SD_PATH_WEREAD_BOOKS, abs, kWereadRelPrefix);
+    if (!rel.empty()) {
+        return rel;
+    }
+    return PrefixToRel(BooksRoot(), abs, "");
 }
 
 static std::string RelToAbs(const std::string& rel) {
     if (!SdIsValidRelativePath(rel.c_str(), kBookHomeSnapshotRecentPathMaxBytes)) {
         return {};
+    }
+    const size_t prefix_len = std::strlen(kWereadRelPrefix);
+    if (rel.compare(0, prefix_len, kWereadRelPrefix) == 0) {
+        std::string abs = SD_PATH_WEREAD_BOOKS;
+        abs.push_back('/');
+        abs += rel.c_str() + prefix_len;
+        return abs;
     }
     std::string abs = BooksRoot();
     abs.push_back('/');
@@ -395,8 +408,8 @@ bool BookHomeSnapshotHydrateFromNvs() {
 }
 
 void BookHomeSnapshotNoteOpenedBook(const char* book_abs_path) {
-    const char* rel = AbsToRel(book_abs_path);
-    if (!rel) {
+    const std::string rel = AbsToRel(book_abs_path);
+    if (rel.empty()) {
         ESP_LOGW(TAG, "recent record rejected: invalid book path");
         return;
     }
@@ -434,8 +447,8 @@ void BookHomeSnapshotNoteOpenedBook(const char* book_abs_path) {
 }
 
 void BookHomeSnapshotRemoveBook(const char* book_abs_path) {
-    const char* rel = AbsToRel(book_abs_path);
-    if (!rel) {
+    const std::string rel = AbsToRel(book_abs_path);
+    if (rel.empty()) {
         return;
     }
     bool changed = false;

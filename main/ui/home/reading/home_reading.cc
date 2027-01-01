@@ -28,6 +28,7 @@
 #include "business/reader/epub_document.h"
 #include "business/reader/list_thumbnail_cache.h"
 #include "business/reader/reader_types.h"
+#include "business/weread/weread_service.h"
 #include "infra/diagnostics/firmware_memory.h"
 #include "sysmgmt/tasks/task_executor.h"
 #include "ui/application_ui.h"
@@ -197,8 +198,8 @@ static void ShowCurrent(std::unique_ptr<ReadingHomeBook> book) {
     lv_obj_set_style_text_color(active, UiColorBackground(), 0);
     const int name_w = kButtonWidth - badge_w - ReadingX(10);
     const auto& path = book->info.path;
-    const auto title = TruncateFilenameKeepExt(path.substr(path.find_last_of('/') + 1),
-                                               UiFont(UiFontRole::CaptionEmphasis), name_w);
+    const std::string raw_title = !book->info.title.empty() ? book->info.title : path.substr(path.find_last_of('/') + 1);
+    const auto title = TruncateFilenameKeepExt(raw_title, UiFont(UiFontRole::CaptionEmphasis), name_w);
     ReadingLine(info, title.c_str(), UiFontRole::CaptionEmphasis, 0, ReadingY(11), name_w, badge_h);
     if (!book->info.author.empty()) {
         ReadingLine(info, book->info.author.c_str(), UiFontRole::Caption, 0, ReadingY(55), kButtonWidth, ReadingY(30));
@@ -325,25 +326,61 @@ static void UpdateStats(time_t now) {
     s_home.minute = now / 60;
 }
 
-// 旁路封面不包含作者。仅首页当前书需补取元数据，不解析 EPUB 目录或正文。
-static void LoadCurrentAuthor(BookInfo& info) {
+// 微信读书书的书名/作者以书架快照为准；其 EPUB 的 OPF 可能不含 dc:title，解析结果会退回 book_id 文件名。
+static void MatchWereadShelfMeta(const std::string& path, const std::vector<WereadBook>& books, BookInfo& info) {
+    static constexpr const char* kPrefix = SD_PATH_WEREAD_BOOKS "/";
+    const size_t prefix_len = sizeof(SD_PATH_WEREAD_BOOKS "/") - 1;
+    if (path.compare(0, prefix_len, kPrefix) != 0) {
+        return;
+    }
+    std::string book_id = path.substr(prefix_len);
+    if (book_id.size() > 5 && book_id.compare(book_id.size() - 5, 5, ".epub") == 0) {
+        book_id.resize(book_id.size() - 5);
+    }
+    for (const auto& book : books) {
+        if (book.book_id != book_id) {
+            continue;
+        }
+        // 书名/作者以微信读书书架快照为准：封面加载（BookCoverLoader）先把 EPUB 的 fallback 书名（book_id）写进了 info。
+        if (!book.title.empty()) {
+            info.title = book.title;
+        }
+        if (!book.author.empty()) {
+            info.author = book.author;
+        }
+        return;
+    }
+}
+
+// 旁路封面不包含标题与作者；微信读书书的文件名是 book_id，必须从 EPUB 元数据补取标题。不解析目录或正文。
+static void LoadBookMetadata(BookInfo& info) {
     if (BookFormatIsEpubLike(info.format)) {
         const std::string content_path =
             info.format == BookFormat::kEpub ? info.path : BookNormalizeCachedEpubPath(info.path.c_str(), info.format);
         if (!content_path.empty()) {
             EpubDocument doc;
             if (doc.Open(content_path.c_str(), false)) {
-                info.author = doc.Author();
+                if (info.title.empty()) {
+                    info.title = doc.Title();
+                }
+                if (info.author.empty()) {
+                    info.author = doc.Author();
+                }
             } else {
-                ESP_LOGW(TAG, "operation=author format=%d result=unavailable", static_cast<int>(info.format));
+                ESP_LOGW(TAG, "operation=metadata format=%d result=unavailable", static_cast<int>(info.format));
             }
         }
     } else if (info.format == BookFormat::kEbook) {
         EbookDocument doc;
         if (doc.Open(info.path.c_str())) {
-            info.author = doc.Author();
+            if (info.title.empty()) {
+                info.title = doc.Title();
+            }
+            if (info.author.empty()) {
+                info.author = doc.Author();
+            }
         } else {
-            ESP_LOGW(TAG, "operation=author format=ebook result=unavailable");
+            ESP_LOGW(TAG, "operation=metadata format=ebook result=unavailable");
         }
     }
 }
@@ -403,6 +440,7 @@ static void PrepareHomeCover(ReadingHomeBook& book, RasterImage& source, bool cu
 static void LoadRecent(ReadingHomeLoad& load, int shelf_h) try {
     std::vector<std::string> paths;
     BookHomeSnapshotLoadRecentAbsPaths(paths);
+    const std::vector<WereadBook> weread_books = WereadBooksSnapshot();
     size_t count = 0;
     for (const auto& path : paths) {
         if (load.cancel.load() || SdAccessIsQuiescing() || count == load.books.size()) {
@@ -456,8 +494,9 @@ static void LoadRecent(ReadingHomeLoad& load, int shelf_h) try {
         if (!cover.empty()) {
             PrepareHomeCover(*book, cover, count == 0);
         }
-        if (!count && info.author.empty() && info.title.empty()) {
-            LoadCurrentAuthor(info);
+        MatchWereadShelfMeta(path, weread_books, info);
+        if (info.title.empty() || info.author.empty()) {
+            LoadBookMetadata(info);
         }
         if (info.title.empty()) {
             info.title = TitleFromPath(path.c_str());

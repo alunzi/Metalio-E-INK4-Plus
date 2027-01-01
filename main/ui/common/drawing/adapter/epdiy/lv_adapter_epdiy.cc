@@ -1151,8 +1151,13 @@ void LvAdapterEpdiy::PrepareWallpaperOverlay() {
 bool LvAdapterEpdiy::ParkEpdForStandby() {
     DisplayLockGuard lock(this);
     if (!lock) {
+        ESP_LOGW(TAG, "standby park: lock busy");
         return false;
     }
+    ESP_LOGI(TAG, "standby park: overlay=%d prepared=%d decoded=%d base=%d standby_sel=%d",
+             StandbyWallpaper_IsOverlay() ? 1 : 0, s_standby_frame_prepared ? 1 : 0,
+             StandbyWallpaper_DecodedImage() != nullptr ? 1 : 0, WallpaperFrame_HasBase() ? 1 : 0,
+             Wallpaper_HasStandbySelection() ? 1 : 0);
     if (!s_standby_frame_prepared && !StandbyWallpaper_IsOverlay() && Wallpaper_HasStandbySelection() &&
         StandbyWallpaper_DecodedImage() == nullptr) {
         // 无提示时帧缓冲仍是原页面；有提示时用底图恢复，不访问已关闭的 SD 资源。

@@ -88,6 +88,7 @@ static void ApplyLoadResult(ScreenUiCompletion* completion) {
 
 static void LoadTask(void* arg) {
     auto* msg = static_cast<StandbyWpLoadResult*>(arg);
+    const int64_t started_us = esp_timer_get_time();
 
     try {
         SdAccessPermit permit;
@@ -112,6 +113,11 @@ static void LoadTask(void* arg) {
         std::snprintf(msg->err, sizeof(msg->err), "%s", LangString_COMMON_MEMORY_RETRY);
     }
     s_decode_started_us.store(0, std::memory_order_release);
+    // 诊断日志：解码耗时 + 结果，用于定位「壁纸加载中提示后长时间不出图」
+    ESP_LOGI(TAG, "standby wallpaper load %s in %lldms (overlay=%d target=%dx%d free_psram=%u)",
+             msg->ok ? "ok" : "failed", static_cast<long long>((esp_timer_get_time() - started_us) / 1000),
+             msg->overlay ? 1 : 0, static_cast<int>(msg->size.x), static_cast<int>(msg->size.y),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
     ScreenCompleteWork(msg, true);
     vTaskDeleteWithCaps(nullptr);
 }

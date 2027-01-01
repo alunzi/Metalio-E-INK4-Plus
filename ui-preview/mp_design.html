@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>公众号阅读 · 固件界面设计（Metalio E-Ink4-Plus）</title>
+<style>
+  :root{
+    --bg:#e7e6e0; --panel:#f6f5f1; --paper:#ffffff; --ink:#141412; --sub:#5c5b55;
+    --line:#d9d7d0; --line-soft:#e7e5df; --dark:#262623; --s:.6;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans CJK SC","Microsoft YaHei",sans-serif;}
+  .wrap{max-width:1320px;margin:0 auto;padding:26px 26px 80px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:8px}
+  .page-head h1{margin:0;font-size:22px;letter-spacing:.01em}
+  .page-head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .badges{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 11px;white-space:nowrap}
+  .note-bar{margin:14px 0 26px;font-size:12.5px;color:var(--sub);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 15px;line-height:1.8}
+  .note-bar b{color:var(--ink)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:30px 34px;align-items:start}
+  .mock{min-width:0}
+  .frame-wrap{display:flex;justify-content:center}
+  .frame{padding:12px;border-radius:30px;background:var(--dark);box-shadow:0 18px 44px rgba(25,25,15,.22), inset 0 1px 0 rgba(255,255,255,.08)}
+  .viewport{width:calc(684px * var(--s));height:calc(1216px * var(--s));overflow:hidden;border-radius:18px;background:var(--paper);position:relative}
+  .scr{position:relative;width:684px;height:1216px;background:var(--paper);color:var(--ink);transform:scale(var(--s));transform-origin:top left;overflow:hidden}
+  .inner{position:absolute;left:2px;top:2px;width:680px;height:1212px;overflow:hidden}
+
+  .el{position:absolute;display:block;line-height:1.2;color:var(--ink);overflow:hidden}
+  .t{display:flex;align-items:center;white-space:nowrap}
+  .tc{justify-content:center;text-align:center}
+  .tr{justify-content:flex-end;text-align:right}
+  .wrap2{white-space:normal;word-break:break-word}
+  .b{font-weight:700}
+  .muted{color:var(--sub)}
+  .hair{background:#c9c7c0}
+  .ph{background-color:#eceae4;position:relative;overflow:hidden;
+    background-image:radial-gradient(rgba(20,20,18,.22) .9px, transparent 1.1px),linear-gradient(135deg, rgba(20,20,18,.07) 25%, transparent 25%, transparent 50%, rgba(20,20,18,.07) 50%, rgba(20,20,18,.07) 75%, transparent 75%);
+    background-size:5px 5px, 14px 14px;}
+  .ph .cap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:19px;letter-spacing:.04em;color:#4c4b46;background:rgba(255,255,255,.78);border:1px solid rgba(20,20,18,.18);border-radius:6px;padding:3px 10px;white-space:nowrap}
+  .chip{display:inline-flex;align-items:center;border:2px solid var(--ink);border-radius:999px;font-size:22px;padding:2px 16px;line-height:1.4;background:#fff}
+  .chip.inv{background:var(--ink);color:#fff;font-weight:700}
+  .btn-outline{display:flex;align-items:center;justify-content:center;border:2px solid var(--ink);border-radius:999px;font-size:26px;font-weight:700;background:#fff}
+  .btn-main{height:76px;min-width:340px;padding:0 40px;border-radius:22px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:700;line-height:1;letter-spacing:.02em}
+  .scrollbar{background:var(--ink);opacity:.55;border-radius:3px;width:5px}
+
+  /* 状态栏 / 页头（沿用书架 · 静读主题） */
+  .status{position:absolute;left:0;top:0;width:680px;height:59px;display:flex;align-items:center;padding:0 18px 0 16px;font-size:24px}
+  .status .clock{position:absolute;left:250px;top:8px;width:180px;height:44px;display:flex;align-items:center;justify-content:center;font-size:30px}
+  .status .pct{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:25px}
+  .battery{width:56px;height:28px;border:3px solid var(--ink);border-radius:3px;position:relative}
+  .battery:after{content:"";position:absolute;right:-8px;top:7px;width:5px;height:12px;background:var(--ink)}
+  .battery i{position:absolute;left:3px;top:3px;bottom:3px;width:42px;background:var(--ink)}
+  .rule{position:absolute;left:0;top:59px;width:680px;height:2px;background:var(--ink)}
+  .back{position:absolute;left:22px;top:68px;width:46px;height:46px;display:flex;align-items:center;justify-content:center}
+  .back svg{width:28px;height:28px}
+  .htitle{position:absolute;left:74px;top:68px;height:46px;font-size:28px;font-weight:700;letter-spacing:.01em;display:flex;align-items:center}
+
+  /* 三 Tab */
+  .htabs{position:absolute;left:32px;top:120px;height:52px;display:flex;align-items:flex-end;gap:42px}
+  .htabs div{position:relative;font-size:26px;line-height:1;padding-bottom:14px;color:var(--sub);white-space:nowrap}
+  .htabs div.on{color:var(--ink);font-weight:700}
+  .htabs div.on:after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:2px;background:var(--ink)}
+
+  .meta-row{position:absolute;left:32px;width:616px;height:30px;display:flex;align-items:center;justify-content:space-between;font-size:23px}
+  .meta-row .actions{display:flex;align-items:center;gap:18px;color:var(--sub);font-size:23px}
+
+  /* 公众号账号行 */
+  .acct-row{position:absolute;left:32px;width:616px;height:140px}
+  .avatar{border-radius:20px;border:2px solid var(--ink);overflow:hidden;background:#fff;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .acct-row .avatar{position:absolute;left:0;top:22px;width:84px;height:84px;font-size:36px}
+  .acct-row .name{position:absolute;left:108px;top:16px;right:40px;font-size:30px;font-weight:700;height:40px}
+  .acct-row .cnt{position:absolute;left:108px;top:62px;right:40px;font-size:22px;color:var(--sub);height:30px}
+  .acct-row .last{position:absolute;left:108px;top:98px;right:40px;font-size:22px;color:var(--sub);height:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acct-row .chev{position:absolute;right:2px;top:48px;font-size:34px;color:var(--sub);line-height:1}
+  .acct-row .line{position:absolute;left:108px;right:0;bottom:0;height:1px;background:#d5d3cc}
+
+  /* 文章列表行 */
+  .art-row{position:absolute;left:32px;width:616px;height:176px}
+  .art-row .title{position:absolute;left:0;top:16px;font-size:29px;line-height:1.38;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:700}
+  .art-row.read .title{font-weight:400;color:#3a3936}
+  .art-row .ameta{position:absolute;left:0;font-size:22px;color:var(--sub);height:30px;display:flex;align-items:center;gap:12px;white-space:nowrap}
+  .art-row .dot{width:10px;height:10px;border-radius:50%;background:var(--ink);display:inline-block}
+  .art-row .tag{font-size:18px;border:1.5px solid #b9b7af;border-radius:6px;padding:1px 8px;color:var(--sub);line-height:1.3}
+  .art-row .thumb{position:absolute;right:0;width:160px;height:120px;border-radius:10px;top:12px}
+  .art-row .line{position:absolute;left:0;right:0;bottom:0;height:1px;background:#d5d3cc}
+  .art-row.read .line{opacity:.75}
+
+  /* 文章列表页头里的公众号信息行 */
+  .mphead{position:absolute;left:32px;top:126px;width:616px;height:60px;display:flex;align-items:center;gap:16px}
+  .mphead .avatar{width:56px;height:56px;border-radius:14px;font-size:24px}
+  .mphead .nname{font-size:29px;font-weight:700;line-height:1.2}
+  .mphead .nsub{font-size:21px;color:var(--sub);margin-top:3px;line-height:1.2}
+
+  /* 文章页 */
+  .art-title{position:absolute;left:28px;top:142px;width:624px;font-size:38px;font-weight:700;line-height:1.36}
+  .art-meta{position:absolute;left:28px;width:624px;height:32px;font-size:24px;color:var(--sub);display:flex;align-items:center;gap:10px;white-space:nowrap}
+  .body-p{position:absolute;left:28px;width:624px;font-size:28px;line-height:1.72}
+  .h-bar{position:absolute;left:28px;width:8px;height:34px;background:var(--ink)}
+  .h-txt{position:absolute;left:50px;width:580px;height:42px;font-size:32px;font-weight:700;display:flex;align-items:center}
+  .q-bar{position:absolute;left:28px;width:6px;background:var(--ink);border-radius:3px}
+  .q-txt{position:absolute;left:52px;width:598px;font-size:28px;line-height:1.7;color:#2c2b28}
+  .li{position:absolute;left:28px;width:624px;font-size:28px;line-height:1.62;display:flex;gap:12px;align-items:flex-start}
+  .li .b{flex:none;width:10px;height:10px;border-radius:50%;background:var(--ink);margin-top:17px}
+
+  /* 空态 / 提示条 */
+  .empty-wrap{position:absolute;left:0;top:190px;width:680px;height:900px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 70px}
+  .empty-ico{width:132px;height:132px;border:2px solid var(--ink);border-radius:50%;display:flex;align-items:center;justify-content:center;margin-bottom:30px}
+  .empty-title{font-size:31px;font-weight:700;margin-bottom:14px;line-height:1.25}
+  .empty-sub{font-size:23px;color:var(--sub);line-height:1.7;margin-bottom:40px}
+  .banner{position:absolute;left:32px;width:616px;border:2px solid var(--ink);border-radius:14px;padding:14px 18px;background:#fff;display:flex;gap:14px;align-items:flex-start}
+  .banner .ic{flex:none;width:34px;height:34px;border-radius:50%;border:2px solid var(--ink);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;margin-top:2px}
+  .banner .bt{font-size:24px;font-weight:700;line-height:1.35}
+  .banner .bs{font-size:21px;color:var(--sub);line-height:1.55;margin-top:3px}
+
+  .cap-below{margin:14px 8px 0}
+  .cap-below .idx{font-size:11px;letter-spacing:.12em;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:8px;vertical-align:2px}
+  .cap-below h2{display:inline;font-size:15px;margin:0}
+  .cap-below p{margin:6px 0 0;font-size:12.5px;color:var(--sub);line-height:1.7}
+  .cap-below p b{color:var(--ink)}
+
+  .spec{margin-top:36px;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h3{margin:0 0 10px;font-size:13.5px;letter-spacing:.02em}
+  .card table{width:100%;border-collapse:collapse;font-size:12px;color:var(--sub)}
+  .card td{padding:4px 0;border-bottom:1px solid var(--line-soft);vertical-align:top}
+  .card td:first-child{color:var(--ink);width:40%;padding-right:10px}
+  .card tr:last-child td{border-bottom:0}
+  .card ul{margin:0;padding-left:16px;font-size:12px;color:var(--sub);line-height:1.75}
+  .card ul b{color:var(--ink)}
+  .card code{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:#ebeae4;padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .states{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+  .state{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:8px 12px;font-size:12px;color:var(--sub)}
+  .state .pill{font-size:11px;border:1px solid var(--ink);border-radius:999px;padding:1px 8px;color:var(--ink);white-space:nowrap}
+  .ask{margin-top:18px;border:1px dashed #b9b7af;border-radius:14px;padding:14px 18px;background:var(--panel)}
+  .ask h3{margin:0 0 8px;font-size:13.5px}
+  .ask ol{margin:0;padding-left:18px;font-size:12.5px;color:var(--sub);line-height:1.8}
+  .ask b{color:var(--ink)}
+  @media (max-width:1040px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="page-head">
+    <div>
+      <h1>公众号阅读 · 固件界面设计（M2）</h1>
+      <p>Metalio E-Ink4-Plus · 684×1216（inset 2）· 书架第三 Tab「公众号」· 头条式块渲染 · 预览按 60% 缩放</p>
+    </div>
+    <div class="badges">
+      <span class="badge">书架三 Tab：本机 / 微信读书 / 公众号</span>
+      <span class="badge">账号行高 140 · 文章行高 176</span>
+      <span class="badge">正文沿用今日头条文章页</span>
+    </div>
+  </div>
+
+  <div class="note-bar">
+    <b>设计取向</b>：公众号是「资讯流」——关注在微信读书 App 完成，NAS 自动把关注的公众号（<code>MP_WXS_*</code>）变成账号列表；固件只读：<b>公众号账号列表 → 往期文章列表（时间倒序）→ 头条式正文页</b>。不打包 EPUB、不下载整本，点开即拉正文 JSON，正文图由 NAS 代理并缓存；列表、正文、图片落 SD，断网可读已缓存。图中头像、照片均为占位示意。
+  </div>
+
+  <div class="grid">
+
+    <!-- ============ 01 书架 · 公众号 Tab（账号列表） ============ -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status"><span>◒</span><span class="clock">16:48</span><span class="pct">92%<span class="battery"><i></i></span></span></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div>本机</div><div>微信读书</div><div class="on">公众号</div></div>
+
+        <div class="meta-row" style="top:188px;">
+          <span>已关注 1 个公众号</span>
+          <span class="actions"><span>↻ 同步</span></span>
+        </div>
+
+        <!-- 账号行 01 -->
+        <div class="acct-row" style="top:236px;">
+          <div class="avatar">中</div>
+          <div class="name">中国新闻网</div>
+          <div class="cnt">50 篇 · 最近更新 12-31 15:45</div>
+          <div class="last">最近：3 名中国游客在日本身亡</div>
+          <div class="chev">›</div>
+          <div class="line"></div>
+        </div>
+        <!-- 账号行 02 -->
+        <div class="acct-row" style="top:376px;">
+          <div class="avatar">差</div>
+          <div class="name">差评</div>
+          <div class="cnt">50 篇 · 最近更新 12-31 11:20</div>
+          <div class="last">最近：我们拆了一台新出的墨水屏…</div>
+          <div class="chev">›</div>
+          <div class="line"></div>
+        </div>
+        <!-- 账号行 03 -->
+        <div class="acct-row" style="top:516px;">
+          <div class="avatar">少</div>
+          <div class="name">少数派</div>
+          <div class="cnt">50 篇 · 最近更新 12-30 20:02</div>
+          <div class="last">最近：2026 年我的桌面好物清单</div>
+          <div class="chev">›</div>
+          <div class="line"></div>
+        </div>
+
+        <div class="el t tc muted" style="left:32px;top:1146px;width:616px;height:30px;font-size:22px;">共 3 个公众号 · 列表来自微读书架</div>
+        <div class="el" style="left:32px;top:1184px;width:616px;height:12px;border:2px solid var(--ink);border-radius:6px;background:#fff;padding:2px;">
+          <div style="height:100%;width:28%;background:var(--ink);border-radius:3px;"></div>
+        </div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">01</span><h2>书架 · 公众号 Tab（账号列表）</h2>
+        <p>页头沿用书架：返回 + <b>书架</b>；第二行轻量文字 Tab 变为三枚：<b>本机 / 微信读书 / 公众号</b>（选中加粗 + 3px 下划线）。公众号 Tab <b>没有搜索栏和视图/排序图标</b>，meta 行直接接在 Tab 下（y≈188），右侧「↻ 同步」向 NAS <code>/api/mp/accounts</code> 刷新。账号行：头像 84×84 圆角 20（NAS 缓存头像，失败显示首字）、名称 30px 粗、副行「N 篇 · 最近更新 MM-DD HH:MM」、第三行最近一篇标题（单行省略）、右侧 ›；行高 140。</p>
+      </div>
+    </article>
+
+    <!-- ============ 02 公众号往期文章列表 ============ -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status"><span>◒</span><span class="clock">16:49</span><span class="pct">92%<span class="battery"><i></i></span></span></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">中国新闻网</div>
+        <div class="el t tr muted" style="left:500px;top:68px;width:156px;height:46px;font-size:24px;">↻ 刷新</div>
+
+        <!-- 公众号信息行 -->
+        <div class="mphead">
+          <div class="avatar">中</div>
+          <div>
+            <div class="nname">中国新闻网</div>
+            <div class="nsub">共 50 篇 · 同步于 12-31 15:46</div>
+          </div>
+        </div>
+
+        <!-- 筛选 chips -->
+        <div class="el t" style="left:32px;top:204px;height:46px;gap:12px;">
+          <span class="chip inv">全部</span>
+          <span class="chip">未读 12</span>
+        </div>
+
+        <!-- 文章行 01（未读 + 缩略图） -->
+        <div class="art-row" style="top:266px;">
+          <div class="title" style="width:428px;right:188px;">3 名中国游客在日本身亡</div>
+          <div class="ameta" style="top:124px;"><span class="dot"></span><span>12-31 15:45</span><span>·</span><span>未读</span></div>
+          <div class="ph thumb" style="left:456px;"><span class="cap" style="font-size:16px;padding:2px 8px;">封面</span></div>
+          <div class="line"></div>
+        </div>
+        <!-- 文章行 02（未读，无封面） -->
+        <div class="art-row" style="top:442px;">
+          <div class="title" style="width:616px;">2027 年全国两会召开时间来了！</div>
+          <div class="ameta" style="top:124px;"><span class="dot"></span><span>12-31 15:17</span><span>·</span><span>未读</span></div>
+          <div class="line"></div>
+        </div>
+        <!-- 文章行 03（已读） -->
+        <div class="art-row read" style="top:618px;">
+          <div class="title" style="width:428px;right:188px;">2026 A 股收官！涨！</div>
+          <div class="ameta" style="top:124px;"><span>12-31 15:11</span><span>·</span><span>已读</span></div>
+          <div class="ph thumb" style="left:456px;"><span class="cap" style="font-size:16px;padding:2px 8px;">封面</span></div>
+          <div class="line"></div>
+        </div>
+        <!-- 文章行 04（已读 + 缩略图） -->
+        <div class="art-row read" style="top:794px;">
+          <div class="title" style="width:428px;right:188px;">国防部：美方应当立即停止对古巴的军事行动</div>
+          <div class="ameta" style="top:124px;"><span>12-31 15:45</span><span>·</span><span>已读</span></div>
+          <div class="ph thumb" style="left:456px;"><span class="cap" style="font-size:16px;padding:2px 8px;">封面</span></div>
+          <div class="line"></div>
+        </div>
+        <!-- 文章行 05（未读） -->
+        <div class="art-row" style="top:970px;">
+          <div class="title" style="width:616px;">高市早苗不出席国会却跑去敲钟，日本网友讽刺作秀</div>
+          <div class="ameta" style="top:124px;"><span class="dot"></span><span>12-31 15:45</span><span>·</span><span>未读</span></div>
+          <div class="line"></div>
+        </div>
+
+        <div class="el" style="left:32px;top:1184px;width:616px;height:12px;border:2px solid var(--ink);border-radius:6px;background:#fff;padding:2px;">
+          <div style="height:100%;width:18%;background:var(--ink);border-radius:3px;"></div>
+        </div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">02</span><h2>公众号 · 往期文章列表</h2>
+        <p>页头 = 返回 + <b>公众号名</b> + 右侧「↻ 刷新」（重拉该号文章列表）；下面一行是公众号头像 + 「共 N 篇 · 同步于 …」；再下是 <b>全部 / 未读 N</b> 胶囊筛选（本地过滤，切「未读」不联网）。文章行高 176：未读 = <b>黑点 + 标题粗体 29px</b>（≤2 行），已读 = 标题常规色；右侧有封面时显示 160×120（4:3）圆角缩略图，标题宽 428，无封面时文字占满 616。底部进度条与书架/今日头条同款。</p>
+      </div>
+    </article>
+
+    <!-- ============ 03 文章正文 · 首屏 ============ -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status"><span>◒</span><span class="clock">16:50</span><span class="pct">92%<span class="battery"><i></i></span></span></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="el t" style="left:74px;top:68px;width:90px;height:46px;font-size:26px;">返回</div>
+        <div class="el t tr muted" style="left:420px;top:68px;width:236px;height:46px;font-size:24px;">中国新闻网</div>
+
+        <div class="art-title">3 名中国游客在日本身亡</div>
+        <div class="art-meta" style="top:246px;"><span>中国新闻网</span><span>·</span><span>12-31 15:45</span></div>
+
+        <!-- 封面（可选，有 cover 才显示，16:9） -->
+        <div class="ph" style="left:28px;top:294px;width:624px;height:330px;border-radius:14px;">
+          <span class="cap">封面图 · 16:9 占位</span>
+        </div>
+
+        <!-- 正文首段 -->
+        <div class="body-p" style="top:664px;">据日本媒体报道，当地时间 12 月 31 日下午，3 名中国游客在日本某景区发生意外，经抢救无效身亡。</div>
+        <div class="body-p" style="top:838px;">中国驻日本大使馆已第一时间启动应急机制，提醒在日中国公民注意出行安全，遇紧急情况及时联系使领馆。</div>
+
+        <!-- h 小标题（首屏露出） -->
+        <div class="h-bar" style="top:1066px;"></div>
+        <div class="h-txt" style="top:1058px;">事件经过</div>
+        <div class="body-p" style="top:1112px;">据当地警方通报，事故发生于山区公路，具体原因仍在调查中。</div>
+
+        <div class="el scrollbar" style="left:665px;top:160px;height:260px;"></div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">03</span><h2>文章正文 · 首屏（头条式渲染）</h2>
+        <p>完全复用今日头条文章页：标题 38px 粗（最多 3 行）、元信息「公众号名 · 发布时间」（24px 灰）。有封面时顶图 624 宽 16:9 圆角 14；正文 28px / 行高 1.72；<b>h 小标题</b>左 8×34 黑条 + 32px 粗；正文首屏露出下一个 h 暗示可下滑。顶部固定「‹ 返回 + 公众号名」，底部不设固定条。</p>
+      </div>
+    </article>
+
+    <!-- ============ 04 文章正文 · 滚动后 ============ -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status"><span>◒</span><span class="clock">16:51</span><span class="pct">92%<span class="battery"><i></i></span></span></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="el t" style="left:74px;top:68px;width:90px;height:46px;font-size:26px;">返回</div>
+        <div class="el t tr muted" style="left:420px;top:68px;width:236px;height:46px;font-size:24px;">中国新闻网</div>
+
+        <!-- 正文插图 -->
+        <div class="ph" style="left:28px;top:146px;width:624px;height:300px;border-radius:14px;">
+          <span class="cap">正文图片 · 整宽 4:3/原比例</span>
+        </div>
+        <div class="el t tc muted" style="left:28px;top:458px;width:624px;height:30px;font-size:23px;">资料图（来源：中国新闻网）</div>
+
+        <!-- p -->
+        <div class="body-p" style="top:508px;">使馆领事保护部门已与日方保持沟通，协助家属处理善后事宜。</div>
+
+        <!-- quote 引语 -->
+        <div class="q-bar" style="left:28px;top:670px;height:118px;"></div>
+        <div class="q-txt" style="top:664px;">“我们将全力协助家属，并在近期发布赴日出行安全提醒。”</div>
+
+        <!-- ul 列表 -->
+        <div class="li" style="top:842px;"><span class="b"></span><span style="flex:1;">遇紧急情况拨打 110（日本报警）或 03-3403-3065（使馆领保）</span></div>
+        <div class="li" style="top:934px;"><span class="b"></span><span style="flex:1;">避免前往未开发山区、海边等高风险区域</span></div>
+        <div class="li" style="top:1026px;"><span class="b"></span><span style="flex:1;">出行前购买含意外医疗的旅行保险</span></div>
+
+        <!-- 文末来源 -->
+        <div class="el hair" style="left:28px;top:1130px;width:624px;height:2px;"></div>
+        <div class="el t muted" style="left:28px;top:1150px;width:624px;height:34px;font-size:24px;">原文：mp.weixin.qq.com/s/…（点按查看原文可后续加）</div>
+
+        <div class="el scrollbar" style="left:665px;top:600px;height:260px;"></div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">04</span><h2>文章正文 · 滚动后（续读）</h2>
+        <p>正文块类型与今日头条完全一致：<b>paragraph / heading / list / quote / image</b>。图片按 NAS 返回的 <code>w/h</code> 等比铺满 624（缺省 4:3），NAS 已转灰度≤900 宽、≤160KB，固件经 <code>NewsImageLoadAsync</code> 串行队列解码并落 SD；quote 左 6px 竖线；ul 列表 10px 圆点 + 28px 正文；文末一行来源（<code>source_url</code> 单行省略）。侧键整页翻动、右侧细滚动条与新闻页一致。</p>
+      </div>
+    </article>
+
+    <!-- ============ 05 空态：还没有关注公众号 ============ -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status"><span>◒</span><span class="clock">16:52</span><span class="pct">92%<span class="battery"><i></i></span></span></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">书架</div>
+        <div class="htabs"><div>本机</div><div>微信读书</div><div class="on">公众号</div></div>
+
+        <div class="empty-wrap" style="top:172px;">
+          <div class="empty-ico">
+            <svg width="66" height="66" viewBox="0 0 66 66" fill="none" stroke="#141412" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="10" y="14" width="46" height="34" rx="7"/><path d="M22 48 v7 l9-7"/><line x1="21" y1="26" x2="45" y2="26"/><line x1="21" y1="36" x2="37" y2="36"/>
+            </svg>
+          </div>
+          <div class="empty-title">还没有关注的公众号</div>
+          <div class="empty-sub">在微信读书 App 里搜索公众号并「加入书架」<br>回来后点「同步」，这里就会出现它的往期文章</div>
+          <div class="btn-main">立即同步</div>
+        </div>
+
+        <div class="meta-row" style="top:188px;"><span></span><span class="actions" style="opacity:0;"><span>占位</span></span></div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">05</span><h2>空态 · 还没有关注任何公众号</h2>
+        <p>与微信读书未登录空态同款布局（居中插画 + 标题 + 两行说明 + 单一主按钮「立即同步」）。此时顶部 meta 行不显示（或显示「已关注 0 个」）。点「立即同步」走 <code>/api/mp/accounts</code> + 微读书架同步；若 NAS 侧登录失效，提示改为「请先在微信读书重新登录」。</p>
+      </div>
+    </article>
+
+    <!-- ============ 06 风控 / 同步失败 / 正文加载失败 ============ -->
+    <article class="mock">
+      <div class="frame-wrap"><div class="frame"><div class="viewport"><div class="scr"><div class="inner">
+        <div class="status"><span>◒</span><span class="clock">16:53</span><span class="pct">92%<span class="battery"><i></i></span></span></div>
+        <div class="rule"></div>
+        <div class="back"><svg viewBox="0 0 44 44"><path d="M26.4 9.7 L14.1 22 L26.4 34.3" fill="none" stroke="#141412" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="htitle">中国新闻网</div>
+        <div class="el t tr muted" style="left:500px;top:68px;width:156px;height:46px;font-size:24px;">↻ 刷新</div>
+
+        <!-- 风控横幅 -->
+        <div class="banner" style="top:130px;">
+          <div class="ic">!</div>
+          <div>
+            <div class="bt">微信读书风控冷却中</div>
+            <div class="bs">列表暂时拉不到新文章，预计 02:36 自动恢复；下面显示的是已缓存的往期。</div>
+          </div>
+        </div>
+
+        <!-- 文章行（缓存仍可点） -->
+        <div class="art-row read" style="top:300px;">
+          <div class="title" style="width:616px;">3 名中国游客在日本身亡</div>
+          <div class="ameta" style="top:124px;"><span>12-31 15:45</span><span>·</span><span>已读</span></div>
+          <div class="line"></div>
+        </div>
+
+        <!-- 加载/失败态示意（正文页） -->
+        <div class="el" style="left:32px;top:560px;width:616px;border:2px dashed #b9b7af;border-radius:16px;padding:26px 24px;">
+          <div style="font-size:28px;font-weight:700;line-height:1.3;margin-bottom:10px;">正在加载正文…</div>
+          <div style="font-size:23px;color:var(--sub);line-height:1.65;">首次打开一篇未缓存的文章时，先显示标题与这两行提示，正文到达后原地替换（不整页闪）。失败时文案改为「正文暂时打不开：微信读书风控冷却中 / 网络不可用」，下方出现描边按钮「重试」。</div>
+          <div class="btn-outline" style="margin-top:20px;width:190px;height:60px;font-size:24px;">重试</div>
+        </div>
+        <div class="el t tc muted" style="left:32px;top:1060px;width:616px;height:30px;font-size:22px;">已缓存的文章离线也能点开</div>
+      </div></div></div></div></div>
+      <div class="cap-below"><span class="idx">06</span><h2>异常态 · 风控冷却 / 正文加载中 / 加载失败</h2>
+        <p>NAS 命中 <code>-2041</code> 时冷却 4 小时：<b>列表页顶部一条描边横幅</b>提示恢复时间，已缓存列表照常可翻可读；设备端不反复重试（点「刷新」时若仍在冷却，直接更新横幅倒计时即可）。正文页首次打开未缓存文章：显示标题 +「正在加载正文…」，失败给原因与「重试」。NAS 侧已缓存正文的文章断网可读。</p>
+      </div>
+    </article>
+
+  </div>
+
+  <!-- ============ 规格说明 ============ -->
+  <div class="spec">
+    <div class="card">
+      <h3>版式与字号（对齐现有固件角色）</h3>
+      <table>
+        <tr><td>状态栏 / 页头</td><td>59px / y 60–118；书架返回 22,68（46×46）</td></tr>
+        <tr><td>三 Tab</td><td>y 120，26px；选中 700 + 3px 下划线；项距 42px</td></tr>
+        <tr><td>左右边距 / 内容宽</td><td>32px / 616px（书架静读主题 <code>kQuietShelfMx</code>）</td></tr>
+        <tr><td>账号行</td><td>高 140；头像 84×84 圆角 20；名称 30px 粗；副行/最近标题 22px 灰；分割线 1px</td></tr>
+        <tr><td>文章行</td><td>高 176；标题 29px（未读粗/已读常规）≤2 行；元信息 22px；缩略 160×120 圆角 10</td></tr>
+        <tr><td>筛选 chips</td><td>高 46，胶囊 2px 描边；选中反色；「全部 / 未读 N」</td></tr>
+        <tr><td>正文</td><td>标题 38px 粗 ≤3 行；元信息 24px；正文 28px / L72；h 32px + 8×34 黑条</td></tr>
+        <tr><td>图片</td><td>封面 624 宽 16:9 圆角 14；正文图整宽按 w/h 等比；NAS 已灰度/≤900 宽/≤160KB</td></tr>
+        <tr><td>底部</td><td>列表页进度条 616×12（y 1184，与书架同款）；正文页无底栏</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>交互与数据来源</h3>
+      <ul>
+        <li><b>账号列表</b>：进入 Tab 先读 SD 缓存 <code>mp/accounts.json</code> 秒开，同时请求 <code>GET /api/mp/accounts</code>；头像 <code>GET /api/mp/covers/{mp_id}</code> 缓存到 SD。空列表显示 05 空态。</li>
+        <li><b>点账号</b> → 文章列表：先读 <code>mp/articles/{mp_id}.json</code>，再请求 <code>GET /api/mp/accounts/{mp_id}/articles</code>；「↻ 刷新」强制重拉；下拉/触底不做分页（NAS 每号最多留 50 篇，一页装得下）。</li>
+        <li><b>点文章</b> → 正文页：<code>GET /api/mp/articles/{id}</code>，返回 <code>blocks</code> 与 <code>w/h</code>；成功后写 SD；标记已读存 <code>mp/read.json</code>（只存 id 列表）。</li>
+        <li><b>已读筛选</b>：全本地过滤，切「未读」立即生效，不请求 NAS。</li>
+        <li><b>同步按钮</b>：「↻ 同步」只做书架/账号刷新（<code>/api/mp/accounts</code> 后 NAS 会按 TTL 自动同步书架）；NAS 侧定时同步往期文章，设备不直接触发抓列表，避免撞风控。</li>
+        <li><b>滚动/按键</b>：整页手势翻动（与新闻/书架一致），<code>SCROLL_BEGIN/END</code> 切 EPD 刷新模式；<code>vk_next/vk_prev</code> 整屏滚视口；正文页到顶按返回键回文章列表并恢复滚动位置。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>状态与文案</h3>
+      <div class="states">
+        <div class="state"><span class="pill">账号列表</span><span>「已关注 N 个公众号」/ 空态「还没有关注的公众号」</span></div>
+        <div class="state"><span class="pill">同步中</span><span>meta 行右侧「同步中…」，完成后更新篇数与时间</span></div>
+        <div class="state"><span class="pill">风控冷却</span><span>横幅「微信读书风控冷却中 · 预计 HH:MM 自动恢复」，缓存照常可用</span></div>
+        <div class="state"><span class="pill">登录失效</span><span>「微信读书登录已失效，请在管理页重新扫码」+ 重试</span></div>
+        <div class="state"><span class="pill">正文加载</span><span>「正在加载正文…」→ blocks；失败「正文暂时打不开」+ 原因 +「重试」</span></div>
+        <div class="state"><span class="pill">无网络</span><span>有 SD 缓存则直接展示；无缓存提示「连接网络后再试」</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ask">
+    <h3>写固件 M2 前想跟你确认的 4 点</h3>
+    <ol>
+      <li><b>入口</b>：按本稿放在书架第三 Tab「公众号」（<code>本机 / 微信读书 / 公众号</code>）；还是在首页另加一个独立「公众号」图标 App？我推荐第三 Tab（与设计稿一致、复用书架页）。</li>
+      <li><b>文章列表首屏</b>：全部用「标题 + 右侧 160×120 缩略图」行（本稿），还是要像今日头条那样首条大图卡？我推荐全部同行（公众号封面比例不统一，统一缩略图更稳）。</li>
+      <li><b>已读/未读</b>：本稿按「未读=粗体+黑点、已读=常规」，点开即标已读；是否需要「长按/菜单：标记未读」这类额外操作？（首版建议不做）</li>
+      <li><b>公众号账号排序</b>：按最近更新时间倒序（本稿），还是保持微读书架顺序？我推荐按最近更新倒序。</li>
+    </ol>
+  </div>
+
+</div>
+</body>
+</html>

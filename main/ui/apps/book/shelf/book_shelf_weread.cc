@@ -3888,10 +3888,8 @@ lv_obj_t* WereadUiPrepareScrollContent(int pages) {
     const int page_rows = list_mode ? std::max(1, static_cast<int>(kQuietShelfPageH / kQuietShelfListPitch)) : kShelfRows;
     s_scroll_stride = list_mode ? page_rows * kQuietShelfListPitch : kShelfRows * kQuietShelfPitchY;
     s_scroll_pages = std::max(1, pages);
-    // 封面网格每页正好 kShelfRows 排（3×292=876），不能按 880 留 4px 余量，
-    // 否则下一页第一排封面顶边会露在进度条上方；列表模式仍用 880。
-    const lv_coord_t page_h = list_mode ? kQuietShelfPageH : static_cast<lv_coord_t>(kShelfRows * kQuietShelfPitchY);
-    const lv_coord_t content_height = static_cast<lv_coord_t>((s_scroll_pages - 1) * s_scroll_stride + page_h);
+    const lv_coord_t content_height =
+        static_cast<lv_coord_t>((s_scroll_pages - 1) * s_scroll_stride + kQuietShelfPageH);
     lv_obj_set_style_layout(body, LV_LAYOUT_NONE, 0);
     lv_obj_set_style_pad_all(body, 0, 0);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);

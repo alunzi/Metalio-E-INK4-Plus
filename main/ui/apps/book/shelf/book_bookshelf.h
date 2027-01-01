@@ -31,7 +31,7 @@ constexpr lv_coord_t kQuietShelfCoverPad = 4;
 constexpr lv_coord_t kQuietShelfCoverBorder = 2;
 constexpr lv_coord_t kQuietShelfCellW = 192;        // 三列单元格宽，列间距 20（步长 212）
 constexpr lv_coord_t kQuietShelfPitchX = 212;
-constexpr lv_coord_t kQuietShelfPitchY = 292;       // 三排首行屏幕 y=228/520/812
+constexpr lv_coord_t kQuietShelfPitchY = 294;       // 行距：第 3 排底 880 正好贴视口底，下一排起点 882 被视口裁掉
 constexpr lv_coord_t kQuietShelfTabsTop = 120;      // 第二行：本机/微信读书 文字 Tab
 constexpr lv_coord_t kQuietShelfSearchTop = 184;    // 搜索栏（下移给 Tab 让位）
 constexpr lv_coord_t kQuietShelfMetaTop = 244;      // 元信息行

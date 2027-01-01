@@ -69,6 +69,19 @@ class Settings:
     weread_chapter_delay_ms: int = 200
     weread_shelf_ttl_s: int = 600
 
+    # 公众号阅读（并入网关的 app/mp 模块；订阅 = 微读书架里的 MP_WXS_* 条目）
+    mp_enabled: bool = True
+    mp_sync_interval_min: int = 60
+    mp_articles_per_account: int = 50
+    mp_max_accounts: int = 50
+    mp_request_delay_ms: int = 2000
+    mp_cooldown_min: int = 240
+    mp_content_cache_mb: int = 64
+    mp_cover_cache_mb: int = 50
+    mp_max_images_per_article: int = 40
+    mp_image_max_kb: int = 160
+    mp_image_width: int = 900
+
     llm_provider: str = "auto"
     llm_base_url: str = "https://api.deepseek.com/v1"
     llm_api_key: str = ""
@@ -170,6 +183,17 @@ def get_settings() -> Settings:
         weread_max_images=_env_int("WEREAD_MAX_IMAGES", 400),
         weread_chapter_delay_ms=_env_int("WEREAD_CHAPTER_DELAY_MS", 200),
         weread_shelf_ttl_s=_env_int("WEREAD_SHELF_TTL_S", 600),
+        mp_enabled=_env_bool("MP_ENABLED", True),
+        mp_sync_interval_min=max(15, _env_int("MP_SYNC_INTERVAL_MIN", 60)),
+        mp_articles_per_account=max(10, min(200, _env_int("MP_ARTICLES_PER_ACCOUNT", 50))),
+        mp_max_accounts=max(1, _env_int("MP_MAX_ACCOUNTS", 50)),
+        mp_request_delay_ms=max(500, _env_int("MP_REQUEST_DELAY_MS", 2000)),
+        mp_cooldown_min=max(30, _env_int("MP_COOLDOWN_MIN", 240)),
+        mp_content_cache_mb=max(0, _env_int("MP_CONTENT_CACHE_MB", 64)),
+        mp_cover_cache_mb=max(0, _env_int("MP_COVER_CACHE_MB", 50)),
+        mp_max_images_per_article=max(0, _env_int("MP_MAX_IMAGES_PER_ARTICLE", 40)),
+        mp_image_max_kb=max(20, _env_int("MP_IMAGE_MAX_KB", 160)),
+        mp_image_width=min(1600, max(320, _env_int("MP_IMAGE_WIDTH", 900))),
         llm_provider=_env("LLM_PROVIDER", "auto"),
         llm_base_url=_env("LLM_BASE_URL", "https://api.deepseek.com/v1").rstrip("/"),
         llm_api_key=_env("LLM_API_KEY"),

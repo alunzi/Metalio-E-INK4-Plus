@@ -221,3 +221,24 @@ python scripts/smoke_test.py --base http://127.0.0.1:18000 --token testtoken
 - 缓存策略：书架只存元数据；书城/搜索本版未接入。设备点击下载才准备正文，单个任务串行；临时工作目录完成即清理；EPUB 缓存按 `WEREAD_CACHE_MAX_MB`（默认 512）LRU 淘汰，同一时间至少保留最近一本；封面按 `WEREAD_COVER_CACHE_MAX_MB`（默认 50）LRU 清理。
 - 正文处理：分片校验 MD5、逆字符交换、Base64Url 解码、XHTML 白名单清洗、可选正文图片（`WEREAD_EMBED_IMAGES=1`，`WEREAD_MAX_IMAGES` 上限）；输出 stored EPUB 3（含 `dc:creator`、封面、目录）。账号无完整权限时返回“暂无完整阅读权限”，不绕过 DRM/付费墙。
 - 依赖未新增（使用 `httpx`）；同步代码后 `docker compose restart gateway` 即可。
+
+## 公众号阅读（并入网关 app/mp，不新增容器）
+
+订阅方式：**在微信读书 App 里搜索并「加入书架」公众号**。关注的公众号会出现在微读书架，`bookId` 形如 `MP_WXS_<biz>`；NAS 复用现成 `/web/shelf/sync` 识别它们，关注即订阅。
+
+- 管理页：`https://<网关域名>/mp`（需要 `ADMIN_TOKEN` / `WEREAD_ADMIN_TOKEN`）：账号列表、启停同步、立即同步、清空正文/图片/头像缓存、查看风控冷却状态。
+- 设备接口（只读，无需管理令牌）：
+  - `GET /api/mp/status` 登录/同步/风控状态（`syncing`、`cooldown_until`、`last_error`）
+  - `GET /api/mp/accounts` 已关注公众号列表（头像、文章数、最近更新时间）
+  - `GET /api/mp/accounts/{mp_id}/articles?limit=&before=` 某号往期文章（时间倒序）
+  - `GET /api/mp/articles/latest?limit=` 全部公众号聚合流
+  - `GET /api/mp/articles/{article_id}` 文章正文 `blocks`（`paragraph/heading/list/quote/image`，与今日头条同构）
+  - `GET /api/mp/covers/{mp_id}` 公众号头像；`GET /api/mp/img/{article_id}/{index}` 正文图（NAS 缓存的灰度 JPEG）
+- 数据来源（微信读书，2027-01-01 实测）：
+  - 往期列表 `GET /web/mp/articles?bookId=MP_WXS_xxx&offset=<分组偏移>`：一页 20 个群发分组、约 50 篇；`offset` 是**已跳过的分组数**（下一页 = offset + 本页组数）。
+  - 正文 `GET /web/mp/content?reviewId=MP_WXS_xxx_WR...`，取 HTML 后清洗成 blocks；图片带 `Referer: https://mp.weixin.qq.com/` 下载、转灰度、限宽（`MP_IMAGE_WIDTH`）并压到 `MP_IMAGE_MAX_KB`。
+  - 列表接口会风控：`errcode -2041`。命中后进入全局冷却（`MP_COOLDOWN_MIN`，默认 240 分钟），冷却期内不发请求，`/api/mp/status` 与管理页显示恢复时间；`-2012/-2010` 视为登录失效，去 `/weread` 重新扫码。
+- 环境变量（均有默认值）：`MP_ENABLED`、`MP_SYNC_INTERVAL_MIN`、`MP_ARTICLES_PER_ACCOUNT`、`MP_MAX_ACCOUNTS`、`MP_REQUEST_DELAY_MS`（默认 2000）、`MP_COOLDOWN_MIN`、`MP_CONTENT_CACHE_MB`、`MP_COVER_CACHE_MB`、`MP_MAX_IMAGES_PER_ARTICLE`、`MP_IMAGE_MAX_KB`、`MP_IMAGE_WIDTH`。
+- 依赖：新增 `pillow`（图片转灰度/压缩）——**需要 `docker compose up -d --build` 重建镜像**；只改代码不重建时图片会原样透传（仍可用）。
+- 离线测试：`python scripts/test_mp.py`（响应解析、HTML 清洗、分页同步/去重/截断、错误码映射）。
+- M0 探测入口（排查用）：`GET /api/mp/probe?token=<ADMIN_TOKEN>&pages=1&skip_search=1`。

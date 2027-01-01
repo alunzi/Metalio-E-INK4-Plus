@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from . import db, devices, rename_archive, routers, ws_router
 from .config import get_settings
 from .mp.router import router as mp_router
+from .mp.service import start_mp_service, stop_mp_service
 from .services import get_services
 from .weread.router import router as weread_router
 from .weread.service import start_weread_service, stop_weread_service
@@ -32,11 +33,13 @@ async def lifespan(app: FastAPI):
     services = get_services()
     await services.jobs.start()
     await start_weread_service()
+    await start_mp_service()
     warm = asyncio.create_task(services.asr.warmup(), name="asr-warmup")
     try:
         yield
     finally:
         warm.cancel()
+        await stop_mp_service()
         await stop_weread_service()
         await services.jobs.stop()
 

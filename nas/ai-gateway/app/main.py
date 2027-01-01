@@ -9,6 +9,7 @@ from fastapi import FastAPI
 
 from . import db, devices, rename_archive, routers, ws_router
 from .config import get_settings
+from .mp.router import router as mp_router
 from .services import get_services
 from .weread.router import router as weread_router
 from .weread.service import start_weread_service, stop_weread_service
@@ -43,4 +44,5 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Metalio AI Gateway", version="0.1.0", lifespan=lifespan)
 app.include_router(routers.router)
 app.include_router(weread_router)
+app.include_router(mp_router)
 app.include_router(ws_router.router)

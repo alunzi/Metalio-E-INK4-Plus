@@ -287,37 +287,47 @@ class Probe:
         return path
 
 
-async def _run(args: argparse.Namespace) -> int:
+async def run_probe(
+    *,
+    mp_id: str = "",
+    pages: int = 3,
+    delay: float = 2.0,
+    keyword: str = "中国新闻网",
+    skip_search: bool = False,
+    dump_dir: str = "",
+) -> list[str]:
+    """跑一遍探测并返回日志行；原始响应落盘到 dump_dir（默认 DATA_DIR/mp_probe）。"""
     settings = get_settings()
     client = WeReadClient(settings.data_dir / "weread" / "session.json")
-    dump_dir = Path(args.dump_dir) if args.dump_dir else settings.data_dir / "mp_probe"
-    probe = Probe(client, dump_dir, args.delay)
+    probe = Probe(client, Path(dump_dir) if dump_dir else settings.data_dir / "mp_probe", delay)
     try:
         if not client.logged_in:
             probe.log("微信读书未登录：请先在网关管理页 /weread 扫码登录。")
-            return 2
+            return probe.lines
         accounts = await probe.shelf_accounts()
-        mp_ids = [args.mp] if args.mp else [str(a.get("book_id")) for a in accounts]
+        mp_ids = [mp_id] if mp_id else [str(a.get("book_id")) for a in accounts]
         if not mp_ids:
-            return 3
-        for mp_id in mp_ids:
-            probe.log(f"==== 探测公众号 {mp_id} ====")
-            _, review_id = await probe.probe_articles(mp_id, args.pages)
-            await probe.probe_cover(mp_id)
+            return probe.lines
+        for mid in mp_ids:
+            probe.log(f"==== 探测公众号 {mid} ====")
+            _, review_id = await probe.probe_articles(mid, pages)
+            await probe.probe_cover(mid)
             html = await probe.probe_content(review_id)
             if html:
-                probe.log(f"  正文 HTML 长度 {len(html)}（落盘在 {dump_dir}）")
+                probe.log(f"  正文 HTML 长度 {len(html)}（落盘在 {probe.dump_dir}）")
                 await probe.probe_images(html)
             else:
                 probe.log("  正文为空或未取到，跳过图片探测")
-        if not args.skip_search:
-            probe.log(f"==== 搜索探测 keyword={args.keyword} ====")
-            await probe.probe_search(args.keyword)
+        if not skip_search:
+            probe.log(f"==== 搜索探测 keyword={keyword} ====")
+            await probe.probe_search(keyword)
         report = probe.save_report()
         if report:
             probe.log(f"报告已保存：{report}")
-            probe.log(f"写入宿主机路径约：<DATA_DIR 挂载目录>/mp_probe/{report.name}")
-        return 0
+        return probe.lines
+    except Exception as exc:  # 探测脚本不因单点异常中断，把原因带回去
+        probe.log(f"探测异常：{type(exc).__name__}: {exc}")
+        return probe.lines
     finally:
         await client.close()
 
@@ -331,7 +341,17 @@ def main() -> int:
     parser.add_argument("--skip-search", action="store_true", help="跳过搜索探测")
     parser.add_argument("--dump-dir", default="", help="原始响应落盘目录（默认 <DATA_DIR>/mp_probe）")
     args = parser.parse_args()
-    return asyncio.run(_run(args))
+    lines = asyncio.run(
+        run_probe(
+            mp_id=args.mp,
+            pages=args.pages,
+            delay=args.delay,
+            keyword=args.keyword,
+            skip_search=args.skip_search,
+            dump_dir=args.dump_dir,
+        )
+    )
+    return 0 if lines else 1
 
 
 if __name__ == "__main__":

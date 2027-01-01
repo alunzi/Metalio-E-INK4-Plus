@@ -709,7 +709,13 @@ class MpService:
                     raise
                 except Exception as exc:  # noqa: BLE001
                     logger.info("mp sync loop: %s", exc)
-                await asyncio.sleep(interval)
+                sleep_s = interval
+                cooldown_until = int(self._state.get("cooldown_until") or 0)
+                now = _now()
+                if cooldown_until > now:
+                    # 冷却中：到点后尽快重试，不白等一整个同步周期
+                    sleep_s = max(30, min(interval, cooldown_until - now + 5))
+                await asyncio.sleep(sleep_s)
         except asyncio.CancelledError:
             return
 

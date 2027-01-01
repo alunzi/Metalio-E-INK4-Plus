@@ -77,12 +77,16 @@ struct BookUiState {
         lv_obj_t* shelf_list_ul = nullptr;    // 普通主题「列表」激活下划线
 
         // 微信读书 / 新书架交互（静读主题）
-        int source_tab = 0;                    // 0=本机 1=微信读书
+        int source_tab = 0;                    // 0=本机 1=微信读书 2=公众号
         int shelf_sort = 0;                    // 0 最近阅读 1 最近加入 2 书名 3 作者
+        lv_coord_t quiet_status_h = 0;         // 静读主题状态栏高度（公众号 Tab 定位用）
+        lv_obj_t* shelf_search = nullptr;      // 静读主题搜索框（公众号 Tab 隐藏）
         lv_obj_t* tab_local_btn = nullptr;
         lv_obj_t* tab_weread_btn = nullptr;
+        lv_obj_t* tab_mp_btn = nullptr;
         lv_obj_t* tab_local_ul = nullptr;
         lv_obj_t* tab_weread_ul = nullptr;
+        lv_obj_t* tab_mp_ul = nullptr;
         lv_obj_t* sort_btn = nullptr;
         lv_obj_t* sort_popup = nullptr;
         lv_obj_t* shelf_sync_btn = nullptr;

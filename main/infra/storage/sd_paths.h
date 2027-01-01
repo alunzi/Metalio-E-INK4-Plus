@@ -148,6 +148,11 @@ static inline size_t SdUtf8PrefixLength(const char* text, size_t max_bytes) {
 #define SD_PATH_NEWS SD_APP_ROOT "/news"                           // 今日头条缓存（index-today.json）
 #define SD_PATH_NEWS_IMAGES SD_PATH_NEWS "/images"                 // 今日头条配图缓存（NWL8）
 #define SD_PATH_NEWS_ARTICLES SD_PATH_NEWS "/articles"             // 今日头条正文缓存（<id>.json）
+#define SD_PATH_MP SD_APP_ROOT "/mp"                               // 公众号缓存根目录（关注即订阅，NAS 为源）
+#define SD_PATH_MP_ACCOUNTS SD_PATH_MP "/accounts.json"            // 公众号账号列表缓存（/api/mp/accounts 原始响应）
+#define SD_PATH_MP_ARTICLES SD_PATH_MP "/articles"                 // 公众号往期文章列表缓存（<mp_id>.json）
+#define SD_PATH_MP_CONTENT SD_PATH_MP "/content"                   // 公众号正文缓存（<reviewId>.json）
+#define SD_PATH_MP_READ SD_PATH_MP "/read.json"                    // 公众号已读文章 id 列表
 #define SD_PATH_APP_STATE SD_PATH_SETTINGS "/apps"                 // 应用私有持久数据
 #define SD_PATH_APP_STORE_TEMP SD_PATH_TEMP "/app_store"           // 商店下载与安装工作文件
 #define SD_PATH_BOOK_STATE SD_PATH_SETTINGS "/books"               // 进度、时长与书签

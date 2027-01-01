@@ -379,6 +379,7 @@ file(GLOB FEATURE_SERVICE_SRCS ${APP_SOURCE_GLOB_FLAGS}
     "${CMAKE_CURRENT_SOURCE_DIR}/business/checklist/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/recorder/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/news/*.cc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/business/mp/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/weread/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/haptics/*.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/business/network/*.cc"

@@ -23,6 +23,7 @@
 #include "ui/apps/book/book_text_util.h"
 #include "ui/apps/book/cover/book_cover_cell.h"
 #include "ui/apps/book/cover/book_cover_style.h"
+#include "ui/apps/book/shelf/book_shelf_mp.h"
 #include "ui/apps/book/cover/book_cover_workers.h"
 #include "business/reader/book_reader_prefs.h"
 #include "ui/apps/book/shelf/book_bookshelf.h"
@@ -164,6 +165,26 @@ int ShelfDirectoryPages() {
 void UpdateShelfQuietMeta() {
     const auto& shelf = Book_State().shelf;
     if (shelf.reading_layout || !shelf.list_scr) {
+        return;
+    }
+    // 公众号 Tab 的 meta 行整体上移到 Tab 下（搜索栏/排序图标已隐藏）
+    if (shelf.shelf_meta_label && lv_obj_is_valid(shelf.shelf_meta_label)) {
+        const lv_coord_t meta_y =
+            (shelf.source_tab == 2 ? 188 : kQuietShelfMetaTop) - shelf.quiet_status_h;
+        lv_obj_set_pos(shelf.shelf_meta_label, kQuietShelfMx, meta_y);
+    }
+    if (shelf.source_tab == 2) {
+        if (shelf.shelf_meta_label && lv_obj_is_valid(shelf.shelf_meta_label)) {
+            const int count = MpUiAccountCount();
+            if (count > 0) {
+                lv_label_set_text_fmt(shelf.shelf_meta_label, "已关注 %d 个公众号", count);
+            } else {
+                lv_label_set_text(shelf.shelf_meta_label, "公众号");
+            }
+        }
+        if (shelf.shelf_manage_btn && lv_obj_is_valid(shelf.shelf_manage_btn)) {
+            lv_obj_set_flag(shelf.shelf_manage_btn, LV_OBJ_FLAG_HIDDEN, true);
+        }
         return;
     }
     if (shelf.source_tab == 1) {

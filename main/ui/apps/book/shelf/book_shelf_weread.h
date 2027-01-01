@@ -7,7 +7,7 @@
 /** @brief 创建页头右侧图标、第二行 Tab、同步按钮与底部滚动进度条（静读主题创建书架时调用） */
 void WereadUiSetupQuietChrome(lv_obj_t* body, lv_obj_t* foot, lv_coord_t status_height);
 
-/** @brief 切换书架来源 Tab：0 本机 1 微信读书 */
+/** @brief 切换书架来源 Tab：0 本机 1 微信读书 2 公众号 */
 void WereadUiSwitchTab(int tab);
 
 /** @brief 刷新 Tab/按钮/元信息显示（不重建内容） */
@@ -39,8 +39,9 @@ int WereadShelfPageCount();
 void WereadUiHideProgress();
 void WereadUiResetScrollPages();
 
-/** @brief 静读主题分页容器：清理 list_body 并按页数创建内容层（每页一整屏、末页补白），滚回顶部 */
-lv_obj_t* WereadUiPrepareScrollContent(int pages);
+/** @brief 静读主题分页容器：清理 list_body 并按页数创建内容层（每页一整屏、末页补白），滚回顶部。
+ *  stride_override > 0 时按自定义页步长（如公众号账号列表），否则按当前视图模式。 */
+lv_obj_t* WereadUiPrepareScrollContent(int pages, lv_coord_t stride_override = 0);
 
 /** @brief 是否处于「本机/微信读书」Tab 模式（静读主题） */
 void WereadUiApplySortToLocal();  // 本地列表排序辅助（由目录页回调调用）

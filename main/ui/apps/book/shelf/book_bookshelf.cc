@@ -98,7 +98,7 @@ static void ApplyShelfSearch(const char* query) {
     }
     st.shelf.shelf_query = query;
     st.shelf.list_page = st.shelf.reading_layout && st.shelf.shelf_query.empty() ? st.shelf.page_before_search : 0;
-    if (st.shelf.source_tab == 1 && !st.shelf.reading_layout) {
+    if (st.shelf.source_tab != 0 && !st.shelf.reading_layout) {
         CancelListCoverFill();
         RebuildBookLibrary();
         return;
@@ -203,6 +203,7 @@ lv_obj_t* CreateBookshelfScreen() {
                 s.shelf.shelf_back_btn = nullptr;
                 s.shelf.shelf_manage_btn = nullptr;
                 s.shelf.shelf_meta_label = nullptr;
+                s.shelf.shelf_search = nullptr;
                 s.shelf.shelf_cover_ul = nullptr;
                 s.shelf.shelf_list_ul = nullptr;
                 s.shelf.reading_layout = false;
@@ -305,6 +306,7 @@ lv_obj_t* CreateBookshelfScreen() {
         auto* search = s_search.Create(body, content_width, UiFont(UiFontRole::Caption),
                                        LangString_BOOK_SEARCH_HINT, st.shelf.shelf_query.c_str(), ApplyShelfSearch,
                                        CanEditShelfSearch, 80, &kReadingSearch);
+        st.shelf.shelf_search = search;
         lv_obj_set_height(search, ScreenSearchField::kHeight - UiSy(8));
         const int title_inset = std::max<int>(0, (kScreenListHeaderH - ScreenTextHeight(ScreenListTitleFont()) + 1) / 2);
         lv_obj_set_style_margin_bottom(search, title_inset, 0);
@@ -385,6 +387,7 @@ lv_obj_t* CreateBookshelfScreen() {
 
         auto* search = s_search.Create(body, kQuietShelfW, f25, LangString_BOOK_SEARCH_HINT,
                                        st.shelf.shelf_query.c_str(), ApplyShelfSearch, CanEditShelfSearch, 80, nullptr);
+        st.shelf.shelf_search = search;
         lv_obj_set_pos(search, kQuietShelfMx, kQuietShelfSearchTop - status.height);
         lv_obj_set_size(search, kQuietShelfW, 48);
         lv_obj_set_style_radius(search, 12, 0);
@@ -498,7 +501,7 @@ bool RenderBookshelfPage() {
     if (!st.shelf.list_body) {
         return false;
     }
-    if (st.shelf.source_tab == 1 && !st.shelf.reading_layout) {
+    if (st.shelf.source_tab >= 1 && !st.shelf.reading_layout) {
         WereadRenderShelfPage();
         return true;
     }

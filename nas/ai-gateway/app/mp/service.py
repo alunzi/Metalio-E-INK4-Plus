@@ -119,6 +119,7 @@ class MpService:
         self._load_state()
         self._sync_lock = asyncio.Lock()
         self._content_locks: dict[str, asyncio.Lock] = {}
+        self._thumb_locks: dict[str, asyncio.Lock] = {}
         self._sync_running = False
         self._sync_task: asyncio.Task | None = None
         self._loop_task: asyncio.Task | None = None
@@ -164,6 +165,12 @@ class MpService:
 
     def _base_url(self) -> str:
         return self.settings.public_base_url.rstrip("/")
+
+    def _article_cover_url(self, raw: str, article_id: str) -> str:
+        """列表/正文封面统一走 NAS 代理（原始 mmbiz 链接有防盗链，设备直连会被拦）。"""
+        if not raw or not article_id:
+            return ""
+        return f"{self._base_url()}/api/mp/thumbs/{article_id}"
 
     # ------------------------------------------------------------------ requests
     async def _pace(self) -> None:
@@ -459,7 +466,7 @@ class MpService:
                 "mp_id": mp_id,
                 "mp_name": a.get("mp_name") or index.get("name") or "",
                 "title": a.get("title") or "",
-                "cover": a.get("cover") or "",
+                "cover": self._article_cover_url(str(a.get("cover") or ""), str(a.get("id") or "")),
                 "published_at": int(a.get("published_at") or 0),
                 "read_num": int(a.get("read_num") or 0),
                 "like_num": int(a.get("like_num") or 0),
@@ -496,7 +503,7 @@ class MpService:
                         "mp_id": mp_id,
                         "mp_name": art.get("mp_name") or index.get("name") or acc.get("name") or "",
                         "title": art.get("title") or "",
-                        "cover": art.get("cover") or "",
+                        "cover": self._article_cover_url(str(art.get("cover") or ""), str(art.get("id") or "")),
                         "published_at": int(art.get("published_at") or 0),
                         "read_num": int(art.get("read_num") or 0),
                         "like_num": int(art.get("like_num") or 0),
@@ -525,6 +532,8 @@ class MpService:
             if meta:
                 cached["title"] = meta.get("title") or cached.get("title") or ""
                 cached["mp_name"] = meta.get("mp_name") or cached.get("mp_name") or ""
+                if meta.get("cover"):
+                    cached["cover"] = self._article_cover_url(str(meta.get("cover")), article_id)
             return cached
 
         lock = self._content_locks.setdefault(article_id, asyncio.Lock())
@@ -547,7 +556,7 @@ class MpService:
                 "mp_id": mp_id,
                 "mp_name": meta.get("mp_name") or "",
                 "title": meta.get("title") or "",
-                "cover": meta.get("cover") or "",
+                "cover": self._article_cover_url(str(meta.get("cover") or ""), article_id),
                 "published_at": int(meta.get("published_at") or 0),
                 "source_url": protocol.extract_canonical_url(html_text),
                 "blocks": blocks,
@@ -609,6 +618,28 @@ class MpService:
             raise FileNotFoundError("图片不存在")
         return path
 
+    # ------------------------------------------------------------------ article thumb
+    async def ensure_article_cover(self, article_id: str) -> Path:
+        """列表/正文封面缩略图：下载原图 → 灰度限宽 → 落盘缓存。"""
+        article_id = protocol.check_review_id(article_id)
+        path = self.covers_dir / f"thumb_{article_id}.jpg"
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+        lock = self._thumb_locks.setdefault(article_id, asyncio.Lock())
+        async with lock:
+            if path.is_file() and path.stat().st_size > 0:
+                return path
+            meta = self._find_article(article_id)
+            url = str(meta.get("cover") or "")
+            if not url:
+                raise FileNotFoundError("封面不存在")
+            data = await self._download_image(url)
+            if not data:
+                raise FileNotFoundError("封面下载失败")
+            processed, _w, _h = await asyncio.to_thread(_process_image, data, 480, 120)
+            _atomic_write(path, processed)
+            return path
+
     # ------------------------------------------------------------------ avatar
     async def ensure_avatar(self, mp_id: str) -> Path | None:
         mp_id = protocol.check_mp_id(mp_id)
@@ -656,6 +687,19 @@ class MpService:
                 except OSError:
                     pass
         return {"files": files, "bytes": total}
+
+    async def device_accounts(self) -> dict:
+        """设备端账号页一次拿全：账号列表 + 冷却/同步状态。"""
+        accounts = await self.accounts()
+        cooldown_until = int(self._state.get("cooldown_until") or 0)
+        now = _now()
+        return {
+            "accounts": accounts,
+            "cooldown_until": cooldown_until if cooldown_until > now else 0,
+            "last_sync_at": int(self._state.get("last_sync_at") or 0),
+            "last_error": self._state.get("last_error") or "",
+            "syncing": bool(self._sync_running),
+        }
 
     async def status(self) -> dict:
         weread = get_weread_service()

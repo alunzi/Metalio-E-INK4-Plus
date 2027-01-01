@@ -1,5 +1,6 @@
 #include "ui/apps/book/shelf/book_shelf_weread.h"
 #include "ui/apps/book/shelf/book_shelf_weread_icon.h"
+#include "ui/apps/book/shelf/book_shelf_mp.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1416,6 +1417,10 @@ void OnSortIconClicked(lv_event_t*) {
 }
 
 void OnWereadSyncClicked(lv_event_t*) {
+    if (Book_State().shelf.source_tab == 2) {
+        MpUiSyncClicked();
+        return;
+    }
     WereadRefreshShelfAsync(true);
     ScreenShowToast("正在同步微信读书书架");
 }
@@ -1426,6 +1431,10 @@ void OnTabLocalClicked(lv_event_t*) {
 
 void OnTabWereadClicked(lv_event_t*) {
     WereadUiSwitchTab(1);
+}
+
+void OnTabMpClicked(lv_event_t*) {
+    WereadUiSwitchTab(2);
 }
 
 void OnProgressScrolled(lv_event_t*) {
@@ -1610,6 +1619,10 @@ void OnWereadTimer(lv_timer_t*) {
     }
     UpdateWereadSheetProgress(ts);
 
+    if (shelf.source_tab == 2) {
+        MpUiTick();
+        return;
+    }
     if (shelf.source_tab != 1) {
         return;
     }
@@ -1689,6 +1702,10 @@ void RenderWereadContent() {
     auto& shelf = Book_State().shelf;
     lv_obj_t* body = shelf.list_body;
     if (body == nullptr || !lv_obj_is_valid(body)) {
+        return;
+    }
+    if (shelf.source_tab == 2) {
+        MpUiRenderAccounts();
         return;
     }
     CancelListCoverFill();
@@ -3819,7 +3836,8 @@ void StoreNextPage() {
 
 bool WereadUiOverlayActive() {
     auto& shelf = Book_State().shelf;
-    return (shelf.store_phone_sheet != nullptr && lv_obj_is_valid(shelf.store_phone_sheet)) ||
+    return MpUiOverlayActive() ||
+           (shelf.store_phone_sheet != nullptr && lv_obj_is_valid(shelf.store_phone_sheet)) ||
            (shelf.store_voice_overlay != nullptr && lv_obj_is_valid(shelf.store_voice_overlay)) ||
            (shelf.store_more_sheet != nullptr && lv_obj_is_valid(shelf.store_more_sheet)) ||
            (shelf.store_search_overlay != nullptr && lv_obj_is_valid(shelf.store_search_overlay)) ||
@@ -3832,6 +3850,9 @@ bool WereadUiOverlayActive() {
 
 bool WereadUiCloseOverlay() {
     auto& shelf = Book_State().shelf;
+    if (MpUiOverlayActive()) {
+        return MpUiCloseOverlay();
+    }
     if (shelf.store_phone_sheet != nullptr && lv_obj_is_valid(shelf.store_phone_sheet)) {
         CloseStorePhoneSheet();
         return true;
@@ -3871,14 +3892,21 @@ bool WereadUiCloseOverlay() {
 }
 
 bool WereadUiStorePrevPage() {
+    if (MpUiOverlayActive()) {
+        return MpUiPrevPage();
+    }
     return StorePrevPage();
 }
 
 void WereadUiStoreNextPage() {
+    if (MpUiOverlayActive()) {
+        MpUiNextPage();
+        return;
+    }
     StoreNextPage();
 }
 
-lv_obj_t* WereadUiPrepareScrollContent(int pages) {
+lv_obj_t* WereadUiPrepareScrollContent(int pages, lv_coord_t stride_override) {
     auto& shelf = Book_State().shelf;
     lv_obj_t* body = shelf.list_body;
     if (body == nullptr || !lv_obj_is_valid(body)) {
@@ -3886,7 +3914,11 @@ lv_obj_t* WereadUiPrepareScrollContent(int pages) {
     }
     const bool list_mode = shelf.shelf_view == kBookReaderShelfViewList;
     const int page_rows = list_mode ? std::max(1, static_cast<int>(kQuietShelfPageH / kQuietShelfListPitch)) : kShelfRows;
-    s_scroll_stride = list_mode ? page_rows * kQuietShelfListPitch : kShelfRows * kQuietShelfPitchY;
+    if (stride_override > 0) {
+        s_scroll_stride = static_cast<int>(stride_override);
+    } else {
+        s_scroll_stride = list_mode ? page_rows * kQuietShelfListPitch : kShelfRows * kQuietShelfPitchY;
+    }
     s_scroll_pages = std::max(1, pages);
     const lv_coord_t content_height =
         static_cast<lv_coord_t>((s_scroll_pages - 1) * s_scroll_stride + kQuietShelfPageH);
@@ -3994,10 +4026,15 @@ void WereadUiSetupQuietChrome(lv_obj_t* body, lv_obj_t* foot, lv_coord_t status_
     const lv_font_t* tab_font = UiFont(UiFontRole::CaptionEmphasis);
     const lv_coord_t local_w = ScreenMeasureTextWidth(tab_font, "本机") + 2;
     const lv_coord_t weread_w = ScreenMeasureTextWidth(tab_font, "微信读书") + 2;
+    const lv_coord_t mp_w = ScreenMeasureTextWidth(tab_font, "公众号") + 2;
+    shelf.quiet_status_h = status_height;
     MakeTextTab(body, "本机", kQuietShelfMx, local_w, status_height, OnTabLocalClicked, &shelf.tab_local_btn,
                 &shelf.tab_local_ul);
-    MakeTextTab(body, "微信读书", kQuietShelfMx + local_w + 40, weread_w, status_height, OnTabWereadClicked,
-                &shelf.tab_weread_btn, &shelf.tab_weread_ul);
+    const lv_coord_t weread_x = kQuietShelfMx + local_w + 40;
+    MakeTextTab(body, "微信读书", weread_x, weread_w, status_height, OnTabWereadClicked, &shelf.tab_weread_btn,
+                &shelf.tab_weread_ul);
+    MakeTextTab(body, "公众号", weread_x + weread_w + 42, mp_w, status_height, OnTabMpClicked, &shelf.tab_mp_btn,
+                &shelf.tab_mp_ul);
 
     if (shelf.list_body != nullptr && lv_obj_is_valid(shelf.list_body)) {
         lv_obj_clear_flag(shelf.list_body, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ELASTIC |
@@ -4133,10 +4170,12 @@ void WereadUiSetupQuietChrome(lv_obj_t* body, lv_obj_t* foot, lv_coord_t status_
 void WereadUiRefreshChrome() {
     auto& shelf = Book_State().shelf;
     const bool wr = shelf.source_tab == 1;
-    UpdateTabButton(shelf.tab_local_btn, shelf.tab_local_ul, !wr);
+    const bool mp = shelf.source_tab == 2;
+    UpdateTabButton(shelf.tab_local_btn, shelf.tab_local_ul, !wr && !mp);
     UpdateTabButton(shelf.tab_weread_btn, shelf.tab_weread_ul, wr);
+    UpdateTabButton(shelf.tab_mp_btn, shelf.tab_mp_ul, mp);
     if (shelf.shelf_sync_btn != nullptr && lv_obj_is_valid(shelf.shelf_sync_btn)) {
-        lv_obj_set_flag(shelf.shelf_sync_btn, LV_OBJ_FLAG_HIDDEN, !wr);
+        lv_obj_set_flag(shelf.shelf_sync_btn, LV_OBJ_FLAG_HIDDEN, !wr && !mp);
     }
     if (s_store_entry_btn != nullptr && lv_obj_is_valid(s_store_entry_btn)) {
         lv_obj_set_flag(s_store_entry_btn, LV_OBJ_FLAG_HIDDEN, !wr);
@@ -4144,8 +4183,15 @@ void WereadUiRefreshChrome() {
     if (s_store_entry_line != nullptr && lv_obj_is_valid(s_store_entry_line)) {
         lv_obj_set_flag(s_store_entry_line, LV_OBJ_FLAG_HIDDEN, !wr);
     }
+    // 公众号 Tab：没有搜索栏、视图/排序图标与管理入口
+    if (shelf.shelf_search != nullptr && lv_obj_is_valid(shelf.shelf_search)) {
+        lv_obj_set_flag(shelf.shelf_search, LV_OBJ_FLAG_HIDDEN, mp);
+    }
+    if (shelf.sort_btn != nullptr && lv_obj_is_valid(shelf.sort_btn)) {
+        lv_obj_set_flag(shelf.sort_btn, LV_OBJ_FLAG_HIDDEN, mp);
+    }
     if (shelf.shelf_manage_btn != nullptr && lv_obj_is_valid(shelf.shelf_manage_btn)) {
-        lv_obj_set_flag(shelf.shelf_manage_btn, LV_OBJ_FLAG_HIDDEN, wr);
+        lv_obj_set_flag(shelf.shelf_manage_btn, LV_OBJ_FLAG_HIDDEN, wr || mp);
     }
     if (shelf.shelf_progress_track != nullptr && lv_obj_is_valid(shelf.shelf_progress_track)) {
         lv_obj_set_flag(shelf.shelf_progress_track, LV_OBJ_FLAG_HIDDEN, shelf.shelf_multi || s_scroll_pages <= 0);
@@ -4158,12 +4204,15 @@ void WereadUiSwitchTab(int tab) {
     if (shelf.reading_layout || shelf.list_body == nullptr) {
         return;
     }
-    const int next = tab == 1 ? 1 : 0;
+    const int next = tab == 2 ? 2 : (tab == 1 ? 1 : 0);
     if (next == shelf.source_tab) {
         return;
     }
     if (shelf.shelf_multi) {
         ExitShelfMultiMode();
+    }
+    if (shelf.source_tab == 2) {
+        MpUiLeaveTab();
     }
     shelf.source_tab = next;
     shelf.list_page = 0;
@@ -4179,6 +4228,10 @@ void WereadUiSwitchTab(int tab) {
         shelf.directory_failed = false;
         WereadEnsureLoaded();
         WereadAutoSyncIfStale();
+    } else if (next == 2) {
+        CancelShelfDirectory();
+        shelf.directory_loading = false;
+        shelf.directory_failed = false;
     } else {
         ReloadShelfDirListing();
     }
@@ -4203,6 +4256,7 @@ int WereadUiSortMode() {
 
 void WereadUiOnScreenDeleted() {
     auto& shelf = Book_State().shelf;
+    MpUiOnScreenDeleted();
     if (shelf.weread_timer != nullptr) {
         lv_timer_delete(shelf.weread_timer);
         shelf.weread_timer = nullptr;
@@ -4262,8 +4316,12 @@ void WereadUiOnScreenDeleted() {
     s_store_render_key.clear();
     shelf.tab_local_btn = nullptr;
     shelf.tab_weread_btn = nullptr;
+    shelf.tab_mp_btn = nullptr;
     shelf.tab_local_ul = nullptr;
     shelf.tab_weread_ul = nullptr;
+    shelf.tab_mp_ul = nullptr;
+    shelf.shelf_search = nullptr;
+    shelf.quiet_status_h = 0;
     shelf.sort_btn = nullptr;
     shelf.sort_popup = nullptr;
     shelf.shelf_sync_btn = nullptr;

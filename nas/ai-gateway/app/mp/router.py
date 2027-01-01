@@ -79,10 +79,10 @@ async def mp_status() -> JSONResponse:
 async def mp_accounts() -> JSONResponse:
     service = get_mp_service()
     try:
-        accounts = await service.accounts()
+        data = await service.device_accounts()
     except Exception as exc:  # noqa: BLE001
         return _handle_error(exc)
-    return _ok({"accounts": accounts})
+    return _ok(data)
 
 
 @router.get("/api/mp/accounts/{mp_id}/articles")
@@ -121,6 +121,17 @@ async def mp_cover(mp_id: str) -> Response:
         return _handle_error(exc)
     if path is None:
         return _fail("头像暂不可用", status=404, code=404)
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@router.get("/api/mp/thumbs/{article_id}")
+async def mp_thumb(article_id: str) -> Response:
+    try:
+        path = await get_mp_service().ensure_article_cover(article_id)
+    except FileNotFoundError:
+        return _fail("封面暂不可用", status=404, code=404)
+    except Exception as exc:  # noqa: BLE001
+        return _handle_error(exc)
     return FileResponse(path, media_type="image/jpeg")
 
 

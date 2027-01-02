@@ -123,7 +123,7 @@ def test_clean() -> None:
 
 def test_service_sync() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="mp-test-"))
-    settings = Settings(data_dir=tmp, mp_articles_per_account=12, mp_request_delay_ms=0)
+    settings = Settings(data_dir=tmp, mp_articles_per_account=12, mp_request_delay_ms=0, mp_prefetch_per_round=0, mp_prefetch_next=0)
     service = MpService(settings)
 
     pages = {
@@ -210,8 +210,79 @@ def test_service_sync() -> None:
     print("ok service")
 
 
+def test_prefetch() -> None:
+    """预抓新文章（同步轮）+ 连读预取（点开后后台预取同号后续 2 篇）。"""
+    tmp = Path(tempfile.mkdtemp(prefix="mp-test-pf-"))
+    settings = Settings(data_dir=tmp, mp_articles_per_account=12, mp_request_delay_ms=0, mp_prefetch_per_round=2, mp_prefetch_next=2)
+    service = MpService(settings)
+
+    reviews = [_review(i, 1798704000 - i * 60, f"文章{i}") for i in range(1, 5)]  # 4 篇 / 2 组
+    content_calls: list[str] = []
+
+    def _content_doc(seq: int) -> dict:
+        text = f"这是第{seq}篇文章的正文内容，" * 12
+        return {"errCode": 0, "content": f'<div id="js_content"><p>{text}</p></div>'}
+
+    async def fake_get(path: str):
+        if "mp/articles" in path:
+            offset = int(path.rsplit("offset=", 1)[1])
+            return _page(reviews) if offset == 0 else {"reviews": [], "clearAll": 0}
+        if "mp/content" in path:
+            rid = path.rsplit("reviewId=", 1)[1]
+            content_calls.append(rid)
+            return _content_doc(int(rid.split("_WR")[1][:4]))
+        raise AssertionError("unexpected path " + path)
+
+    service._get = fake_get  # type: ignore[method-assign]
+
+    async def fake_accounts():
+        return [{"mp_id": MP_ID, "name": "中国新闻网", "subscribed": True, "enabled": True}]
+
+    service.accounts = fake_accounts  # type: ignore[method-assign]
+    service._state["accounts"][MP_ID] = {
+        "mp_id": MP_ID,
+        "name": "中国新闻网",
+        "avatar": "",
+        "enabled": True,
+        "subscribed": True,
+        "last_sync_at": 0,
+        "last_error": "",
+        "article_count": 0,
+        "last_article_at": 0,
+        "last_article_title": "",
+    }
+
+    async def run() -> None:
+        summary = await service.sync(manual=False)
+        assert summary["synced"] == 1 and summary["failed"] == 0, summary
+        index = service._load_index(MP_ID)
+        assert len(index["articles"]) == 4
+        cdir = tmp / "mp" / "content"
+        # 预抓新文章：上限 2，取最新 2 篇（文章1、文章2）
+        assert len(content_calls) == 2, content_calls
+        ids = {p.stem for p in cdir.glob("*.json")}
+        assert index["articles"][0]["id"] in ids and index["articles"][1]["id"] in ids, ids
+
+        # 连读预取：重抓第 2 篇后，后台应预取第 3、4 篇
+        second = index["articles"][1]["id"]
+        (cdir / f"{second}.json").unlink()
+        before = len(content_calls)
+        await service.get_content(second)
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if len(content_calls) >= before + 3:
+                break
+        assert len(content_calls) == before + 3, content_calls  # 重抓 1 次 + 后台预取 2 篇
+        third, fourth = index["articles"][2]["id"], index["articles"][3]["id"]
+        assert (cdir / f"{third}.json").exists() and (cdir / f"{fourth}.json").exists()
+
+    asyncio.run(run())
+    print("ok prefetch")
+
+
 if __name__ == "__main__":
     test_protocol()
     test_clean()
     test_service_sync()
+    test_prefetch()
     print("ALL OK")

@@ -124,6 +124,7 @@ class MpService:
         self._sync_running = False
         # 正文接口风控冷却（内存态）：连续被验证页拦截时，冷却期内点开文章不再打上游
         self._content_cooldown_until = 0
+        self._bg_tasks: set[asyncio.Task] = set()
         self._sync_task: asyncio.Task | None = None
         self._loop_task: asyncio.Task | None = None
         self._last_req = 0.0
@@ -364,12 +365,14 @@ class MpService:
                     a for a in accounts if a.get("subscribed") and a.get("enabled")
                 ][: self.settings.mp_max_accounts]
                 summary["accounts"] = len(targets)
+                new_items: list[tuple[int, str]] = []
                 for pub in targets:
                     acc = self._state["accounts"].get(pub["mp_id"])
                     if not isinstance(acc, dict):
                         continue
                     try:
-                        await self._sync_account(acc)
+                        saved = await self._sync_account(acc)
+                        new_items.extend(saved or [])
                         summary["synced"] += 1
                     except MPRateLimited as exc:
                         # 指数退避：基础冷却 MP_COOLDOWN_MIN（默认 4h）逐次翻倍，封顶 24h；
@@ -409,6 +412,8 @@ class MpService:
                 if summary["synced"] and not summary["failed"]:
                     self._state["last_error"] = ""
                 self._save_state()
+                if new_items:
+                    await self._prefetch_contents(new_items)
                 return summary
             finally:
                 self._sync_running = False
@@ -476,6 +481,8 @@ class MpService:
             acc["last_article_at"] = int(clean_articles[0]["published_at"])
             acc["last_article_title"] = clean_articles[0]["title"]
         self._save_state()
+        new_ids = {str(a.get("id") or "") for a in fresh_articles}
+        return [(int(a.get("published_at") or 0), a["id"]) for a in clean_articles if a["id"] in new_ids]
 
     def request_sync(self) -> bool:
         if self._sync_task is not None and not self._sync_task.done():
@@ -563,7 +570,7 @@ class MpService:
         return {}
 
     # ------------------------------------------------------------------ content
-    async def get_content(self, article_id: str) -> dict:
+    async def get_content(self, article_id: str, *, schedule_next: bool = True) -> dict:
         article_id = protocol.check_review_id(article_id)
         path = self._content_path(article_id)
         cached = self._read_json(path)
@@ -613,7 +620,78 @@ class MpService:
                 "fetched_at": _now(),
             }
             _atomic_write(path, json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            if schedule_next:
+                self._schedule_prefetch_next(article_id)
             return result
+
+    async def _prefetch_contents(self, items: list[tuple[int, str]]) -> None:
+        """同步轮顺带预抓新文章正文：新文章发布后最多一个同步周期即可离线可读。"""
+        cap = max(0, int(self.settings.mp_prefetch_per_round or 0))
+        if cap == 0 or not items:
+            return
+        ids = [aid for _, aid in sorted(items, key=lambda x: (-x[0], x[1]))[:cap]]
+        done = 0
+        for aid in ids:
+            if _now() < self._content_cooldown_until:
+                break
+            try:
+                await self.get_content(aid, schedule_next=False)
+                done += 1
+            except MPRateLimited:
+                break
+            except Exception as exc:  # noqa: BLE001
+                logger.info("mp prefetch skip %s…: %s", aid[:36], exc)
+        if done:
+            logger.info("mp prefetch done: %d/%d", done, len(ids))
+
+    def _schedule_prefetch_next(self, article_id: str) -> None:
+        """点开一篇成功后，后台预取同号接下来几篇（往下翻方向），连读秒开。"""
+        n = max(0, int(self.settings.mp_prefetch_next or 0))
+        if n == 0 or _now() < self._content_cooldown_until:
+            return
+        for task in list(self._bg_tasks):
+            if task.done():
+                self._bg_tasks.discard(task)
+        if self._bg_tasks:
+            return
+        mp_id = protocol.mp_id_from_review(article_id)
+        if not mp_id:
+            return
+        ids = self._next_uncached(mp_id, article_id, n)
+        if not ids:
+            return
+
+        async def run() -> None:
+            for aid in ids:
+                if _now() < self._content_cooldown_until:
+                    return
+                try:
+                    await self.get_content(aid, schedule_next=False)
+                except MPRateLimited:
+                    return
+                except Exception as exc:  # noqa: BLE001
+                    logger.info("mp prefetch-next skip %s…: %s", aid[:36], exc)
+
+        self._bg_tasks.add(asyncio.get_running_loop().create_task(run()))
+
+    def _next_uncached(self, mp_id: str, article_id: str, n: int) -> list[str]:
+        index = self._load_index(mp_id)
+        arts = [a for a in (index.get("articles") or []) if isinstance(a, dict)]
+        pos = next((i for i, a in enumerate(arts) if a.get("id") == article_id), -1)
+        if pos < 0:
+            return []
+        out: list[str] = []
+        for a in arts[pos + 1 :]:
+            if len(out) >= n:
+                break
+            aid = str(a.get("id") or "")
+            if not aid:
+                continue
+            cached = self._read_json(self._content_path(aid))
+            if cached and isinstance(cached.get("blocks"), list) and cached["blocks"]:
+                continue
+            out.append(aid)
+        return out
 
     def _read_json(self, path: Path) -> dict:
         try:

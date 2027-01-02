@@ -238,7 +238,9 @@ python scripts/smoke_test.py --base http://127.0.0.1:18000 --token testtoken
   - 往期列表 `GET /web/mp/articles?bookId=MP_WXS_xxx&offset=<分组偏移>`：一页 20 个群发分组、约 50 篇；`offset` 是**已跳过的分组数**（下一页 = offset + 本页组数）。
   - 正文 `GET /web/mp/content?reviewId=MP_WXS_xxx_WR...`，取 HTML 后清洗成 blocks；图片带 `Referer: https://mp.weixin.qq.com/` 下载、转灰度、限宽（`MP_IMAGE_WIDTH`）并压到 `MP_IMAGE_MAX_KB`。
   - 列表接口会风控：`errcode -2041`（社区实测：账号被限制「公众号文章列表」接口，登录/书架正常；解除靠手机微信读书 App 打开该号文章过滑动验证，或等 24h 左右自然过期）。命中后进入全局冷却，冷却期内不发请求；冷却按 `MP_COOLDOWN_MIN`（默认 240 分钟）**指数退避**（4h→8h→16h→24h 封顶），成功一次清零；默认同步间隔 `MP_SYNC_INTERVAL_MIN=240`（每号每天约 6 次列表请求，社区安全线约 20 次/天）；单号每轮最多翻 2 页。`/api/mp/status` 与管理页显示恢复时间；`-2012/-2010` 视为登录失效，去 `/weread` 重新扫码。正文接口 `/web/mp/content` 也可能被拦：HTTP 200 却返回 HTML 验证页（正文报错会注明「返回验证页」），此时按风控处理并进入 30 分钟正文冷却（期间点开文章不再请求上游），抓取成功即清零；网关日志会记录该响应头部（`mp non-json response`）便于定位。
-- 环境变量（均有默认值）：`MP_ENABLED`、`MP_SYNC_INTERVAL_MIN`、`MP_ARTICLES_PER_ACCOUNT`、`MP_MAX_ACCOUNTS`、`MP_REQUEST_DELAY_MS`（默认 2000）、`MP_COOLDOWN_MIN`、`MP_CONTENT_CACHE_MB`、`MP_COVER_CACHE_MB`、`MP_MAX_IMAGES_PER_ARTICLE`、`MP_IMAGE_MAX_KB`、`MP_IMAGE_WIDTH`。
+  - **列表兜底（cover 增量）**：新版微信读书已逐步废弃 `/web/mp/articles`（社区实测恒 -2041）。列表接口失败时自动降级为 `GET /api/mp/cover?bookId=`（每号每轮 1 个请求，只返回最新一篇）；cover 发现新文章则入库并正常预取，cover 也失败才进入全局退避。cover 响应不带发布时间，入库先用采集时刻，列表恢复后自动覆盖为真实时间。
+  - **正文预取**：每轮同步后顺带预抓本轮新文章的正文（最新优先，`MP_PREFETCH_PER_ROUND` 默认 6 篇上限，0 关闭）；点开一篇成功后后台预取同号接下来 2 篇（`MP_PREFETCH_NEXT`，0 关闭）。预取走同一节流与正文冷却，遇到风控自动停。日常阅读由此基本「打开即读」，不再落在风控窗口里。
+  - 环境变量（均有默认值）：`MP_ENABLED`、`MP_SYNC_INTERVAL_MIN`、`MP_ARTICLES_PER_ACCOUNT`、`MP_MAX_ACCOUNTS`、`MP_REQUEST_DELAY_MS`（默认 2000）、`MP_COOLDOWN_MIN`、`MP_PREFETCH_PER_ROUND`（默认 6）、`MP_PREFETCH_NEXT`（默认 2）、`MP_CONTENT_CACHE_MB`、`MP_COVER_CACHE_MB`、`MP_MAX_IMAGES_PER_ARTICLE`、`MP_IMAGE_MAX_KB`、`MP_IMAGE_WIDTH`。
 - 依赖：新增 `pillow`（图片转灰度/压缩）——**需要 `docker compose up -d --build` 重建镜像**；只改代码不重建时图片会原样透传（仍可用）。
 - 离线测试：`python scripts/test_mp.py`（响应解析、HTML 清洗、分页同步/去重/截断、错误码映射）。
 - M0 探测入口（排查用）：`GET /api/mp/probe?token=<ADMIN_TOKEN>&pages=1&skip_search=1`。

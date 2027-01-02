@@ -280,9 +280,79 @@ def test_prefetch() -> None:
     print("ok prefetch")
 
 
+def test_cover_fallback() -> None:
+    """列表接口 -2041（被限频/被新版废弃）时自动降级 /api/mp/cover 增量采集。"""
+    tmp = Path(tempfile.mkdtemp(prefix="mp-test-cover-"))
+    settings = Settings(data_dir=tmp, mp_articles_per_account=12, mp_request_delay_ms=0, mp_prefetch_per_round=0, mp_prefetch_next=0)
+    service = MpService(settings)
+
+    calls: list[str] = []
+    cover_rid = f"{MP_ID}_WR9001ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz"
+
+    async def fake_get(path: str):
+        calls.append(path.split("?")[0])
+        if "mp/articles" in path:
+            doc = {"errCode": -2041, "errMsg": "rate limited"}
+        elif "api/mp/cover" in path:
+            doc = {"name": "中国新闻网", "title": "封面文章1", "pic": "http://mmbiz.qpic.cn/c.jpg", "reviewId": cover_rid}
+        else:
+            raise AssertionError("unexpected path " + path)
+        service._raise_for(200, doc)  # 模拟真实 _get 的错误码判定
+        return doc
+
+    service._get = fake_get  # type: ignore[method-assign]
+    acc = {
+        "mp_id": MP_ID,
+        "name": "中国新闻网",
+        "avatar": "",
+        "enabled": True,
+        "subscribed": True,
+        "last_sync_at": 0,
+        "last_error": "",
+        "article_count": 0,
+        "last_article_at": 0,
+        "last_article_title": "",
+    }
+    service._state["accounts"][MP_ID] = acc
+
+    async def run() -> None:
+        saved = await service._sync_account(acc)
+        assert len(saved) == 1 and saved[0][1] == cover_rid, saved
+        index = service._load_index(MP_ID)
+        assert [a["title"] for a in index["articles"]] == ["封面文章1"]
+        assert acc["last_error"] == "" and acc["article_count"] == 1
+        assert calls.count("/web/mp/articles") == 1 and calls.count("/api/mp/cover") == 1
+
+        # 第二轮：列表仍失败、cover 无新文章 → 空增量、不报错
+        calls.clear()
+        saved2 = await service._sync_account(acc)
+        assert saved2 == [], saved2
+        assert calls == ["/web/mp/articles", "/api/mp/cover"], calls
+
+        # cover 也被风控 → 抛出 MPRateLimited，交回 sync() 走全局退避
+        async def fake_get_fail(path: str):
+            calls.append(path.split("?")[0])
+            doc = {"errCode": -2041, "errMsg": "rate limited"}
+            service._raise_for(200, doc)
+            return doc
+
+        service._get = fake_get_fail  # type: ignore[method-assign]
+        calls.clear()
+        try:
+            await service._sync_account(acc)
+            raise AssertionError("should raise")
+        except protocol.MPRateLimited:
+            pass
+        assert calls == ["/web/mp/articles", "/api/mp/cover"], calls
+
+    asyncio.run(run())
+    print("ok cover")
+
+
 if __name__ == "__main__":
     test_protocol()
     test_clean()
     test_service_sync()
     test_prefetch()
+    test_cover_fallback()
     print("ALL OK")

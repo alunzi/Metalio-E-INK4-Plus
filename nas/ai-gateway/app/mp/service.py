@@ -418,7 +418,7 @@ class MpService:
             finally:
                 self._sync_running = False
 
-    async def _sync_account(self, acc: dict) -> None:
+    async def _sync_account(self, acc: dict) -> list[tuple[int, str]]:
         mp_id = str(acc["mp_id"])
         index = self._load_index(mp_id)
         existing = [a for a in (index.get("articles") or []) if isinstance(a, dict)]
@@ -431,25 +431,85 @@ class MpService:
         avatar = str(acc.get("avatar") or "")
         offset = 0
         pages = 0
-        while pages < max_pages:
-            doc = await self._get(f"/web/mp/articles?bookId={url_encode(mp_id)}&offset={offset}")
-            arts, groups = protocol.parse_articles(doc)
-            if groups <= 0:
-                break
-            fresh = [a for a in arts if a["id"] not in known]
-            for art in fresh:
-                known.add(art["id"])
-                fresh_articles.append(art)
-                if art.get("avatar") and not avatar:
-                    avatar = str(art["avatar"])
-                if art.get("mp_name"):
-                    name = str(art["mp_name"])
-            pages += 1
-            offset += groups
-            if not fresh:
-                break
-            if len(fresh_articles) >= max_items:
-                break
+        try:
+            while pages < max_pages:
+                doc = await self._get(f"/web/mp/articles?bookId={url_encode(mp_id)}&offset={offset}")
+                arts, groups = protocol.parse_articles(doc)
+                if groups <= 0:
+                    break
+                fresh = [a for a in arts if a["id"] not in known]
+                for art in fresh:
+                    known.add(art["id"])
+                    fresh_articles.append(art)
+                    if art.get("avatar") and not avatar:
+                        avatar = str(art["avatar"])
+                    if art.get("mp_name"):
+                        name = str(art["mp_name"])
+                pages += 1
+                offset += groups
+                if not fresh:
+                    break
+                if len(fresh_articles) >= max_items:
+                    break
+        except MPRateLimited:
+            # 列表接口被限频或被新版废弃（社区实测恒 -2041）：降级为 cover 增量，
+            # 每号只花 1 个请求拿最新一篇；cover 也失败才交回全局退避。
+            saved = await self._sync_account_cover(mp_id, acc, existing, max_items)
+            if saved is not None:
+                return saved
+            raise
+        return self._finalize_account_articles(mp_id, acc, name, avatar, fresh_articles, existing, max_items)
+
+    async def _sync_account_cover(
+        self, mp_id: str, acc: dict, existing: list[dict], max_items: int
+    ) -> list[tuple[int, str]] | None:
+        """列表接口失败时的兜底：GET /api/mp/cover?bookId= 只返回最新一篇文章。
+
+        返回新增文章列表；cover 也失败（风控/登录失效/异常）返回 None，由调用方走全局退避。
+        """
+        try:
+            doc = await self._get(f"/api/mp/cover?bookId={url_encode(mp_id)}")
+        except (MPRateLimited, MPSessionExpired):
+            return None
+        except MPError as exc:
+            logger.info("mp cover fallback failed %s: %s", mp_id, exc)
+            return None
+        review_id = str(doc.get("reviewId") or "").strip()
+        index = self._load_index(mp_id)
+        known = {str(a.get("id") or "") for a in (index.get("articles") or []) if isinstance(a, dict)}
+        name = str(acc.get("name") or "") or str(doc.get("name") or "")
+        avatar = str(acc.get("avatar") or "")
+        now = _now()
+        if not review_id or review_id in known:
+            # 无文章（正常空态）或无新文章：cover 成功但无增量
+            acc["last_error"] = ""
+            acc["last_sync_at"] = now
+            self._save_state()
+            return []
+        art = {
+            "id": review_id,
+            "mp_id": mp_id,
+            "mp_name": name,
+            "title": str(doc.get("title") or ""),
+            "cover": str(doc.get("pic") or ""),
+            # cover 响应不带发布时间，用采集时刻；后续列表同步成功会覆盖为真实时间
+            "published_at": int(doc.get("time") or doc.get("createTime") or 0) or now,
+            "read_num": int(doc.get("readNum") or 0),
+            "like_num": int(doc.get("likeNum") or 0),
+        }
+        logger.info("mp cover fallback: new article %s… (%s)", review_id[:40], art["title"][:20])
+        return self._finalize_account_articles(mp_id, acc, name, avatar, [art], existing, max_items)
+
+    def _finalize_account_articles(
+        self,
+        mp_id: str,
+        acc: dict,
+        name: str,
+        avatar: str,
+        fresh_articles: list[dict],
+        existing: list[dict],
+        max_items: int,
+    ) -> list[tuple[int, str]]:
         merged: dict[str, dict] = {}
         for art in fresh_articles + existing:
             aid = str(art.get("id") or "")

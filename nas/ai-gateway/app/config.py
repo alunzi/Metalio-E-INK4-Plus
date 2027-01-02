@@ -71,7 +71,7 @@ class Settings:
 
     # 公众号阅读（并入网关的 app/mp 模块；订阅 = 微读书架里的 MP_WXS_* 条目）
     mp_enabled: bool = True
-    mp_sync_interval_min: int = 60
+    mp_sync_interval_min: int = 240
     mp_articles_per_account: int = 50
     mp_max_accounts: int = 50
     mp_request_delay_ms: int = 2000
@@ -184,7 +184,7 @@ def get_settings() -> Settings:
         weread_chapter_delay_ms=_env_int("WEREAD_CHAPTER_DELAY_MS", 200),
         weread_shelf_ttl_s=_env_int("WEREAD_SHELF_TTL_S", 600),
         mp_enabled=_env_bool("MP_ENABLED", True),
-        mp_sync_interval_min=max(15, _env_int("MP_SYNC_INTERVAL_MIN", 60)),
+        mp_sync_interval_min=max(15, _env_int("MP_SYNC_INTERVAL_MIN", 240)),
         mp_articles_per_account=max(10, min(200, _env_int("MP_ARTICLES_PER_ACCOUNT", 50))),
         mp_max_accounts=max(1, _env_int("MP_MAX_ACCOUNTS", 50)),
         mp_request_delay_ms=max(500, _env_int("MP_REQUEST_DELAY_MS", 2000)),

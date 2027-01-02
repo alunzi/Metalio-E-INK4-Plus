@@ -113,6 +113,7 @@ class MpService:
         self._state: dict[str, Any] = {
             "accounts": {},
             "cooldown_until": 0,
+            "cooldown_streak": 0,
             "last_sync_at": 0,
             "last_error": "",
         }
@@ -133,11 +134,18 @@ class MpService:
             raw = {}
         if isinstance(raw, dict):
             accounts = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else {}
+            last_error = str(raw.get("last_error") or "")
+            cooldown_until = int(raw.get("cooldown_until") or 0)
+            streak = int(raw.get("cooldown_streak") or 0)
+            if streak == 0 and cooldown_until > 0 and "-2041" in last_error:
+                # 旧版本状态没有 streak：已经命中过 -2041 且仍在冷却，按已连续失败 2 次起算
+                streak = 2
             self._state = {
                 "accounts": {str(k): v for k, v in accounts.items() if isinstance(v, dict)},
-                "cooldown_until": int(raw.get("cooldown_until") or 0),
+                "cooldown_until": cooldown_until,
+                "cooldown_streak": streak,
                 "last_sync_at": int(raw.get("last_sync_at") or 0),
-                "last_error": str(raw.get("last_error") or ""),
+                "last_error": last_error,
             }
 
     def _save_state(self) -> None:
@@ -342,14 +350,21 @@ class MpService:
                         await self._sync_account(acc)
                         summary["synced"] += 1
                     except MPRateLimited as exc:
-                        until = _now() + max(60, self.settings.mp_cooldown_min * 60)
+                        # 指数退避：基础冷却 MP_COOLDOWN_MIN（默认 4h）逐次翻倍，封顶 24h；
+                        # 冷却期内不请求，避免每 4h 试一次把 -2041 一直续着。成功一次即清零。
+                        streak = int(self._state.get("cooldown_streak") or 0) + 1
+                        base = max(60, self.settings.mp_cooldown_min * 60)
+                        cooldown_s = min(base * (2 ** min(streak - 1, 4)), 24 * 3600)
+                        until = _now() + cooldown_s
                         self._state["cooldown_until"] = until
+                        self._state["cooldown_streak"] = streak
                         self._state["last_error"] = str(exc)
                         acc["last_error"] = str(exc)
                         self._save_state()
                         summary["cooldown_until"] = until
                         summary["failed"] += 1
                         summary["error"] = str(exc)
+                        logger.info("mp rate limited: streak=%d next_retry_in=%ds", streak, cooldown_s)
                         return summary
                     except MPSessionExpired as exc:
                         self._state["last_error"] = str(exc)
@@ -367,6 +382,8 @@ class MpService:
                         summary["failed"] += 1
                         logger.exception("mp sync account failed %s", pub.get("mp_id"))
                 self._state["last_sync_at"] = _now()
+                self._state["cooldown_streak"] = 0
+                self._state["cooldown_until"] = 0
                 if summary["synced"] and not summary["failed"]:
                     self._state["last_error"] = ""
                 self._save_state()
@@ -380,7 +397,8 @@ class MpService:
         existing = [a for a in (index.get("articles") or []) if isinstance(a, dict)]
         known = {str(a.get("id") or "") for a in existing}
         max_items = self.settings.mp_articles_per_account
-        max_pages = max(1, (max_items + 19) // 20 + 1)
+        # 一页 20 个群发分组≈50 篇：单号每轮最多翻 2 页，避免首次同步连续打多请求撞风控
+        max_pages = 2
         fresh_articles: list[dict] = []
         name = str(acc.get("name") or "")
         avatar = str(acc.get("avatar") or "")

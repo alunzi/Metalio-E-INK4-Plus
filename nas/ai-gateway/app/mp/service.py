@@ -28,6 +28,7 @@ from ..weread.protocol import url_encode
 from ..weread.service import get_weread_service
 from . import clean, protocol
 from .protocol import MPError, MPNotSubscribed, MPRateLimited, MPSessionExpired
+from .wxmp import WxFreqLimited, WxMpClient, WxSessionExpired
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,9 @@ class MpService:
             "cooldown_streak": 0,
             "last_sync_at": 0,
             "last_error": "",
+            "wx_cookie": "",
+            "wx_token": "",
+            "wx_freq_until": 0,
         }
         self._load_state()
         self._sync_lock = asyncio.Lock()
@@ -149,6 +153,9 @@ class MpService:
                 "cooldown_streak": streak,
                 "last_sync_at": int(raw.get("last_sync_at") or 0),
                 "last_error": last_error,
+                "wx_cookie": str(raw.get("wx_cookie") or ""),
+                "wx_token": str(raw.get("wx_token") or ""),
+                "wx_freq_until": int(raw.get("wx_freq_until") or 0),
             }
 
     def _save_state(self) -> None:
@@ -453,8 +460,11 @@ class MpService:
                     break
         except MPRateLimited:
             # 列表接口被限频或被新版废弃（社区实测恒 -2041）：降级为 cover 增量，
-            # 每号只花 1 个请求拿最新一篇；cover 也失败才交回全局退避。
+            # 每号只花 1 个请求拿最新一篇；cover 也失败再试公众平台通道，全挂才全局退避。
             saved = await self._sync_account_cover(mp_id, acc, existing, max_items)
+            if saved is not None:
+                return saved
+            saved = await self._sync_account_wx(mp_id, acc, existing, max_items)
             if saved is not None:
                 return saved
             raise
@@ -524,6 +534,7 @@ class MpService:
                 "mp_name": a.get("mp_name") or name,
                 "title": a.get("title") or "",
                 "cover": a.get("cover") or "",
+                "link": str(a.get("link") or ""),
                 "published_at": int(a.get("published_at") or 0),
                 "read_num": int(a.get("read_num") or 0),
                 "like_num": int(a.get("like_num") or 0),
@@ -543,6 +554,188 @@ class MpService:
         self._save_state()
         new_ids = {str(a.get("id") or "") for a in fresh_articles}
         return [(int(a.get("published_at") or 0), a["id"]) for a in clean_articles if a["id"] in new_ids]
+
+    # ------------------------------------------------------------- wx channel
+    def _wx_client(self) -> WxMpClient | None:
+        cookie = str(self._state.get("wx_cookie") or self.settings.mp_wx_cookie or "").strip()
+        token = str(self._state.get("wx_token") or self.settings.mp_wx_token or "").strip()
+        if not cookie or not token:
+            return None
+        return WxMpClient(cookie, token)
+
+    def wx_status(self) -> dict:
+        cookie = str(self._state.get("wx_cookie") or self.settings.mp_wx_cookie or "").strip()
+        token = str(self._state.get("wx_token") or self.settings.mp_wx_token or "").strip()
+        freq_until = int(self._state.get("wx_freq_until") or 0)
+        return {
+            "configured": bool(cookie and token),
+            "freq_until": freq_until if freq_until > _now() else 0,
+        }
+
+    def wx_save(self, cookie: str, token: str) -> dict:
+        cookie = cookie.strip()
+        token = token.strip()
+        if cookie:
+            self._state["wx_cookie"] = cookie
+        if token:
+            self._state["wx_token"] = token
+        self._state["wx_freq_until"] = 0
+        self._save_state()
+        return self.wx_status()
+
+    async def _wx_fakeid(self, mp_id: str, acc: dict, client: WxMpClient) -> str:
+        fakeid = str(acc.get("wx_fakeid") or "")
+        if fakeid:
+            return fakeid
+        name = str(acc.get("name") or "").strip()
+        if not name:
+            return ""
+        result = await client.search_biz(name)
+        fakeid = ""
+        for p in result:
+            if str(p.get("nickname") or "").strip() == name:
+                fakeid = str(p.get("fakeid") or "")
+                break
+        if not fakeid and result:
+            fakeid = str(result[0].get("fakeid") or "")
+        if fakeid:
+            acc["wx_fakeid"] = fakeid
+            self._save_state()
+        return fakeid
+
+    async def _sync_account_wx(
+        self, mp_id: str, acc: dict, existing: list[dict], max_items: int
+    ) -> list[tuple[int, str]] | None:
+        """微信读书列表 + cover 全挂时的最后兜底：公众平台 appmsg 拉最新几篇。
+
+        失败一律返回 None（交回全局退避），成功返回新增文章列表。
+        """
+        client = self._wx_client()
+        if client is None:
+            return None
+        if _now() < int(self._state.get("wx_freq_until") or 0):
+            return None
+        try:
+            fakeid = await self._wx_fakeid(mp_id, acc, client)
+            if not fakeid:
+                logger.info("mp wx fallback: no fakeid for %s", mp_id)
+                return None
+            items = await client.list_articles(fakeid, page=0)
+        except WxFreqLimited:
+            self._state["wx_freq_until"] = _now() + 3600
+            self._save_state()
+            return None
+        except (WxSessionExpired, MPError) as exc:
+            logger.info("mp wx fallback failed %s: %s", mp_id, exc)
+            if isinstance(exc, WxSessionExpired):
+                # 失效凭据清掉，避免每轮反复打失效会话
+                self._state["wx_cookie"] = ""
+                self._save_state()
+            return None
+        known = {str(a.get("id") or "") for a in existing}
+        name = str(acc.get("name") or "")
+        avatar = str(acc.get("avatar") or "")
+        fresh = [a for a in items if a["id"] not in known]
+        if not fresh:
+            acc["last_error"] = ""
+            acc["last_sync_at"] = _now()
+            self._save_state()
+            return []
+        for a in fresh:
+            a["mp_id"] = mp_id
+            a["mp_name"] = name
+            logger.info("mp wx fallback: new article %s (%s)", a["id"], a["title"][:20])
+        return self._finalize_account_articles(mp_id, acc, name, avatar, fresh, existing, max_items)
+
+    async def _get_wx_content(self, article_id: str, *, schedule_next: bool) -> dict:
+        """公众平台通道正文：直接抓文章公开页，不消耗微信读书任何额度。"""
+        path = self._content_path(article_id)
+        cached = self._read_json(path)
+        if cached and isinstance(cached.get("blocks"), list) and cached["blocks"]:
+            meta = self._find_article(article_id)
+            if meta:
+                cached["title"] = meta.get("title") or cached.get("title") or ""
+                cached["mp_name"] = meta.get("mp_name") or cached.get("mp_name") or ""
+            return cached
+        meta = self._find_article(article_id)
+        link = str(meta.get("link") or "")
+        if not link:
+            raise MPError("该文章缺少公开链接")
+        client = self._wx_client()
+        if client is None:
+            raise MPError("公众平台通道未配置，请在管理页粘贴 Cookie")
+        await self._pace()
+        html_text = await client.fetch_article_html(link)
+        if not html_text or len(html_text) < 60:
+            raise MPError("微信文章页面抓取失败（可能触发环境校验，稍后再试）")
+        blocks, _imgs = clean.parse_article_html(html_text)
+        if not blocks:
+            raise MPError("正文解析为空")
+        blocks = await self._cache_images(article_id, blocks)
+        result = {
+            "id": article_id,
+            "mp_id": str(meta.get("mp_id") or ""),
+            "mp_name": str(meta.get("mp_name") or ""),
+            "title": str(meta.get("title") or ""),
+            "cover": self._article_cover_url(str(meta.get("cover") or ""), article_id),
+            "published_at": int(meta.get("published_at") or 0),
+            "source_url": link,
+            "blocks": blocks,
+            "fetched_at": _now(),
+        }
+        _atomic_write(path, json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        if schedule_next:
+            self._schedule_prefetch_next(article_id, mp_id=str(meta.get("mp_id") or ""))
+        return result
+
+    async def wx_backfill(self, mp_id: str, pages: int) -> dict:
+        """历史回补：用公众平台接口慢速翻页补文章列表（只入列表，不抓正文）。"""
+        client = self._wx_client()
+        if client is None:
+            raise MPError("公众平台通道未配置，请在管理页粘贴 Cookie")
+        if _now() < int(self._state.get("wx_freq_until") or 0):
+            retry = int(self._state.get("wx_freq_until") or 0) - _now()
+            raise MPRateLimited(f"公众平台频控冷却中，约 {max(1, retry // 60)} 分钟后可再试", retry_after=retry)
+        acc = self._state["accounts"].get(mp_id)
+        if not isinstance(acc, dict):
+            raise MPError("未关注的公众号")
+        fakeid = await self._wx_fakeid(mp_id, acc, client)
+        if not fakeid:
+            raise MPError(f"搜索不到公众号「{acc.get('name')}」，请在公众平台后台确认名称")
+        index = self._load_index(mp_id)
+        existing = [a for a in (index.get("articles") or []) if isinstance(a, dict)]
+        known = {str(a.get("id") or "") for a in existing}
+        pages = max(1, min(20, pages))
+        added = 0
+        scanned = 0
+        for page in range(pages):
+            try:
+                items = await client.list_articles(fakeid, page=page)
+            except WxFreqLimited:
+                self._state["wx_freq_until"] = _now() + 3600
+                self._save_state()
+                break
+            if not items:
+                break
+            scanned += len(items)
+            fresh = [a for a in items if a["id"] not in known]
+            for a in fresh:
+                known.add(a["id"])
+            if fresh:
+                self._finalize_account_articles(
+                    mp_id,
+                    acc,
+                    str(acc.get("name") or ""),
+                    str(acc.get("avatar") or ""),
+                    fresh,
+                    existing,
+                    self.settings.mp_articles_per_account,
+                )
+                existing = [a for a in (self._load_index(mp_id).get("articles") or []) if isinstance(a, dict)]
+                added += len(fresh)
+            if page + 1 < pages:
+                await asyncio.sleep(3.0)
+        return {"added": added, "scanned": scanned, "pages": pages, "freq_until": int(self._state.get("wx_freq_until") or 0)}
 
     def request_sync(self) -> bool:
         if self._sync_task is not None and not self._sync_task.done():
@@ -620,6 +813,14 @@ class MpService:
         return {"articles": merged[:limit]}
 
     def _find_article(self, article_id: str) -> dict:
+        if article_id.startswith("wx-"):
+            # 公众平台通道文章：没有 reviewId 结构，遍历各号索引查找
+            for path in sorted(self.articles_dir.glob("*.json")):
+                data = self._read_json(path)
+                for art in data.get("articles") or []:
+                    if isinstance(art, dict) and art.get("id") == article_id:
+                        return {**art, "mp_name": art.get("mp_name") or data.get("name") or ""}
+            return {}
         mp_id = protocol.mp_id_from_review(article_id)
         if not mp_id:
             return {}
@@ -631,6 +832,8 @@ class MpService:
 
     # ------------------------------------------------------------------ content
     async def get_content(self, article_id: str, *, schedule_next: bool = True) -> dict:
+        if article_id.startswith("wx-"):
+            return await self._get_wx_content(article_id, schedule_next=schedule_next)
         article_id = protocol.check_review_id(article_id)
         path = self._content_path(article_id)
         cached = self._read_json(path)
@@ -704,7 +907,7 @@ class MpService:
         if done:
             logger.info("mp prefetch done: %d/%d", done, len(ids))
 
-    def _schedule_prefetch_next(self, article_id: str) -> None:
+    def _schedule_prefetch_next(self, article_id: str, mp_id: str = "") -> None:
         """点开一篇成功后，后台预取同号接下来几篇（往下翻方向），连读秒开。"""
         n = max(0, int(self.settings.mp_prefetch_next or 0))
         if n == 0 or _now() < self._content_cooldown_until:
@@ -714,7 +917,8 @@ class MpService:
                 self._bg_tasks.discard(task)
         if self._bg_tasks:
             return
-        mp_id = protocol.mp_id_from_review(article_id)
+        if not mp_id:
+            mp_id = protocol.mp_id_from_review(article_id)
         if not mp_id:
             return
         ids = self._next_uncached(mp_id, article_id, n)
@@ -809,7 +1013,8 @@ class MpService:
     # ------------------------------------------------------------------ article thumb
     async def ensure_article_cover(self, article_id: str) -> Path:
         """列表/正文封面缩略图：下载原图 → 灰度限宽 → 落盘缓存。"""
-        article_id = protocol.check_review_id(article_id)
+        if not article_id.startswith("wx-"):
+            article_id = protocol.check_review_id(article_id)
         path = self.covers_dir / f"thumb_{article_id}.jpg"
         if path.is_file() and path.stat().st_size > 0:
             return path

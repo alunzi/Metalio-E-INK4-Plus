@@ -216,6 +216,51 @@ async def mp_probe(request: Request) -> PlainTextResponse:
     return PlainTextResponse("\n".join(lines) + "\n")
 
 
+# ------------------------------------------------------------ wx channel admin
+@router.get("/api/mp/wx")
+async def mp_wx_status() -> JSONResponse:
+    try:
+        return _ok(get_mp_service().wx_status())
+    except Exception as exc:  # noqa: BLE001
+        return _handle_error(exc)
+
+
+@router.post("/api/mp/wx")
+async def mp_wx_save(request: Request) -> JSONResponse:
+    denied = _require_admin(request)
+    if denied:
+        return denied
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return _fail("参数错误", status=400, code=400)
+    try:
+        return _ok(get_mp_service().wx_save(str(body.get("cookie") or ""), str(body.get("token") or "")))
+    except Exception as exc:  # noqa: BLE001
+        return _handle_error(exc)
+
+
+@router.post("/api/mp/wx_backfill")
+async def mp_wx_backfill(request: Request) -> JSONResponse:
+    """历史回补：公众平台接口慢速翻页补某号往期文章（只入列表，不抓正文）。"""
+    denied = _require_admin(request)
+    if denied:
+        return denied
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return _fail("参数错误", status=400, code=400)
+    mp_id = str(body.get("mp_id") or "")
+    try:
+        pages = int(body.get("pages") or 1)
+    except (TypeError, ValueError):
+        pages = 1
+    try:
+        return _ok(await get_mp_service().wx_backfill(mp_id=mp_id, pages=pages))
+    except Exception as exc:  # noqa: BLE001
+        return _handle_error(exc)
+
+
 # ----------------------------------------------------------------- admin page
 _ADMIN_HTML = """<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"/>
@@ -238,6 +283,7 @@ _ADMIN_HTML = """<!DOCTYPE html>
  .err{color:#b91c1c;font-size:12px;margin-top:4px}
  .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#eef2ff;color:#3730a3;margin-left:6px}
  pre{white-space:pre-wrap;word-break:break-all;font-size:12px;color:#444}
+ textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ccc;border-radius:6px;font-size:12px;font-family:inherit}
 </style></head><body>
 <h1>公众号（微信读书关注即订阅）</h1>
 <p class="sub">在微信读书 App 里搜索并「加入书架」一个公众号后，它会出现在这里并自动同步往期文章。
@@ -253,6 +299,13 @@ _ADMIN_HTML = """<!DOCTYPE html>
   <button class="ghost" onclick="clearCache()">清空 NAS 缓存</button>
 </div>
 <div class="card" id="accounts"></div>
+<div class="card">
+  <div class="name">公众平台通道（备用列表 + 历史回补）</div>
+  <div class="muted" style="margin:4px 0 8px">登录 mp.weixin.qq.com 公众号后台 → 地址栏复制 URL 里的 token 数字 → F12 → Network → 刷新 → 点第一条请求 → 复制完整 Cookie 粘贴到这里。列表接口频控（200013）一般 1 小时恢复；正文走文章公开页，不消耗微信读书额度。</div>
+  <div class="row"><input id="wxtoken" style="flex:1;min-width:140px;padding:8px 10px;border:1px solid #ccc;border-radius:6px" placeholder="token（URL 里 token= 后面的数字）"/><span id="wxstate" class="muted" style="align-self:center"></span></div>
+  <textarea id="wxcookie" rows="3" placeholder="完整 Cookie（一整行，含 slave_sid 等）"></textarea>
+  <div class="row" style="margin-top:8px"><button onclick="saveWx()">保存公众平台凭据</button></div>
+</div>
 <div class="card" id="msg" style="display:none"></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -280,8 +333,21 @@ function esc(s){ return String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'
 async function sync(){ try{ const r = await api('/api/mp/sync',{method:'POST',headers:headers()}); msg('已开始同步'+(r.syncing?'（后台进行中）':'')); setTimeout(load,4000); }catch(e){ msg('<span style="color:#b91c1c">同步失败：'+esc(e.message)+'</span>'); } }
 async function clearCache(){ if(!confirm('清空正文、图片与头像缓存？（不会删除已同步的文章列表）')) return; try{ const r=await api('/api/mp/cache',{method:'DELETE',headers:headers()}); msg('已清理 '+r.files+' 个文件，'+(r.bytes/1048576).toFixed(1)+' MB'); }catch(e){ msg('<span style="color:#b91c1c">清理失败：'+esc(e.message)+'</span>'); } }
 async function toggle(id, enabled){ try{ await api('/api/mp/accounts/'+id,{method:'POST',headers:headers(),body:JSON.stringify({enabled})}); load(); }catch(e){ msg('<span style="color:#b91c1c">'+esc(e.message)+'</span>'); } }
+async function loadWx(){
+  try{
+    const w = await api('/api/mp/wx');
+    $('wxstate').textContent = w.configured ? '已配置' + (w.freq_until ? (' ｜频控至 ' + fmt(w.freq_until)) : '') : '未配置';
+  }catch(e){ $('wxstate').textContent = ''; }
+}
+async function saveWx(){
+  try{
+    const w = await api('/api/mp/wx',{method:'POST',headers:headers(),body:JSON.stringify({cookie:$('wxcookie').value.trim(),token:$('wxtoken').value.trim()})});
+    msg('公众平台通道已保存'+(w.configured?'':'（Cookie/token 不完整，通道未生效）')); loadWx();
+  }catch(e){ msg('<span style="color:#b91c1c">保存失败：'+esc(e.message)+'</span>'); }
+}
 $('token').value = sessionStorage.getItem('mp_token') || '';
 if($('token').value){ load(); } else { $('status').innerHTML='请输入管理员令牌。'; }
+loadWx();
 </script></body></html>"""
 
 

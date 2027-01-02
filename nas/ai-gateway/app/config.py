@@ -77,6 +77,8 @@ class Settings:
     mp_request_delay_ms: int = 2000
     mp_prefetch_per_round: int = 6
     mp_prefetch_next: int = 2
+    mp_wx_cookie: str = ""
+    mp_wx_token: str = ""
     mp_cooldown_min: int = 240
     mp_content_cache_mb: int = 64
     mp_cover_cache_mb: int = 50
@@ -192,6 +194,8 @@ def get_settings() -> Settings:
         mp_request_delay_ms=max(500, _env_int("MP_REQUEST_DELAY_MS", 2000)),
         mp_prefetch_per_round=max(0, _env_int("MP_PREFETCH_PER_ROUND", 6)),
         mp_prefetch_next=max(0, _env_int("MP_PREFETCH_NEXT", 2)),
+        mp_wx_cookie=_env("MP_WX_COOKIE"),
+        mp_wx_token=_env("MP_WX_TOKEN"),
         mp_cooldown_min=max(30, _env_int("MP_COOLDOWN_MIN", 240)),
         mp_content_cache_mb=max(0, _env_int("MP_CONTENT_CACHE_MB", 64)),
         mp_cover_cache_mb=max(0, _env_int("MP_COVER_CACHE_MB", 50)),

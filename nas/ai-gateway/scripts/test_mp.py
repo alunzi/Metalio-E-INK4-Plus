@@ -349,10 +349,108 @@ def test_cover_fallback() -> None:
     print("ok cover")
 
 
+def test_wx_fallback() -> None:
+    """列表+cover 全挂时降级公众平台通道；wx 文章正文走公开页、不碰微信读书。"""
+    from app.mp.wxmp import WxFreqLimited
+
+    tmp = Path(tempfile.mkdtemp(prefix="mp-test-wx-"))
+    settings = Settings(
+        data_dir=tmp,
+        mp_articles_per_account=12,
+        mp_request_delay_ms=0,
+        mp_prefetch_per_round=0,
+        mp_prefetch_next=0,
+        mp_wx_cookie="c",
+        mp_wx_token="1",
+    )
+    service = MpService(settings)
+
+    calls: list[str] = []
+    FAKEID = "MjM5ODA4OTIyMA=="
+
+    class FakeWx:
+        async def search_biz(self, query, count=5):
+            calls.append("search")
+            return [{"fakeid": FAKEID, "nickname": query}]
+
+        async def list_articles(self, fakeid, page=0, count=5):
+            calls.append(f"wxlist{page}")
+            return [
+                {"id": f"wx-{fakeid}-9001", "title": "微信文章A", "link": "https://mp.weixin.qq.com/s?__biz=x&mid=1&idx=1&sn=a", "cover": "", "digest": "", "published_at": 1798705000},
+                {"id": f"wx-{fakeid}-9002", "title": "微信文章B", "link": "https://mp.weixin.qq.com/s?__biz=x&mid=1&idx=2&sn=b", "cover": "", "digest": "", "published_at": 1798704900},
+            ]
+
+        async def fetch_article_html(self, url):
+            calls.append("wxfetch")
+            return '<html><body><div id="js_content"><p>' + "公众平台通道正文内容测试，" * 10 + "</p></div></body></html>"
+
+    fake = FakeWx()
+    service._wx_client = lambda: fake  # type: ignore[method-assign]
+
+    async def fake_weread_get(path: str):
+        calls.append(path.split("?")[0])
+        doc = {"errCode": -2041, "errMsg": "rate limited"}
+        service._raise_for(200, doc)
+        return doc
+
+    service._get = fake_weread_get  # type: ignore[method-assign]
+    acc = {
+        "mp_id": MP_ID,
+        "name": "中国新闻网",
+        "avatar": "",
+        "enabled": True,
+        "subscribed": True,
+        "last_sync_at": 0,
+        "last_error": "",
+        "article_count": 0,
+        "last_article_at": 0,
+        "last_article_title": "",
+    }
+    service._state["accounts"][MP_ID] = acc
+
+    async def run() -> None:
+        saved = await service._sync_account(acc)
+        assert len(saved) == 2 and saved[0][1].startswith("wx-"), saved
+        index = service._load_index(MP_ID)
+        arts = index["articles"]
+        assert arts[0]["title"] == "微信文章A" and arts[0]["link"].startswith("https://mp.weixin.qq.com/s?")
+        assert calls.count("/web/mp/articles") == 1 and calls.count("/api/mp/cover") == 1 and "wxlist0" in calls
+
+        # wx 正文：公开页抓取入库
+        aid = arts[0]["id"]
+        detail = await service.get_content(aid)
+        assert detail["blocks"] and detail["blocks"][0]["type"] == "paragraph"
+        assert detail["source_url"].startswith("https://mp.weixin.qq.com/s?")
+        assert "wxfetch" in calls
+
+        # 再读走缓存，零请求
+        calls.clear()
+        detail2 = await service.get_content(aid)
+        assert detail2["blocks"] == detail["blocks"] and calls == []
+
+        # wx 也被频控 → 兜底返回 None → MPRateLimited 透传 + 频控冷却记录
+        class FreqWx(FakeWx):
+            async def list_articles(self, fakeid, page=0, count=5):
+                raise WxFreqLimited("freq")
+
+        service._wx_client = lambda: FreqWx()  # type: ignore[method-assign]
+        calls.clear()
+        try:
+            await service._sync_account(acc)
+            raise AssertionError("should raise")
+        except protocol.MPRateLimited:
+            pass
+        assert service._state["wx_freq_until"] > 0
+
+    asyncio.run(run())
+    print("ok wx")
+
+
 if __name__ == "__main__":
     test_protocol()
     test_clean()
     test_service_sync()
     test_prefetch()
     test_cover_fallback()
+    test_wx_fallback()
     print("ALL OK")

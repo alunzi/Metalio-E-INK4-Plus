@@ -122,6 +122,8 @@ class MpService:
         self._content_locks: dict[str, asyncio.Lock] = {}
         self._thumb_locks: dict[str, asyncio.Lock] = {}
         self._sync_running = False
+        # 正文接口风控冷却（内存态）：连续被验证页拦截时，冷却期内点开文章不再打上游
+        self._content_cooldown_until = 0
         self._sync_task: asyncio.Task | None = None
         self._loop_task: asyncio.Task | None = None
         self._last_req = 0.0
@@ -203,11 +205,26 @@ class MpService:
             doc = resp.json()
         except Exception:
             doc = None
-        self._raise_for(resp.status_code, doc)
+        hint = ""
+        if doc is None:
+            # HTTP 200 却拿不到 JSON：把原始响应头部记进日志，便于定位风控验证页/登录页
+            raw = getattr(resp, "content", b"") or b""
+            headers = getattr(resp, "headers", None)
+            ctype = (headers.get("content-type") or "").lower() if headers is not None else ""
+            head = " ".join(raw[:200].decode("utf-8", "replace").split())[:160]
+            logger.warning("mp non-json response: %s ctype=%s len=%d head=%s", path.split("?")[0], ctype, len(raw), head)
+            low = head.lower()
+            if "html" in ctype or low.startswith("<!doctype") or low.startswith("<html"):
+                hint = "html"
+            elif not raw:
+                hint = "empty"
+            else:
+                hint = "nonjson"
+        self._raise_for(resp.status_code, doc, hint=hint)
         return doc
 
     @staticmethod
-    def _raise_for(status: int, doc: Any) -> None:
+    def _raise_for(status: int, doc: Any, hint: str = "") -> None:
         code = protocol.err_code(doc)
         if status in (401, 403) or code in (-2010, -2012):
             raise MPSessionExpired("微信读书登录已失效，请重新扫码登录")
@@ -216,7 +233,12 @@ class MpService:
         if code == -2042:
             raise MPNotSubscribed("该公众号未被微信读书收录（-2042）")
         if status != 200 or doc is None:
-            raise MPError(f"微信读书返回异常（HTTP {status}）")
+            if hint == "html":
+                # HTTP 200 却返回 HTML：一般是风控验证页/登录页，按风控走退避，别反复戳
+                raise MPRateLimited("微信读书返回验证页（HTTP 200），疑似风控，稍后自动恢复")
+            detail = {"empty": "空响应", "nonjson": "非 JSON 响应"}.get(hint, "")
+            suffix = f"（{detail}）" if detail else ""
+            raise MPError(f"微信读书返回异常{suffix}（HTTP {status}）")
         if code not in (0,):
             raise MPError(f"微信读书返回错误（errcode {code}）")
 
@@ -554,6 +576,10 @@ class MpService:
                     cached["cover"] = self._article_cover_url(str(meta.get("cover")), article_id)
             return cached
 
+        now = _now()
+        if now < self._content_cooldown_until:
+            retry = self._content_cooldown_until - now
+            raise MPRateLimited(f"正文接口风控冷却中，约 {max(1, retry // 60)} 分钟后自动恢复", retry_after=retry)
         lock = self._content_locks.setdefault(article_id, asyncio.Lock())
         async with lock:
             cached = self._read_json(path)
@@ -561,7 +587,13 @@ class MpService:
                 return cached
             meta = self._find_article(article_id)
             mp_id = protocol.mp_id_from_review(article_id)
-            doc = await self._get(f"/web/mp/content?reviewId={url_encode(article_id)}")
+            try:
+                doc = await self._get(f"/web/mp/content?reviewId={url_encode(article_id)}")
+            except MPRateLimited:
+                # 正文被拦时避免固件每次点开都打一次上游：30 分钟正文冷却，成功即清零
+                self._content_cooldown_until = _now() + 30 * 60
+                raise
+            self._content_cooldown_until = 0
             html_text = protocol.extract_content_html(doc)
             if not html_text or len(html_text) < 60:
                 raise MPError("正文为空（可能未被微信读书收录或已删除）")

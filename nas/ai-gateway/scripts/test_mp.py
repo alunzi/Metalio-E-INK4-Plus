@@ -195,6 +195,12 @@ def test_service_sync() -> None:
             raise AssertionError("should raise")
         except protocol.MPError:
             pass
+        # HTTP 200 + HTML 验证页 → 按风控处理（走退避，不反复戳）
+        try:
+            service._raise_for(200, None, hint="html")
+            raise AssertionError("should raise")
+        except protocol.MPRateLimited:
+            pass
         # 冷却中同步（只读状态，不请求）
         service._state["cooldown_until"] = 9999999999
         summary = await service.sync(manual=False)

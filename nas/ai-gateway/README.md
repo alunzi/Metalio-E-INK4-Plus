@@ -237,7 +237,7 @@ python scripts/smoke_test.py --base http://127.0.0.1:18000 --token testtoken
 - 数据来源（微信读书，2027-01-01 实测）：
   - 往期列表 `GET /web/mp/articles?bookId=MP_WXS_xxx&offset=<分组偏移>`：一页 20 个群发分组、约 50 篇；`offset` 是**已跳过的分组数**（下一页 = offset + 本页组数）。
   - 正文 `GET /web/mp/content?reviewId=MP_WXS_xxx_WR...`，取 HTML 后清洗成 blocks；图片带 `Referer: https://mp.weixin.qq.com/` 下载、转灰度、限宽（`MP_IMAGE_WIDTH`）并压到 `MP_IMAGE_MAX_KB`。
-  - 列表接口会风控：`errcode -2041`（社区实测：账号被限制「公众号文章列表」接口，登录/书架正常；解除靠手机微信读书 App 打开该号文章过滑动验证，或等 24h 左右自然过期）。命中后进入全局冷却，冷却期内不发请求；冷却按 `MP_COOLDOWN_MIN`（默认 240 分钟）**指数退避**（4h→8h→16h→24h 封顶），成功一次清零；默认同步间隔 `MP_SYNC_INTERVAL_MIN=240`（每号每天约 6 次列表请求，社区安全线约 20 次/天）；单号每轮最多翻 2 页。`/api/mp/status` 与管理页显示恢复时间；`-2012/-2010` 视为登录失效，去 `/weread` 重新扫码。
+  - 列表接口会风控：`errcode -2041`（社区实测：账号被限制「公众号文章列表」接口，登录/书架正常；解除靠手机微信读书 App 打开该号文章过滑动验证，或等 24h 左右自然过期）。命中后进入全局冷却，冷却期内不发请求；冷却按 `MP_COOLDOWN_MIN`（默认 240 分钟）**指数退避**（4h→8h→16h→24h 封顶），成功一次清零；默认同步间隔 `MP_SYNC_INTERVAL_MIN=240`（每号每天约 6 次列表请求，社区安全线约 20 次/天）；单号每轮最多翻 2 页。`/api/mp/status` 与管理页显示恢复时间；`-2012/-2010` 视为登录失效，去 `/weread` 重新扫码。正文接口 `/web/mp/content` 也可能被拦：HTTP 200 却返回 HTML 验证页（正文报错会注明「返回验证页」），此时按风控处理并进入 30 分钟正文冷却（期间点开文章不再请求上游），抓取成功即清零；网关日志会记录该响应头部（`mp non-json response`）便于定位。
 - 环境变量（均有默认值）：`MP_ENABLED`、`MP_SYNC_INTERVAL_MIN`、`MP_ARTICLES_PER_ACCOUNT`、`MP_MAX_ACCOUNTS`、`MP_REQUEST_DELAY_MS`（默认 2000）、`MP_COOLDOWN_MIN`、`MP_CONTENT_CACHE_MB`、`MP_COVER_CACHE_MB`、`MP_MAX_IMAGES_PER_ARTICLE`、`MP_IMAGE_MAX_KB`、`MP_IMAGE_WIDTH`。
 - 依赖：新增 `pillow`（图片转灰度/压缩）——**需要 `docker compose up -d --build` 重建镜像**；只改代码不重建时图片会原样透传（仍可用）。
 - 离线测试：`python scripts/test_mp.py`（响应解析、HTML 清洗、分页同步/去重/截断、错误码映射）。
